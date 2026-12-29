@@ -9,10 +9,13 @@ public partial class AddGamesWindow : Window
 {
     private readonly AddGamesViewModel _viewModel;
 
-    public AddGamesWindow(AddGamesViewModel viewModel)
+    public AddGamesWindow(AddGamesViewModel viewModel, int initialTabIndex = 0)
     {
         InitializeComponent();
         _viewModel = viewModel;
+        _viewModel.SelectedTabIndex = Math.Clamp(initialTabIndex, 0, 2);
+        if (initialTabIndex == 2)
+            _viewModel.IsEmulatorMode = true;
         DataContext = _viewModel;
     }
 

@@ -15,6 +15,11 @@ internal static unsafe partial class NativeMethods
 
     public const uint DEVICE_NOTIFY_WINDOW_HANDLE = 0x00000000;
     public const nint IDI_APPLICATION = 32512;
+    public const nint APP_ICON_RESOURCE_ID = 32512;
+    public const uint IMAGE_ICON = 1;
+    public const uint LR_DEFAULTCOLOR = 0x0000;
+    public const int SM_CXSMICON = 49;
+    public const int SM_CYSMICON = 50;
 
     public const uint WM_NULL = 0x0000;
     public const uint WM_DESTROY = 0x0002;
@@ -241,6 +246,16 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("user32.dll", SetLastError = true)]
     public static partial nint LoadIconW(nint hInstance, nint lpIconName);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial nint LoadImageW(nint hInst, nint name, uint type, int cx, int cy, uint fuLoad);
+
+    [LibraryImport("user32.dll")]
+    public static partial int GetSystemMetrics(int nIndex);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DestroyIcon(nint hIcon);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     public static partial nint CreatePopupMenu();

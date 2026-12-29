@@ -10,6 +10,7 @@
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationIcon>..\..\assets\tactus.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

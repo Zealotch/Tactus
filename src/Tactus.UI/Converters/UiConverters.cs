@@ -50,3 +50,21 @@ public sealed class SortOptionDisplayConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
 }
+
+public sealed class RatioToWidthConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is not double ratio || double.IsNaN(ratio) || ratio <= 0)
+            return 0.0;
+
+        double maxWidth = 72.0;
+        if (parameter is string s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+            maxWidth = parsed;
+
+        return Math.Round(Math.Clamp(ratio, 0.0, 1.0) * maxWidth, 1);
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}

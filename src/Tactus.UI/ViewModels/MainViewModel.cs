@@ -30,6 +30,7 @@ public sealed class GameListItemViewModel : ObservableObject
     public string DisplayName => Game.DisplayName;
     public string ExeName => Game.ExeName;
     public string? Developer => Game.Developer;
+    public string SubLabel => string.IsNullOrWhiteSpace(Developer) ? ExeName : Developer;
     public string TagsCsv => Game.TagsCsv;
     public bool IsHidden => Game.IsHidden;
     public bool IsCurrentlyPlaying => Summary.IsCurrentlyPlaying;
@@ -47,7 +48,7 @@ public sealed class GameListItemViewModel : ObservableObject
 
 public sealed class SessionItemViewModel
 {
-    public SessionItemViewModel(Session session)
+    public SessionItemViewModel(Session session, long maxDurationSeconds)
     {
         StartedText = Formatters.FormatLocalDateTime(session.StartedAtUtc);
         DurationText = Formatters.FormatSessionDuration(session.DurationSeconds);
@@ -55,12 +56,25 @@ public sealed class SessionItemViewModel
         StatusText = session.IsOpen
             ? "Open"
             : session.EndReason?.ToString() ?? "Closed";
+        StatusKind = session.IsOpen
+            ? "Open"
+            : session.EndReason switch
+            {
+                SessionEndReason.SystemSuspend => "Warn",
+                SessionEndReason.CrashRecovery => "Danger",
+                _ => "Normal"
+            };
+        RelativeDurationRatio = maxDurationSeconds > 0 && session.DurationSeconds > 0
+            ? Math.Clamp((double)session.DurationSeconds / maxDurationSeconds, 0.05, 1.0)
+            : 0.0;
     }
 
     public string StartedText { get; }
     public string DurationText { get; }
     public bool IsOpen { get; }
     public string StatusText { get; }
+    public string StatusKind { get; }
+    public double RelativeDurationRatio { get; }
 }
 
 public sealed class MainViewModel : ObservableObject, IDisposable
@@ -76,6 +90,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private GameListItemViewModel? _selectedGameItem;
     private CancellationTokenSource? _detailCts;
     private CancellationTokenSource? _folderSizeCts;
+    private CancellationTokenSource? _statusClearCts;
     private bool _isLoadingDetail;
     private bool _suppressDetailAutoLoad;
 
@@ -98,13 +113,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _hasUnsavedChanges;
 
     private string _totalPlaytimeText = "0m";
+    private bool _hasPlaytime;
     private string _recordedPlaytimeText = "0m";
     private string _manualOffsetText = "0m";
     private string _firstPlayedText = "—";
     private string _lastPlayedText = "Never";
     private string _sessionCountText = "0";
-    private string _averageSessionText = "0m";
-    private string _longestSessionText = "0m";
+    private string _averageSessionText = "—";
+    private string _longestSessionText = "—";
     private string _last7DaysText = "0m";
     private string _last30DaysText = "0m";
     private bool _isSelectedPlaying;
@@ -137,6 +153,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync());
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => !IsDaemonRunning);
         SaveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, () => HasSelectedGame && HasUnsavedChanges);
+        DiscardChangesCommand = new RelayCommand(DiscardChanges, () => HasSelectedGame && HasUnsavedChanges);
+        ClearFilterCommand = new RelayCommand(ClearFilter);
         OpenFolderCommand = new RelayCommand(OpenFolder, () => HasSelectedGame && HasExePath);
         CalculateFolderSizeCommand = new AsyncRelayCommand(CalculateFolderSizeAsync, () => HasSelectedGame && HasExePath && !IsCalculatingFolderSize);
         ReExtractIconCommand = new AsyncRelayCommand(ReExtractIconAsync, () => HasSelectedGame && HasExePath);
@@ -157,6 +175,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand StartDaemonCommand { get; }
     public AsyncRelayCommand SaveChangesCommand { get; }
+    public RelayCommand DiscardChangesCommand { get; }
+    public RelayCommand ClearFilterCommand { get; }
     public RelayCommand OpenFolderCommand { get; }
     public AsyncRelayCommand CalculateFolderSizeCommand { get; }
     public AsyncRelayCommand ReExtractIconCommand { get; }
@@ -173,12 +193,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 FolderSizeText = "Not calculated";
                 FolderSizeTooltip = null;
                 SaveChangesCommand.RaiseCanExecuteChanged();
+                DiscardChangesCommand.RaiseCanExecuteChanged();
                 OpenFolderCommand.RaiseCanExecuteChanged();
                 CalculateFolderSizeCommand.RaiseCanExecuteChanged();
                 ReExtractIconCommand.RaiseCanExecuteChanged();
 
                 if (!_suppressDetailAutoLoad)
                 {
+                    StatusMessage = string.Empty;
                     if (value is not null)
                         _ = LoadSelectedDetailAsync(value.Game);
                     else
@@ -190,7 +212,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool HasGames => _allGames.Count > 0;
     public bool HasFilteredGames => FilteredGames.Count > 0;
+    public bool HasNoFilterMatches => HasGames && !HasFilteredGames;
     public bool HasSelectedGame => _selectedGameItem is not null;
+
+    public string LibrarySummaryText
+    {
+        get
+        {
+            var count = _allGames.Count;
+            var totalSeconds = _allGames.Sum(g => g.TotalSeconds);
+            var label = count == 1 ? "GAME" : "GAMES";
+            return $"{count} {label} • {Formatters.FormatDuration(totalSeconds)}";
+        }
+    }
 
     public string SearchQuery
     {
@@ -230,12 +264,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isDaemonRunning, value))
             {
                 OnPropertyChanged(nameof(DaemonStatusText));
+                OnPropertyChanged(nameof(DaemonBadgeText));
                 StartDaemonCommand.RaiseCanExecuteChanged();
             }
         }
     }
 
     public string DaemonStatusText => IsDaemonRunning ? "Daemon: Running" : "Daemon: Stopped";
+    public string DaemonBadgeText => IsDaemonRunning ? "DAEMON LIVE" : "DAEMON STOPPED";
 
     public bool IsBusy
     {
@@ -246,7 +282,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string StatusMessage
     {
         get => _statusMessage;
-        set => SetProperty(ref _statusMessage, value);
+        set
+        {
+            SetProperty(ref _statusMessage, value);
+            if (string.IsNullOrEmpty(value))
+                CancelStatusClearTimer();
+            else
+                ScheduleStatusClear();
+        }
     }
 
     public BitmapSource? DetailIcon
@@ -341,11 +384,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         private set
         {
             if (SetProperty(ref _hasUnsavedChanges, value))
+            {
                 SaveChangesCommand.RaiseCanExecuteChanged();
+                DiscardChangesCommand.RaiseCanExecuteChanged();
+            }
         }
     }
 
     public string TotalPlaytimeText { get => _totalPlaytimeText; private set => SetProperty(ref _totalPlaytimeText, value); }
+    public bool HasPlaytime { get => _hasPlaytime; private set => SetProperty(ref _hasPlaytime, value); }
     public string RecordedPlaytimeText { get => _recordedPlaytimeText; private set => SetProperty(ref _recordedPlaytimeText, value); }
     public string ManualOffsetText { get => _manualOffsetText; private set => SetProperty(ref _manualOffsetText, value); }
     public string FirstPlayedText { get => _firstPlayedText; private set => SetProperty(ref _firstPlayedText, value); }
@@ -424,6 +471,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             IsDaemonRunning = daemonRunning;
             _allGames = items;
             OnPropertyChanged(nameof(HasGames));
+            OnPropertyChanged(nameof(LibrarySummaryText));
 
             _suppressDetailAutoLoad = true;
             try
@@ -488,6 +536,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             FilteredGames.Add(item);
 
         OnPropertyChanged(nameof(HasFilteredGames));
+        OnPropertyChanged(nameof(HasNoFilterMatches));
 
         if (currentSelectedId.HasValue)
         {
@@ -550,20 +599,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             var totalSeconds = stats.RecordedSeconds + game.ManualOffsetSeconds;
             TotalPlaytimeText = Formatters.FormatDuration(totalSeconds);
+            HasPlaytime = totalSeconds > 0;
             RecordedPlaytimeText = Formatters.FormatDuration(stats.RecordedSeconds);
             ManualOffsetText = Formatters.FormatDuration(game.ManualOffsetSeconds);
             FirstPlayedText = Formatters.FormatLocalDateTime(stats.FirstPlayedUtc);
             LastPlayedText = Formatters.FormatLastPlayed(stats.LastPlayedUtc);
             SessionCountText = stats.SessionCount.ToString();
-            AverageSessionText = Formatters.FormatSessionDuration(stats.AverageSessionSeconds);
-            LongestSessionText = Formatters.FormatSessionDuration(stats.LongestSessionSeconds);
+            AverageSessionText = stats.SessionCount == 0
+                ? "—"
+                : Formatters.FormatSessionDuration(stats.AverageSessionSeconds);
+            LongestSessionText = stats.SessionCount == 0
+                ? "—"
+                : Formatters.FormatSessionDuration(stats.LongestSessionSeconds);
             Last7DaysText = Formatters.FormatDuration(stats.Last7DaysSeconds);
             Last30DaysText = Formatters.FormatDuration(stats.Last30DaysSeconds);
             IsSelectedPlaying = stats.IsCurrentlyPlaying;
 
             RecentSessions.Clear();
+            long maxDuration = sessions.Count > 0 ? sessions.Max(s => s.DurationSeconds) : 0;
             foreach (var session in sessions)
-                RecentSessions.Add(new SessionItemViewModel(session));
+                RecentSessions.Add(new SessionItemViewModel(session, maxDuration));
         }
         catch (OperationCanceledException)
         {
@@ -598,13 +653,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             HasUnsavedChanges = false;
 
             TotalPlaytimeText = "0m";
+            HasPlaytime = false;
             RecordedPlaytimeText = "0m";
             ManualOffsetText = "0m";
             FirstPlayedText = "—";
             LastPlayedText = "Never";
             SessionCountText = "0";
-            AverageSessionText = "0m";
-            LongestSessionText = "0m";
+            AverageSessionText = "—";
+            LongestSessionText = "—";
             Last7DaysText = "0m";
             Last30DaysText = "0m";
             IsSelectedPlaying = false;
@@ -628,6 +684,39 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (!_isLoadingDetail && HasSelectedGame)
             HasUnsavedChanges = true;
+    }
+
+    private void DiscardChanges()
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var game = SelectedGameItem.Game;
+        _isLoadingDetail = true;
+        try
+        {
+            EditDisplayName = game.DisplayName;
+            EditDeveloper = game.Developer ?? string.Empty;
+            EditStatus = game.Status;
+            EditTagsCsv = game.TagsCsv;
+            EditManualOffsetHours = (game.ManualOffsetSeconds / 3600).ToString();
+            EditManualOffsetMinutes = ((game.ManualOffsetSeconds % 3600) / 60).ToString();
+            EditIsHidden = game.IsHidden;
+            EditNotes = game.Notes;
+            HasUnsavedChanges = false;
+            StatusMessage = "Changes discarded.";
+        }
+        finally
+        {
+            _isLoadingDetail = false;
+        }
+    }
+
+    private void ClearFilter()
+    {
+        SearchQuery = string.Empty;
+        if (!HasFilteredGames && HasGames && !ShowHidden)
+            ShowHidden = true;
     }
 
     private async Task StartDaemonAsync()
@@ -958,6 +1047,41 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void ScheduleStatusClear()
+    {
+        CancelStatusClearTimer();
+        var cts = new CancellationTokenSource();
+        _statusClearCts = cts;
+        var token = cts.Token;
+        _ = ClearStatusAfterDelayAsync(cts, token);
+    }
+
+    private async Task ClearStatusAfterDelayAsync(CancellationTokenSource cts, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(4000, token);
+            if (!token.IsCancellationRequested && ReferenceEquals(_statusClearCts, cts))
+                StatusMessage = string.Empty;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_statusClearCts, cts))
+                _statusClearCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void CancelStatusClearTimer()
+    {
+        var cts = _statusClearCts;
+        _statusClearCts = null;
+        cts?.Cancel();
+    }
+
     private void CancelFolderSizeCalculation()
     {
         var cts = _folderSizeCts;
@@ -968,6 +1092,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        CancelStatusClearTimer();
         CancelFolderSizeCalculation();
         var detailCts = _detailCts;
         _detailCts = null;

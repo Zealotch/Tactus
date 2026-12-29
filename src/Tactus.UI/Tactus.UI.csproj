@@ -9,10 +9,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Tactus.UI</AssemblyName>
     <RootNamespace>Tactus.UI</RootNamespace>
+    <ApplicationIcon>..\..\assets\tactus.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Tactus.Core\Tactus.Core.csproj" />
+    <Resource Include="..\..\assets\tactus-icon.png" Link="Assets\tactus-icon.png" />
+    <Resource Include="..\..\assets\tactus.ico" Link="Assets\tactus.ico" />
   </ItemGroup>
 
 </Project>

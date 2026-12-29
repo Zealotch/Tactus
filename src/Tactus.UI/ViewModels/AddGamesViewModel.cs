@@ -173,8 +173,14 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public string SelectedFolderPath
     {
         get => _selectedFolderPath;
-        private set => SetProperty(ref _selectedFolderPath, value);
+        private set
+        {
+            if (SetProperty(ref _selectedFolderPath, value))
+                OnPropertyChanged(nameof(HasSelectedFolder));
+        }
     }
+
+    public bool HasSelectedFolder => !string.IsNullOrWhiteSpace(_selectedFolderPath);
 
     public string FolderSearchQuery
     {
@@ -334,24 +340,34 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public async Task ScanFolderAsync(string folderPath)
     {
         _scanCts?.Cancel();
-        _scanCts?.Dispose();
         var cts = new CancellationTokenSource();
         _scanCts = cts;
+        var token = cts.Token;
 
         SelectedFolderPath = folderPath;
         IsScanningFolder = true;
         StatusMessage = "Scanning folder...";
         try
         {
-            var existingPaths = await Task.Run(GetExistingNormalizedExePaths, cts.Token);
-            var candidates = await _folderScanService.ScanFolderAsync(folderPath, existingPaths, cts.Token);
+            var existingPaths = await Task.Run(GetExistingNormalizedExePaths, token);
+            var scanResult = await _folderScanService.ScanFolderAsync(folderPath, existingPaths, token);
 
-            _allFolderCandidates = candidates
+            _allFolderCandidates = scanResult.Candidates
                 .Select(c => new ScanCandidateItem(c, NotifyFolderSelectionChanged))
                 .ToList();
             ApplyFolderFilter();
             NotifyFolderSelectionChanged();
-            StatusMessage = $"Found {_allFolderCandidates.Count} executable(s).";
+
+            var exeSuffix = _allFolderCandidates.Count == 1 ? "" : "s";
+            if (scanResult.SkippedDirectoryCount > 0)
+            {
+                var folderSuffix = scanResult.SkippedDirectoryCount == 1 ? "" : "s";
+                StatusMessage = $"Found {_allFolderCandidates.Count} executable{exeSuffix} ({scanResult.SkippedDirectoryCount} unreadable folder{folderSuffix} skipped).";
+            }
+            else
+            {
+                StatusMessage = $"Found {_allFolderCandidates.Count} executable{exeSuffix}.";
+            }
         }
         catch (OperationCanceledException)
         {
@@ -363,7 +379,11 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         finally
         {
             if (ReferenceEquals(_scanCts, cts))
+            {
+                _scanCts = null;
                 IsScanningFolder = false;
+            }
+            cts.Dispose();
         }
     }
 
@@ -533,14 +553,14 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         }
         catch (ArgumentException)
         {
-            RegexTestResultText = "Invalid Regex";
+            RegexTestResultText = "INVALID";
             RegexTestState = "Error";
             return;
         }
 
         if (string.IsNullOrEmpty(SampleWindowTitle))
         {
-            RegexTestResultText = "Valid Regex (enter sample title)";
+            RegexTestResultText = "READY";
             RegexTestState = "None";
             return;
         }
@@ -549,18 +569,18 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         {
             if (compiled.IsMatch(SampleWindowTitle))
             {
-                RegexTestResultText = "Match";
+                RegexTestResultText = "MATCH";
                 RegexTestState = "Match";
             }
             else
             {
-                RegexTestResultText = "No Match";
+                RegexTestResultText = "NO MATCH";
                 RegexTestState = "NoMatch";
             }
         }
         catch (RegexMatchTimeoutException)
         {
-            RegexTestResultText = "Timeout";
+            RegexTestResultText = "TIMEOUT";
             RegexTestState = "Error";
         }
     }

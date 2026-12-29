@@ -29,7 +29,8 @@ internal sealed unsafe class TrayWindowHost : IDisposable
 
     private readonly nint _hInstance;
     private readonly uint _taskbarCreatedMessage;
-    private readonly nint _trayIcon;
+    private nint _trayIcon;
+    private bool _ownsTrayIcon;
 
     private nint _hwnd;
     private nint _powerNotifyHandle;
@@ -57,7 +58,29 @@ internal sealed unsafe class TrayWindowHost : IDisposable
 
         _hInstance = NativeMethods.GetModuleHandleW(null);
         _taskbarCreatedMessage = NativeMethods.RegisterWindowMessageW("TaskbarCreated");
-        _trayIcon = NativeMethods.LoadIconW(0, NativeMethods.IDI_APPLICATION);
+
+        int cxSmIcon = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSMICON);
+        int cySmIcon = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSMICON);
+        if (cxSmIcon <= 0) cxSmIcon = 16;
+        if (cySmIcon <= 0) cySmIcon = 16;
+
+        _trayIcon = NativeMethods.LoadImageW(
+            _hInstance,
+            NativeMethods.APP_ICON_RESOURCE_ID,
+            NativeMethods.IMAGE_ICON,
+            cxSmIcon,
+            cySmIcon,
+            NativeMethods.LR_DEFAULTCOLOR);
+
+        if (_trayIcon != 0)
+        {
+            _ownsTrayIcon = true;
+        }
+        else
+        {
+            _trayIcon = NativeMethods.LoadIconW(0, NativeMethods.IDI_APPLICATION);
+            _ownsTrayIcon = false;
+        }
 
         try
         {
@@ -355,6 +378,13 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         {
             NativeMethods.UnregisterClassW(WindowClassName, _hInstance);
             _classRegistered = false;
+        }
+
+        if (_ownsTrayIcon && _trayIcon != 0)
+        {
+            NativeMethods.DestroyIcon(_trayIcon);
+            _trayIcon = 0;
+            _ownsTrayIcon = false;
         }
 
         if (ReferenceEquals(_activeInstance, this))

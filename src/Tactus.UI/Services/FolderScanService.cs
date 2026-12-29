@@ -14,9 +14,34 @@ public sealed record ScannedExeCandidate
 
 public readonly record struct DirectorySizeResult(string RootDirectory, string FolderName, long TotalBytes);
 
+public readonly record struct FolderScanResult(IReadOnlyList<ScannedExeCandidate> Candidates, int SkippedDirectoryCount);
+
 public sealed class FolderScanService
 {
     private const int MaxDepth = 4;
+
+    private static readonly EnumerationOptions SafeEnumOptions = new()
+    {
+        IgnoreInaccessible = true,
+        RecurseSubdirectories = false,
+        AttributesToSkip = FileAttributes.ReparsePoint
+    };
+
+    private static readonly HashSet<string> SkipDirectoryNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "rbx-storage",
+        "cache",
+        "caches",
+        "shadercache",
+        "shader_cache",
+        "logs",
+        "crashdumps",
+        "node_modules",
+        ".git",
+        "__pycache__",
+        "temp",
+        "tmp"
+    };
 
     private static readonly string[] BlacklistSubstrings =
     [
@@ -90,7 +115,7 @@ public sealed class FolderScanService
         return current;
     }
 
-    public Task<IReadOnlyList<ScannedExeCandidate>> ScanFolderAsync(
+    public Task<FolderScanResult> ScanFolderAsync(
         string rootFolder,
         IReadOnlySet<string> existingNormalizedExePaths,
         CancellationToken cancellationToken = default)
@@ -112,6 +137,8 @@ public sealed class FolderScanService
 
             long totalBytes = 0;
             var stack = new Stack<string>();
+            var fileBuffer = new List<string>();
+            var dirBuffer = new List<string>();
             stack.Push(dir);
 
             while (stack.Count > 0)
@@ -119,46 +146,32 @@ public sealed class FolderScanService
                 cancellationToken.ThrowIfCancellationRequested();
                 var current = stack.Pop();
 
-                try
-                {
-                    foreach (var file in Directory.EnumerateFiles(current))
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        try
-                        {
-                            totalBytes += new FileInfo(file).Length;
-                        }
-                        catch (IOException)
-                        {
-                        }
-                        catch (UnauthorizedAccessException)
-                        {
-                        }
-                    }
+                TryEnumerateEntries(
+                    () => Directory.EnumerateFiles(current, "*", SafeEnumOptions),
+                    cancellationToken,
+                    fileBuffer);
 
-                    foreach (var subDir in Directory.EnumerateDirectories(current))
+                foreach (var file in fileBuffer)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        try
-                        {
-                            var attrs = File.GetAttributes(subDir);
-                            if ((attrs & FileAttributes.ReparsePoint) != 0)
-                                continue;
-                            stack.Push(subDir);
-                        }
-                        catch (IOException)
-                        {
-                        }
-                        catch (UnauthorizedAccessException)
-                        {
-                        }
+                        totalBytes += new FileInfo(file).Length;
+                    }
+                    catch (Exception ex) when (IsRecoverableDirectoryException(ex))
+                    {
                     }
                 }
-                catch (IOException)
+
+                TryEnumerateEntries(
+                    () => Directory.EnumerateDirectories(current, "*", SafeEnumOptions),
+                    cancellationToken,
+                    dirBuffer);
+
+                foreach (var subDir in dirBuffer)
                 {
-                }
-                catch (UnauthorizedAccessException)
-                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    stack.Push(subDir);
                 }
             }
 
@@ -166,38 +179,37 @@ public sealed class FolderScanService
         }, cancellationToken);
     }
 
-    private IReadOnlyList<ScannedExeCandidate> ScanFolderCore(
+    private FolderScanResult ScanFolderCore(
         string rootFolder,
         IReadOnlySet<string> existingNormalizedExePaths,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(rootFolder) || !Directory.Exists(rootFolder))
-            return [];
+            return new FolderScanResult([], 0);
 
         var results = new List<ScannedExeCandidate>();
         var queue = new Queue<(string Dir, int Depth)>();
+        var fileBuffer = new List<string>();
+        var dirBuffer = new List<string>();
+        var skippedDirectories = 0;
+
         queue.Enqueue((Path.GetFullPath(rootFolder), 0));
 
         while (queue.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (currentDir, depth) = queue.Dequeue();
+            var dirHadError = false;
 
-            IEnumerable<string> exeFiles;
-            try
+            if (!TryEnumerateEntries(
+                    () => Directory.EnumerateFiles(currentDir, "*.exe", SafeEnumOptions),
+                    cancellationToken,
+                    fileBuffer))
             {
-                exeFiles = Directory.EnumerateFiles(currentDir, "*.exe", SearchOption.TopDirectoryOnly);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                continue;
-            }
-            catch (IOException)
-            {
-                continue;
+                dirHadError = true;
             }
 
-            foreach (var exePath in exeFiles)
+            foreach (var exePath in fileBuffer)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -205,62 +217,135 @@ public sealed class FolderScanService
                 if (IsBlacklisted(fileName))
                     continue;
 
-                var normalized = PathNormalizer.NormalizeExePath(exePath);
+                string? normalized;
+                try
+                {
+                    normalized = PathNormalizer.NormalizeExePath(exePath);
+                }
+                catch (Exception ex) when (IsRecoverableDirectoryException(ex))
+                {
+                    continue;
+                }
+
                 if (normalized is null || existingNormalizedExePaths.Contains(normalized))
                     continue;
 
-                var metadata = _metadataExtractor.Extract(exePath);
+                string displayName;
+                string? developer = null;
+                try
+                {
+                    var metadata = _metadataExtractor.Extract(exePath);
+                    displayName = metadata.DisplayName;
+                    developer = metadata.Developer;
+                }
+                catch (Exception ex) when (IsRecoverableDirectoryException(ex))
+                {
+                    displayName = Path.GetFileNameWithoutExtension(fileName);
+                }
+
                 var isSteam = exePath.Contains(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase);
 
                 results.Add(new ScannedExeCandidate
                 {
-                    DisplayName = metadata.DisplayName,
-                    Developer = metadata.Developer,
+                    DisplayName = displayName,
+                    Developer = developer,
                     ExePath = exePath,
                     ExeName = fileName.ToLowerInvariant(),
                     IsSteamPath = isSteam
                 });
             }
 
-            if (depth >= MaxDepth)
-                continue;
-
-            IEnumerable<string> subDirs;
-            try
+            if (depth < MaxDepth)
             {
-                subDirs = Directory.EnumerateDirectories(currentDir);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                continue;
-            }
-            catch (IOException)
-            {
-                continue;
-            }
-
-            foreach (var subDir in subDirs)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
+                if (!TryEnumerateEntries(
+                        () => Directory.EnumerateDirectories(currentDir, "*", SafeEnumOptions),
+                        cancellationToken,
+                        dirBuffer))
                 {
-                    var attrs = File.GetAttributes(subDir);
-                    if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    dirHadError = true;
+                }
+
+                foreach (var subDir in dirBuffer)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var subDirName = Path.GetFileName(Path.TrimEndingDirectorySeparator(subDir));
+                    if (string.IsNullOrWhiteSpace(subDirName) || SkipDirectoryNames.Contains(subDirName))
                         continue;
+
                     queue.Enqueue((subDir, depth + 1));
                 }
-                catch (UnauthorizedAccessException)
+            }
+
+            if (dirHadError)
+                skippedDirectories++;
+        }
+
+        results.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName));
+        return new FolderScanResult(results, skippedDirectories);
+    }
+
+    private static bool TryEnumerateEntries(
+        Func<IEnumerable<string>> factory,
+        CancellationToken cancellationToken,
+        List<string> destination)
+    {
+        destination.Clear();
+        var hadError = false;
+        IEnumerator<string>? enumerator = null;
+        try
+        {
+            enumerator = factory().GetEnumerator();
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                bool moved;
+                try
                 {
+                    moved = enumerator.MoveNext();
                 }
-                catch (IOException)
+                catch (Exception ex) when (IsRecoverableDirectoryException(ex))
                 {
+                    hadError = true;
+                    break;
+                }
+
+                if (!moved)
+                    break;
+
+                try
+                {
+                    destination.Add(enumerator.Current);
+                }
+                catch (Exception ex) when (IsRecoverableDirectoryException(ex))
+                {
+                    hadError = true;
+                }
+            }
+        }
+        catch (Exception ex) when (IsRecoverableDirectoryException(ex))
+        {
+            hadError = true;
+        }
+        finally
+        {
+            if (enumerator is not null)
+            {
+                try
+                {
+                    enumerator.Dispose();
+                }
+                catch (Exception ex) when (IsRecoverableDirectoryException(ex))
+                {
+                    hadError = true;
                 }
             }
         }
 
-        results.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName));
-        return results;
+        return !hadError;
     }
+
+    private static bool IsRecoverableDirectoryException(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or PathTooLongException or DirectoryNotFoundException;
 
     public static bool IsBlacklisted(string fileName)
     {

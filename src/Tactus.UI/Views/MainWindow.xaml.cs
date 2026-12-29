@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using Microsoft.Win32;
 using Tactus.UI.ViewModels;
 
@@ -19,7 +20,44 @@ public partial class MainWindow : Window
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        UpdateMaximizedChromePadding();
         await _viewModel.RefreshAsync();
+    }
+
+    private void Window_StateChanged(object sender, EventArgs e)
+    {
+        UpdateMaximizedChromePadding();
+    }
+
+    private void UpdateMaximizedChromePadding()
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            RootFrameBorder.Margin = new Thickness(7);
+            RootFrameBorder.BorderThickness = new Thickness(0);
+            MaxRestoreButton.ToolTip = "Restore";
+            MaxRestoreGlyph.Data = Geometry.Parse("M 0.5,2.5 L 7.5,2.5 L 7.5,9.5 L 0.5,9.5 Z M 2.5,2.5 L 2.5,0.5 L 9.5,0.5 L 9.5,7.5 L 7.5,7.5");
+        }
+        else
+        {
+            RootFrameBorder.Margin = new Thickness(0);
+            RootFrameBorder.BorderThickness = new Thickness(1);
+            MaxRestoreButton.ToolTip = "Maximize";
+            MaxRestoreGlyph.Data = Geometry.Parse("M 0.5,0.5 L 9.5,0.5 L 9.5,9.5 L 0.5,9.5 Z");
+        }
+    }
+
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void MaxRestoreButton_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SearchQuery = string.Empty;
+        SearchBox.Focus();
     }
 
     private void BackupMenuButton_Click(object sender, RoutedEventArgs e)
@@ -31,7 +69,17 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void AddGamesButton_Click(object sender, RoutedEventArgs e)
+    private void OverflowMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (OverflowMenuButton.ContextMenu is not null)
+        {
+            OverflowMenuButton.ContextMenu.DataContext = _viewModel;
+            OverflowMenuButton.ContextMenu.PlacementTarget = OverflowMenuButton;
+            OverflowMenuButton.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private async Task OpenAddGamesDialogAsync(int initialTabIndex)
     {
         using var vm = new AddGamesViewModel(
             _viewModel.Database,
@@ -40,7 +88,7 @@ public partial class MainWindow : Window
             _viewModel.FolderScanService,
             _viewModel.RunningProcessService);
 
-        var dialog = new AddGamesWindow(vm)
+        var dialog = new AddGamesWindow(vm, initialTabIndex)
         {
             Owner = this
         };
@@ -49,6 +97,11 @@ public partial class MainWindow : Window
         if (vm.GamesAdded)
             await _viewModel.RefreshAsync();
     }
+
+    private async void AddGamesButton_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(0);
+    private async void OnboardingScanFolder_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(0);
+    private async void OnboardingRunningProcesses_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(1);
+    private async void OnboardingEmulatorRegex_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(2);
 
     private async void ChangeIcon_Click(object sender, RoutedEventArgs e)
     {
