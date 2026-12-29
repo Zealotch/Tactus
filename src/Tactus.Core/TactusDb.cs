@@ -1,0 +1,646 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+using SQLitePCL;
+
+namespace Tactus.Core;
+
+public sealed class TactusDb : IDisposable
+{
+    public const int CurrentSchemaVersion = 1;
+
+    private readonly string _connectionString;
+
+    static TactusDb()
+    {
+        Batteries_V2.Init();
+    }
+
+    public string DatabasePath { get; }
+
+    public TactusDb(string databasePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        DatabasePath = Path.GetFullPath(databasePath);
+
+        var parentDir = Path.GetDirectoryName(DatabasePath);
+        if (!string.IsNullOrEmpty(parentDir))
+            Directory.CreateDirectory(parentDir);
+
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = DatabasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = true,
+            DefaultTimeout = 5
+        }.ToString();
+    }
+
+    public SqliteConnection OpenConnection()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            PRAGMA busy_timeout=5000;
+            PRAGMA synchronous=NORMAL;
+            PRAGMA foreign_keys=ON;
+            """;
+        cmd.ExecuteNonQuery();
+        return connection;
+    }
+
+    public void Initialize()
+    {
+        using var conn = OpenConnection();
+        using (var walCmd = conn.CreateCommand())
+        {
+            walCmd.CommandText = "PRAGMA journal_mode=WAL;";
+            walCmd.ExecuteNonQuery();
+        }
+
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        var version = GetSchemaVersion(conn, tx);
+        if (version > CurrentSchemaVersion)
+            throw new InvalidOperationException($"Unsupported schema version {version}.");
+
+        if (version < 1)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS Games (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    DisplayName TEXT NOT NULL,
+                    ExePath TEXT NULL,
+                    ExeName TEXT NOT NULL,
+                    TitleRegex TEXT NULL,
+                    Developer TEXT NULL,
+                    ManualOffsetSeconds INTEGER NOT NULL DEFAULT 0,
+                    Status TEXT NOT NULL DEFAULT 'None',
+                    TagsCsv TEXT NOT NULL DEFAULT '',
+                    Notes TEXT NOT NULL DEFAULT '',
+                    IconCachePath TEXT NULL,
+                    IsHidden INTEGER NOT NULL DEFAULT 0,
+                    CreatedAtUtc TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS Sessions (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    GameId INTEGER NOT NULL REFERENCES Games(Id) ON DELETE CASCADE,
+                    StartedAtUtc TEXT NOT NULL,
+                    EndedAtUtc TEXT NOT NULL,
+                    DurationSeconds INTEGER NOT NULL DEFAULT 0,
+                    IsOpen INTEGER NOT NULL DEFAULT 1,
+                    EndReason TEXT NULL
+                );
+
+                CREATE UNIQUE INDEX IF NOT EXISTS IX_Games_ExePath_Direct
+                ON Games(ExePath)
+                WHERE TitleRegex IS NULL AND ExePath IS NOT NULL;
+
+                CREATE INDEX IF NOT EXISTS IX_Games_ExeName ON Games(ExeName);
+                CREATE INDEX IF NOT EXISTS IX_Sessions_GameId ON Sessions(GameId);
+                CREATE INDEX IF NOT EXISTS IX_Sessions_Open ON Sessions(IsOpen) WHERE IsOpen = 1;
+
+                PRAGMA user_version = 1;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+    }
+
+    public int GetSchemaVersion()
+    {
+        using var conn = OpenConnection();
+        return GetSchemaVersion(conn, null);
+    }
+
+    private static int GetSchemaVersion(SqliteConnection conn, SqliteTransaction? tx)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "PRAGMA user_version;";
+        return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    public long InsertGame(Game game)
+    {
+        var (normalizedPath, normalizedExeName, titleRegex, iconCachePath) = ValidateAndNormalizeGame(game);
+        var createdAt = game.CreatedAtUtc == default ? DateTimeOffset.UtcNow : game.CreatedAtUtc.ToUniversalTime();
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO Games (
+                DisplayName, ExePath, ExeName, TitleRegex, Developer,
+                ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc
+            )
+            VALUES (
+                @displayName, @exePath, @exeName, @titleRegex, @developer,
+                @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt
+            );
+            SELECT last_insert_rowid();
+            """;
+        BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, iconCachePath, createdAt);
+        return (long)cmd.ExecuteScalar()!;
+    }
+
+    public bool UpdateGame(Game game)
+    {
+        var (normalizedPath, normalizedExeName, titleRegex, iconCachePath) = ValidateAndNormalizeGame(game);
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Games
+            SET DisplayName = @displayName,
+                ExePath = @exePath,
+                ExeName = @exeName,
+                TitleRegex = @titleRegex,
+                Developer = @developer,
+                ManualOffsetSeconds = @manualOffset,
+                Status = @status,
+                TagsCsv = @tagsCsv,
+                Notes = @notes,
+                IconCachePath = @iconCachePath,
+                IsHidden = @isHidden
+            WHERE Id = @id;
+            """;
+        cmd.Parameters.AddWithValue("@id", game.Id);
+        BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, iconCachePath, createdAtUtc: null);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    private static (string? ExePath, string ExeName, string? TitleRegex, string? IconCachePath) ValidateAndNormalizeGame(Game game)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+        ArgumentException.ThrowIfNullOrWhiteSpace(game.DisplayName);
+
+        if (game.ManualOffsetSeconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(game), "ManualOffsetSeconds cannot be negative.");
+
+        var normalizedPath = PathNormalizer.NormalizeExePath(game.ExePath);
+        var titleRegex = string.IsNullOrWhiteSpace(game.TitleRegex) ? null : game.TitleRegex;
+
+        if (normalizedPath is null && titleRegex is null)
+            throw new ArgumentException("A game must specify either ExePath or TitleRegex.", nameof(game));
+
+        if (titleRegex is not null)
+            RegexValidator.Validate(titleRegex);
+
+        var iconCachePath = PathNormalizer.ValidateIconCachePath(game.IconCachePath);
+
+        string normalizedExeName;
+        if (titleRegex is null && normalizedPath is not null)
+        {
+            normalizedExeName = PathNormalizer.NormalizeExeName(normalizedPath);
+        }
+        else
+        {
+            var exeNameSource = !string.IsNullOrWhiteSpace(game.ExeName) ? game.ExeName : normalizedPath;
+            if (string.IsNullOrWhiteSpace(exeNameSource))
+                throw new ArgumentException("ExeName is required.", nameof(game));
+
+            normalizedExeName = PathNormalizer.NormalizeExeName(exeNameSource);
+        }
+
+        return (normalizedPath, normalizedExeName, titleRegex, iconCachePath);
+    }
+
+    public bool DeleteGame(long gameId)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM Games WHERE Id = @id;";
+        cmd.Parameters.AddWithValue("@id", gameId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public Game? GetGameById(long gameId)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
+                   ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc
+            FROM Games
+            WHERE Id = @id;
+            """;
+        cmd.Parameters.AddWithValue("@id", gameId);
+        using var reader = cmd.ExecuteReader();
+        return reader.Read() ? ReadGame(reader) : null;
+    }
+
+    public IReadOnlyList<Game> GetAllGames(bool includeHidden = true)
+    {
+        using var conn = OpenConnection();
+        return GetAllGames(conn, null, includeHidden);
+    }
+
+    internal static List<Game> GetAllGames(SqliteConnection conn, SqliteTransaction? tx, bool includeHidden = true)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = includeHidden
+            ? """
+              SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
+                     ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc
+              FROM Games
+              ORDER BY Id ASC;
+              """
+            : """
+              SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
+                     ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc
+              FROM Games
+              WHERE IsHidden = 0
+              ORDER BY Id ASC;
+              """;
+
+        using var reader = cmd.ExecuteReader();
+        var list = new List<Game>();
+        while (reader.Read())
+            list.Add(ReadGame(reader));
+        return list;
+    }
+
+    public long InsertOpenSession(long gameId, DateTimeOffset startedAtUtc)
+    {
+        var utcStr = FormatUtc(startedAtUtc);
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO Sessions (GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason)
+            VALUES (@gameId, @startedAt, @endedAt, 0, 1, NULL);
+            SELECT last_insert_rowid();
+            """;
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        cmd.Parameters.AddWithValue("@startedAt", utcStr);
+        cmd.Parameters.AddWithValue("@endedAt", utcStr);
+        return (long)cmd.ExecuteScalar()!;
+    }
+
+    public bool CheckpointSession(long sessionId, long gameId, long durationSeconds, DateTimeOffset endedAtUtc)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Sessions
+            SET DurationSeconds = @duration,
+                EndedAtUtc = @endedAt
+            WHERE Id = @id AND GameId = @gameId AND IsOpen = 1;
+            """;
+        cmd.Parameters.AddWithValue("@id", sessionId);
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        cmd.Parameters.AddWithValue("@duration", durationSeconds);
+        cmd.Parameters.AddWithValue("@endedAt", FormatUtc(endedAtUtc));
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public bool CloseSession(long sessionId, long gameId, long durationSeconds, DateTimeOffset endedAtUtc, SessionEndReason endReason)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Sessions
+            SET DurationSeconds = @duration,
+                EndedAtUtc = @endedAt,
+                IsOpen = 0,
+                EndReason = @endReason
+            WHERE Id = @id AND GameId = @gameId AND IsOpen = 1;
+            """;
+        cmd.Parameters.AddWithValue("@id", sessionId);
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        cmd.Parameters.AddWithValue("@duration", durationSeconds);
+        cmd.Parameters.AddWithValue("@endedAt", FormatUtc(endedAtUtc));
+        cmd.Parameters.AddWithValue("@endReason", endReason.ToDbString());
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public int RecoverOpenSessions()
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Sessions
+            SET IsOpen = 0,
+                EndReason = @reason
+            WHERE IsOpen = 1;
+            """;
+        cmd.Parameters.AddWithValue("@reason", SessionEndReason.CrashRecovery.ToDbString());
+        return cmd.ExecuteNonQuery();
+    }
+
+    public Session? GetSessionById(long sessionId)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            FROM Sessions
+            WHERE Id = @id;
+            """;
+        cmd.Parameters.AddWithValue("@id", sessionId);
+        using var reader = cmd.ExecuteReader();
+        return reader.Read() ? ReadSession(reader) : null;
+    }
+
+    public IReadOnlyList<Session> GetSessionsByGameId(long gameId)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            FROM Sessions
+            WHERE GameId = @gameId
+            ORDER BY Id ASC;
+            """;
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        using var reader = cmd.ExecuteReader();
+        var list = new List<Session>();
+        while (reader.Read())
+            list.Add(ReadSession(reader));
+        return list;
+    }
+
+    public IReadOnlyList<Session> GetRecentSessions(long gameId, int limit = 20)
+    {
+        if (limit <= 0)
+            throw new ArgumentOutOfRangeException(nameof(limit), "Limit must be positive.");
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            FROM Sessions
+            WHERE GameId = @gameId
+            ORDER BY StartedAtUtc DESC, Id DESC
+            LIMIT @limit;
+            """;
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        cmd.Parameters.AddWithValue("@limit", limit);
+        using var reader = cmd.ExecuteReader();
+        var list = new List<Session>();
+        while (reader.Read())
+            list.Add(ReadSession(reader));
+        return list;
+    }
+
+    public IReadOnlyList<GameSummary> GetGameSummaries(bool includeHidden = true)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = includeHidden
+            ? """
+              SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
+                     g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
+                     COALESCE(SUM(s.DurationSeconds), 0),
+                     MAX(s.EndedAtUtc),
+                     COALESCE(MAX(s.IsOpen), 0)
+              FROM Games g
+              LEFT JOIN Sessions s ON s.GameId = g.Id
+              GROUP BY g.Id
+              ORDER BY g.Id ASC;
+              """
+            : """
+              SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
+                     g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
+                     COALESCE(SUM(s.DurationSeconds), 0),
+                     MAX(s.EndedAtUtc),
+                     COALESCE(MAX(s.IsOpen), 0)
+              FROM Games g
+              LEFT JOIN Sessions s ON s.GameId = g.Id
+              WHERE g.IsHidden = 0
+              GROUP BY g.Id
+              ORDER BY g.Id ASC;
+              """;
+
+        using var reader = cmd.ExecuteReader();
+        var list = new List<GameSummary>();
+        while (reader.Read())
+        {
+            list.Add(new GameSummary
+            {
+                Game = ReadGame(reader),
+                RecordedSeconds = reader.GetInt64(13),
+                LastPlayedUtc = reader.IsDBNull(14) ? null : ParseUtc(reader.GetString(14)),
+                IsCurrentlyPlaying = reader.GetInt64(15) != 0
+            });
+        }
+
+        return list;
+    }
+
+    public GameDetailStats GetGameDetailStats(long gameId, DateTimeOffset utcNow)
+    {
+        var nowUtc = utcNow.ToUniversalTime();
+        var cutoff7 = FormatUtc(nowUtc.AddDays(-7));
+        var cutoff30 = FormatUtc(nowUtc.AddDays(-30));
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT
+                COALESCE(SUM(DurationSeconds), 0),
+                MIN(StartedAtUtc),
+                MAX(EndedAtUtc),
+                COUNT(*),
+                COALESCE(MAX(DurationSeconds), 0),
+                COALESCE(SUM(CASE WHEN EndedAtUtc >= @cutoff7 THEN DurationSeconds ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN EndedAtUtc >= @cutoff30 THEN DurationSeconds ELSE 0 END), 0),
+                COALESCE(MAX(IsOpen), 0)
+            FROM Sessions
+            WHERE GameId = @gameId;
+            """;
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        cmd.Parameters.AddWithValue("@cutoff7", cutoff7);
+        cmd.Parameters.AddWithValue("@cutoff30", cutoff30);
+
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read())
+            return new GameDetailStats();
+
+        var recorded = reader.GetInt64(0);
+        var count = (int)reader.GetInt64(3);
+        return new GameDetailStats
+        {
+            RecordedSeconds = recorded,
+            FirstPlayedUtc = reader.IsDBNull(1) ? null : ParseUtc(reader.GetString(1)),
+            LastPlayedUtc = reader.IsDBNull(2) ? null : ParseUtc(reader.GetString(2)),
+            SessionCount = count,
+            AverageSessionSeconds = count > 0 ? recorded / count : 0,
+            LongestSessionSeconds = reader.GetInt64(4),
+            Last7DaysSeconds = reader.GetInt64(5),
+            Last30DaysSeconds = reader.GetInt64(6),
+            IsCurrentlyPlaying = reader.GetInt64(7) != 0
+        };
+    }
+
+    public IReadOnlyList<Session> GetOpenSessions()
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            FROM Sessions
+            WHERE IsOpen = 1
+            ORDER BY Id ASC;
+            """;
+        using var reader = cmd.ExecuteReader();
+        var list = new List<Session>();
+        while (reader.Read())
+            list.Add(ReadSession(reader));
+        return list;
+    }
+
+    public IReadOnlyList<Session> GetAllSessions()
+    {
+        using var conn = OpenConnection();
+        return GetAllSessions(conn, null);
+    }
+
+    internal static List<Session> GetAllSessions(SqliteConnection conn, SqliteTransaction? tx)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            FROM Sessions
+            ORDER BY Id ASC;
+            """;
+        using var reader = cmd.ExecuteReader();
+        var list = new List<Session>();
+        while (reader.Read())
+            list.Add(ReadSession(reader));
+        return list;
+    }
+
+    public void MergeGame(long sourceGameId, long targetGameId)
+    {
+        if (sourceGameId == targetGameId)
+            throw new ArgumentException("Source and target game IDs must differ.");
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        long sourceOffset;
+        using (var checkSource = conn.CreateCommand())
+        {
+            checkSource.Transaction = tx;
+            checkSource.CommandText = "SELECT ManualOffsetSeconds FROM Games WHERE Id = @id;";
+            checkSource.Parameters.AddWithValue("@id", sourceGameId);
+            var scalar = checkSource.ExecuteScalar();
+            if (scalar is null or DBNull)
+                throw new KeyNotFoundException($"Source game {sourceGameId} does not exist.");
+            sourceOffset = (long)scalar;
+        }
+
+        using (var checkTarget = conn.CreateCommand())
+        {
+            checkTarget.Transaction = tx;
+            checkTarget.CommandText = "SELECT 1 FROM Games WHERE Id = @id;";
+            checkTarget.Parameters.AddWithValue("@id", targetGameId);
+            var scalar = checkTarget.ExecuteScalar();
+            if (scalar is null or DBNull)
+                throw new KeyNotFoundException($"Target game {targetGameId} does not exist.");
+        }
+
+        using (var moveSessions = conn.CreateCommand())
+        {
+            moveSessions.Transaction = tx;
+            moveSessions.CommandText = "UPDATE Sessions SET GameId = @targetId WHERE GameId = @sourceId;";
+            moveSessions.Parameters.AddWithValue("@sourceId", sourceGameId);
+            moveSessions.Parameters.AddWithValue("@targetId", targetGameId);
+            moveSessions.ExecuteNonQuery();
+        }
+
+        using (var addOffset = conn.CreateCommand())
+        {
+            addOffset.Transaction = tx;
+            addOffset.CommandText = """
+                UPDATE Games
+                SET ManualOffsetSeconds = ManualOffsetSeconds + @sourceOffset
+                WHERE Id = @targetId;
+                """;
+            addOffset.Parameters.AddWithValue("@sourceOffset", sourceOffset);
+            addOffset.Parameters.AddWithValue("@targetId", targetGameId);
+            addOffset.ExecuteNonQuery();
+        }
+
+        using (var deleteSource = conn.CreateCommand())
+        {
+            deleteSource.Transaction = tx;
+            deleteSource.CommandText = "DELETE FROM Games WHERE Id = @sourceId;";
+            deleteSource.Parameters.AddWithValue("@sourceId", sourceGameId);
+            deleteSource.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+    }
+
+    internal static void BindGameParameters(
+        SqliteCommand cmd,
+        Game game,
+        string? normalizedPath,
+        string normalizedExeName,
+        string? titleRegex,
+        string? iconCachePath,
+        DateTimeOffset? createdAtUtc)
+    {
+        cmd.Parameters.AddWithValue("@displayName", game.DisplayName);
+        cmd.Parameters.AddWithValue("@exePath", (object?)normalizedPath ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@exeName", normalizedExeName);
+        cmd.Parameters.AddWithValue("@titleRegex", (object?)titleRegex ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@developer", (object?)game.Developer ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@manualOffset", game.ManualOffsetSeconds);
+        cmd.Parameters.AddWithValue("@status", game.Status.ToDbString());
+        cmd.Parameters.AddWithValue("@tagsCsv", game.TagsCsv ?? string.Empty);
+        cmd.Parameters.AddWithValue("@notes", game.Notes ?? string.Empty);
+        cmd.Parameters.AddWithValue("@iconCachePath", (object?)iconCachePath ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@isHidden", game.IsHidden ? 1L : 0L);
+        if (createdAtUtc.HasValue)
+            cmd.Parameters.AddWithValue("@createdAt", FormatUtc(createdAtUtc.Value));
+    }
+
+    internal static string FormatUtc(DateTimeOffset value) =>
+        value.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+
+    private static DateTimeOffset ParseUtc(string value) =>
+        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime();
+
+    private static Game ReadGame(SqliteDataReader reader) => new()
+    {
+        Id = reader.GetInt64(0),
+        DisplayName = reader.GetString(1),
+        ExePath = reader.IsDBNull(2) ? null : reader.GetString(2),
+        ExeName = reader.GetString(3),
+        TitleRegex = reader.IsDBNull(4) ? null : reader.GetString(4),
+        Developer = reader.IsDBNull(5) ? null : reader.GetString(5),
+        ManualOffsetSeconds = reader.GetInt64(6),
+        Status = EnumStorage.ParseGameStatus(reader.GetString(7)),
+        TagsCsv = reader.GetString(8),
+        Notes = reader.GetString(9),
+        IconCachePath = reader.IsDBNull(10) ? null : reader.GetString(10),
+        IsHidden = reader.GetInt64(11) != 0,
+        CreatedAtUtc = ParseUtc(reader.GetString(12))
+    };
+
+    private static Session ReadSession(SqliteDataReader reader) => new()
+    {
+        Id = reader.GetInt64(0),
+        GameId = reader.GetInt64(1),
+        StartedAtUtc = ParseUtc(reader.GetString(2)),
+        EndedAtUtc = ParseUtc(reader.GetString(3)),
+        DurationSeconds = reader.GetInt64(4),
+        IsOpen = reader.GetInt64(5) != 0,
+        EndReason = reader.IsDBNull(6) ? null : EnumStorage.ParseSessionEndReason(reader.GetString(6))
+    };
+
+    public void Dispose()
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        SqliteConnection.ClearPool(conn);
+    }
+}

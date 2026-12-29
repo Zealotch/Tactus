@@ -1,0 +1,113 @@
+using System.Text.Json.Serialization;
+
+namespace Tactus.Core;
+
+[JsonConverter(typeof(JsonStringEnumConverter<GameStatus>))]
+public enum GameStatus
+{
+    None,
+    Playing,
+    Completed,
+    OnHold,
+    Endless
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<SessionEndReason>))]
+public enum SessionEndReason
+{
+    Normal,
+    SystemSuspend,
+    AppShutdown,
+    CrashRecovery
+}
+
+public static class EnumStorage
+{
+    public static string ToDbString(this GameStatus status) => status switch
+    {
+        GameStatus.None => "None",
+        GameStatus.Playing => "Playing",
+        GameStatus.Completed => "Completed",
+        GameStatus.OnHold => "OnHold",
+        GameStatus.Endless => "Endless",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid GameStatus.")
+    };
+
+    public static GameStatus ParseGameStatus(string value) => value switch
+    {
+        "None" => GameStatus.None,
+        "Playing" => GameStatus.Playing,
+        "Completed" => GameStatus.Completed,
+        "OnHold" => GameStatus.OnHold,
+        "Endless" => GameStatus.Endless,
+        _ => throw new FormatException($"Unknown GameStatus: '{value}'.")
+    };
+
+    public static string ToDbString(this SessionEndReason reason) => reason switch
+    {
+        SessionEndReason.Normal => "Normal",
+        SessionEndReason.SystemSuspend => "SystemSuspend",
+        SessionEndReason.AppShutdown => "AppShutdown",
+        SessionEndReason.CrashRecovery => "CrashRecovery",
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Invalid SessionEndReason.")
+    };
+
+    public static SessionEndReason ParseSessionEndReason(string value) => value switch
+    {
+        "Normal" => SessionEndReason.Normal,
+        "SystemSuspend" => SessionEndReason.SystemSuspend,
+        "AppShutdown" => SessionEndReason.AppShutdown,
+        "CrashRecovery" => SessionEndReason.CrashRecovery,
+        _ => throw new FormatException($"Unknown SessionEndReason: '{value}'.")
+    };
+}
+
+public sealed record Game
+{
+    public long Id { get; init; }
+    public required string DisplayName { get; init; }
+    public string? ExePath { get; init; }
+    public required string ExeName { get; init; }
+    public string? TitleRegex { get; init; }
+    public string? Developer { get; init; }
+    public long ManualOffsetSeconds { get; init; }
+    public GameStatus Status { get; init; } = GameStatus.None;
+    public string TagsCsv { get; init; } = string.Empty;
+    public string Notes { get; init; } = string.Empty;
+    public string? IconCachePath { get; init; }
+    public bool IsHidden { get; init; }
+    public DateTimeOffset CreatedAtUtc { get; init; }
+}
+
+public sealed record Session
+{
+    public long Id { get; init; }
+    public long GameId { get; init; }
+    public DateTimeOffset StartedAtUtc { get; init; }
+    public DateTimeOffset EndedAtUtc { get; init; }
+    public long DurationSeconds { get; init; }
+    public bool IsOpen { get; init; } = true;
+    public SessionEndReason? EndReason { get; init; }
+}
+
+public sealed record GameSummary
+{
+    public required Game Game { get; init; }
+    public long RecordedSeconds { get; init; }
+    public long TotalSeconds => RecordedSeconds + Game.ManualOffsetSeconds;
+    public DateTimeOffset? LastPlayedUtc { get; init; }
+    public bool IsCurrentlyPlaying { get; init; }
+}
+
+public sealed record GameDetailStats
+{
+    public long RecordedSeconds { get; init; }
+    public DateTimeOffset? FirstPlayedUtc { get; init; }
+    public DateTimeOffset? LastPlayedUtc { get; init; }
+    public int SessionCount { get; init; }
+    public long AverageSessionSeconds { get; init; }
+    public long LongestSessionSeconds { get; init; }
+    public long Last7DaysSeconds { get; init; }
+    public long Last30DaysSeconds { get; init; }
+    public bool IsCurrentlyPlaying { get; init; }
+}

@@ -1,0 +1,34 @@
+<Window x:Class="Tactus.UI.Views.EditRuleDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit Detection Rule"
+        Width="560"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner">
+    <StackPanel Margin="18">
+        <TextBlock Text="Executable Path (.exe)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+        <DockPanel Margin="0,0,0,10">
+            <Button DockPanel.Dock="Right" Content="Browse..." Click="Browse_Click" Margin="8,0,0,0" />
+            <TextBox x:Name="ExePathBox" FontFamily="Consolas" TextChanged="ExePathBox_TextChanged" />
+        </DockPanel>
+
+        <TextBlock Text="Executable Name (e.g. rpcs3.exe)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+        <TextBox x:Name="ExeNameBox" FontFamily="Consolas" Margin="0,0,0,10" />
+
+        <TextBlock Text="Title Regex (leave empty for direct .exe path matching)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+        <TextBox x:Name="TitleRegexBox" FontFamily="Consolas" Margin="0,0,0,6" />
+
+        <TextBlock x:Name="ErrorText"
+                   Foreground="{StaticResource DangerBrush}"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,12"
+                   Visibility="Collapsed" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="Cancel" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="Save Rule" Style="{StaticResource PrimaryButtonStyle}" IsDefault="True" Click="Save_Click" />
+        </StackPanel>
+    </StackPanel>
+</Window>

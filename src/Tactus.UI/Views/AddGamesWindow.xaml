@@ -1,0 +1,336 @@
+<Window x:Class="Tactus.UI.Views.AddGamesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Add Games"
+        Width="780"
+        Height="580"
+        MinWidth="660"
+        MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        Loaded="Window_Loaded">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TabControl Grid.Row="0" SelectedIndex="{Binding SelectedTabIndex}">
+            <TabItem Header="Scan Folder">
+                <Grid Margin="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Left"
+                                Content="Choose Folder..."
+                                Click="ChooseFolder_Click"
+                                Margin="0,0,10,0" />
+                        <TextBox Text="{Binding SelectedFolderPath, Mode=OneWay}"
+                                 IsReadOnly="True"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                    </DockPanel>
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,10">
+                        <CheckBox DockPanel.Dock="Right"
+                                  Content="Hide Steam folder"
+                                  IsChecked="{Binding HideSteamInFolder}"
+                                  VerticalAlignment="Center"
+                                  Margin="12,0,0,0" />
+                        <Grid>
+                            <TextBox Text="{Binding FolderSearchQuery, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="Search list..."
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       Margin="10,0"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding FolderSearchQuery}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
+
+                    <Border Grid.Row="2"
+                            Background="{StaticResource BgSecondaryBrush}"
+                            BorderBrush="{StaticResource BorderBrushDark}"
+                            BorderThickness="1"
+                            CornerRadius="6">
+                        <Grid>
+                            <ListBox ItemsSource="{Binding FilteredFolderCandidates}"
+                                     VirtualizingPanel.IsVirtualizing="True"
+                                     VirtualizingPanel.VirtualizationMode="Recycling"
+                                     Padding="6">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="6,5" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="210" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" Margin="0,0,10,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                                            <TextBlock Grid.Column="2" Text="{Binding ExePath}" FontFamily="Consolas" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <Border Background="#CC12151A"
+                                    Visibility="{Binding IsScanningFolder, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Scanning folder..."
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontSize="14"
+                                           FontWeight="SemiBold" />
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <DockPanel Grid.Row="3" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right"
+                                Content="{Binding AddSelectedFolderLabel}"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding AddSelectedFolderCommand}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Select All Visible"
+                                    Command="{Binding SelectAllVisibleFolderCommand}"
+                                    Margin="0,0,8,0" />
+                            <Button Content="Clear"
+                                    Command="{Binding ClearFolderSelectionCommand}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Running Processes">
+                <Grid Margin="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Left"
+                                Content="Refresh"
+                                Command="{Binding RefreshProcessesCommand}"
+                                Margin="0,0,10,0" />
+                        <CheckBox DockPanel.Dock="Right"
+                                  Content="Hide Windows &amp; Steam processes"
+                                  IsChecked="{Binding HideSystemAndSteamProcesses}"
+                                  VerticalAlignment="Center"
+                                  Margin="12,0,0,0" />
+                        <Grid>
+                            <TextBox Text="{Binding ProcessSearchQuery, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="Search list..."
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       Margin="10,0"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ProcessSearchQuery}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
+
+                    <Border Grid.Row="1"
+                            Background="{StaticResource BgSecondaryBrush}"
+                            BorderBrush="{StaticResource BorderBrushDark}"
+                            BorderThickness="1"
+                            CornerRadius="6">
+                        <Grid>
+                            <ListBox ItemsSource="{Binding FilteredProcesses}"
+                                     SelectedItem="{Binding SelectedProcessItem}"
+                                     VirtualizingPanel.IsVirtualizing="True"
+                                     VirtualizingPanel.VirtualizationMode="Recycling"
+                                     Padding="6">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="6,5" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="155" />
+                                                <ColumnDefinition Width="200" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" Margin="0,0,10,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding ExeName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                                            <TextBlock Grid.Column="2" Text="{Binding PrimaryWindowTitle}" Foreground="#93C5FD" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                                            <TextBlock Grid.Column="3" Text="{Binding ExePath}" FontFamily="Consolas" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <Border Background="#CC12151A"
+                                    Visibility="{Binding IsLoadingProcesses, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Loading running processes..."
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontSize="14"
+                                           FontWeight="SemiBold" />
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right"
+                                Content="{Binding AddSelectedProcessesLabel}"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding AddSelectedProcessesCommand}" />
+                        <Button Content="Use in Emulator Tab"
+                                Command="{Binding UseInEmulatorTabCommand}"
+                                HorizontalAlignment="Left" />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Manual / Emulator">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="16">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <RadioButton Content="Standard .exe"
+                                         IsChecked="{Binding IsStandardMode}"
+                                         Margin="0,0,18,0" />
+                            <RadioButton Content="Emulator (TitleRegex)"
+                                         IsChecked="{Binding IsEmulatorMode}" />
+                        </StackPanel>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Display Name *" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding ManualDisplayName, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Developer" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding ManualDeveloper, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="Executable Path (.exe)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                        <DockPanel Margin="0,0,0,10">
+                            <Button DockPanel.Dock="Right"
+                                    Content="Browse..."
+                                    Click="BrowseExe_Click"
+                                    Margin="8,0,0,0" />
+                            <TextBox Text="{Binding ManualExePath, UpdateSourceTrigger=PropertyChanged}" />
+                        </DockPanel>
+
+                        <TextBlock Text="Executable Name (e.g. rpcs3.exe)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                        <TextBox Text="{Binding ManualExeName, UpdateSourceTrigger=PropertyChanged}"
+                                 FontFamily="Consolas"
+                                 Margin="0,0,0,12" />
+
+                        <StackPanel Visibility="{Binding IsEmulatorMode, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Title Regex Pattern *" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                            <TextBox Text="{Binding ManualTitleRegex, UpdateSourceTrigger=PropertyChanged}"
+                                     FontFamily="Consolas"
+                                     Margin="0,0,0,12" />
+
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding RegexTestResultText}"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="12">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RegexTestState}" Value="Match">
+                                                            <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding RegexTestState}" Value="NoMatch">
+                                                            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding RegexTestState}" Value="Error">
+                                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="LIVE REGEX TESTER (100ms TIMEOUT)"
+                                                   Style="{StaticResource SectionHeaderStyle}"
+                                                   Margin="0" />
+                                    </DockPanel>
+
+                                    <TextBlock Text="Sample Window Title" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding SampleWindowTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+
+                                    <StackPanel Visibility="{Binding HasActiveTitlesForExe, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="Active window titles for this executable (click to copy):"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   Margin="0,0,0,4" />
+                                        <ComboBox ItemsSource="{Binding ActiveTitlesForExe}"
+                                                  SelectionChanged="ActiveTitleCombo_SelectionChanged" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <Button Content="Add Game"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding AddManualGameCommand}"
+                                HorizontalAlignment="Right"
+                                Padding="18,7" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <Border Grid.Row="1"
+                Background="{StaticResource BgSecondaryBrush}"
+                BorderBrush="{StaticResource BorderBrushDark}"
+                BorderThickness="0,1,0,0"
+                Padding="14,8">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Close" Click="CloseButton_Click" />
+                <TextBlock Text="{Binding StatusMessage}"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,162 @@
+using System.Text.RegularExpressions;
+
+namespace Tactus.Core;
+
+public static class RegexValidator
+{
+    public static readonly RegexOptions RuleOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMilliseconds(100);
+
+    public static void Validate(string pattern)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
+        _ = new Regex(pattern, RuleOptions, DefaultTimeout);
+    }
+}
+
+public sealed class RuleMatcher
+{
+    private readonly TactusDb? _db;
+    private volatile RuleSnapshot _snapshot = RuleSnapshot.Empty;
+
+    public RuleMatcher(TactusDb? db = null)
+    {
+        _db = db;
+        if (_db is not null)
+            Reload();
+    }
+
+    public IReadOnlySet<string> TrackedExeNames => _snapshot.TrackedExeNames;
+    public IReadOnlySet<string> TitleRegexExeNames => _snapshot.TitleRegexExeNames;
+
+    /// <summary>
+    /// Reloads all game rules from the attached database, intentionally passing <c>includeHidden: true</c>
+    /// because <see cref="Game.IsHidden"/> only hides entries from the main UI view without stopping tracking.
+    /// </summary>
+    public void Reload()
+    {
+        if (_db is null)
+            throw new InvalidOperationException("No database attached to RuleMatcher.");
+
+        LoadRules(_db.GetAllGames(includeHidden: true));
+    }
+
+    public void LoadRules(IEnumerable<Game> games)
+    {
+        ArgumentNullException.ThrowIfNull(games);
+
+        var trackedExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var regexExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var regexRulesByExe = new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase);
+        var directRulesByPath = new Dictionary<string, DirectRule>(StringComparer.Ordinal);
+
+        foreach (var game in games.OrderBy(static g => g.Id))
+        {
+            if (string.IsNullOrWhiteSpace(game.ExeName))
+                continue;
+
+            var exeName = PathNormalizer.NormalizeExeName(game.ExeName);
+
+            if (!string.IsNullOrWhiteSpace(game.TitleRegex))
+            {
+                Regex compiled;
+                try
+                {
+                    compiled = new Regex(
+                        game.TitleRegex,
+                        RegexValidator.RuleOptions,
+                        RegexValidator.DefaultTimeout);
+                }
+                catch (ArgumentException)
+                {
+                    continue;
+                }
+
+                if (!regexRulesByExe.TryGetValue(exeName, out var list))
+                {
+                    list = [];
+                    regexRulesByExe[exeName] = list;
+                }
+
+                list.Add(new CompiledRegexRule(game.Id, compiled));
+                trackedExes.Add(exeName);
+                regexExes.Add(exeName);
+            }
+            else if (!string.IsNullOrWhiteSpace(game.ExePath))
+            {
+                var normalizedPath = PathNormalizer.NormalizeExePath(game.ExePath)!;
+                directRulesByPath[normalizedPath] = new DirectRule(game.Id, exeName);
+                trackedExes.Add(exeName);
+            }
+        }
+
+        _snapshot = new RuleSnapshot(trackedExes, regexExes, regexRulesByExe, directRulesByPath);
+    }
+
+    public long? Match(string exeName, string? exePath, IReadOnlyList<string>? windowTitles)
+    {
+        if (string.IsNullOrWhiteSpace(exeName))
+            return null;
+
+        var normalizedExeName = PathNormalizer.NormalizeExeName(exeName);
+        var snapshot = _snapshot;
+
+        if (!snapshot.TrackedExeNames.Contains(normalizedExeName))
+            return null;
+
+        if (windowTitles is { Count: > 0 } &&
+            snapshot.RegexRulesByExe.TryGetValue(normalizedExeName, out var regexRules))
+        {
+            foreach (var rule in regexRules)
+            {
+                foreach (var title in windowTitles)
+                {
+                    if (string.IsNullOrEmpty(title))
+                        continue;
+
+                    try
+                    {
+                        if (rule.Pattern.IsMatch(title))
+                            return rule.GameId;
+                    }
+                    catch (RegexMatchTimeoutException)
+                    {
+                    }
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(exePath))
+        {
+            var normalizedPath = PathNormalizer.NormalizeExePath(exePath)!;
+            if (snapshot.DirectRulesByPath.TryGetValue(normalizedPath, out var directRule) &&
+                string.Equals(directRule.ExeName, normalizedExeName, StringComparison.OrdinalIgnoreCase))
+            {
+                return directRule.GameId;
+            }
+        }
+
+        return null;
+    }
+
+    private readonly record struct CompiledRegexRule(long GameId, Regex Pattern);
+    private readonly record struct DirectRule(long GameId, string ExeName);
+
+    private sealed class RuleSnapshot(
+        HashSet<string> trackedExeNames,
+        HashSet<string> titleRegexExeNames,
+        Dictionary<string, List<CompiledRegexRule>> regexRulesByExe,
+        Dictionary<string, DirectRule> directRulesByPath)
+    {
+        public static readonly RuleSnapshot Empty = new(
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, DirectRule>(StringComparer.Ordinal));
+
+        public HashSet<string> TrackedExeNames { get; } = trackedExeNames;
+        public HashSet<string> TitleRegexExeNames { get; } = titleRegexExeNames;
+        public Dictionary<string, List<CompiledRegexRule>> RegexRulesByExe { get; } = regexRulesByExe;
+        public Dictionary<string, DirectRule> DirectRulesByPath { get; } = directRulesByPath;
+    }
+}

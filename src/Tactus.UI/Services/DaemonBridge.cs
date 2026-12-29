@@ -1,0 +1,238 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Tactus.Core;
+
+namespace Tactus.UI.Services;
+
+public sealed partial class DaemonBridge
+{
+    public const string UiMutexName = @"Local\Tactus_UiMutex";
+    public const string MainWindowTitle = "Tactus";
+
+    private const int SW_RESTORE = 9;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const int ERROR_INSUFFICIENT_BUFFER = 122;
+
+    public bool TryAcquireUiSingleInstance(out Mutex? mutex)
+    {
+        var created = new Mutex(initiallyOwned: true, UiMutexName, out bool createdNew);
+        if (!createdNew)
+        {
+            created.Dispose();
+            mutex = null;
+            FocusExistingUiWindow();
+            return false;
+        }
+
+        mutex = created;
+        return true;
+    }
+
+    public bool IsDaemonRunning()
+    {
+        try
+        {
+            if (Mutex.TryOpenExisting(DataPaths.DaemonMutexName, out var mutex))
+            {
+                mutex.Dispose();
+                return true;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+        catch (IOException)
+        {
+        }
+
+        return false;
+    }
+
+    public bool TryStartDaemon()
+    {
+        var daemonPath = Path.Combine(AppContext.BaseDirectory, "Tactus.Daemon.exe");
+        if (!File.Exists(daemonPath))
+            return false;
+
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = daemonPath,
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = true
+            });
+            return proc is not null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public void SignalConfigReload()
+    {
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(DataPaths.ConfigReloadEventName, out var reloadEvent))
+            {
+                using (reloadEvent)
+                {
+                    reloadEvent.Set();
+                }
+            }
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    public static unsafe void FocusExistingUiWindow()
+    {
+        var context = new FocusSearchContext(GetCurrentProcessId());
+        var gcHandle = GCHandle.Alloc(context);
+        try
+        {
+            EnumWindows(&EnumUiWindowsCallback, GCHandle.ToIntPtr(gcHandle));
+        }
+        finally
+        {
+            gcHandle.Free();
+        }
+
+        if (context.MatchedHwnd != 0)
+        {
+            ShowWindow(context.MatchedHwnd, SW_RESTORE);
+            SetForegroundWindow(context.MatchedHwnd);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static unsafe int EnumUiWindowsCallback(nint hwnd, nint lParam)
+    {
+        try
+        {
+            var context = (FocusSearchContext?)GCHandle.FromIntPtr(lParam).Target;
+            if (context is null)
+                return 0;
+
+            uint pid = 0;
+            GetWindowThreadProcessId(hwnd, &pid);
+            if (pid == 0 || pid == context.CurrentPid)
+                return 1;
+
+            var titleLength = GetWindowTextLengthW(hwnd);
+            if (titleLength != MainWindowTitle.Length)
+                return 1;
+
+            char* titleBuf = stackalloc char[MainWindowTitle.Length + 2];
+            var copied = GetWindowTextW(hwnd, titleBuf, MainWindowTitle.Length + 2);
+            if (copied != MainWindowTitle.Length)
+                return 1;
+
+            var title = new string(titleBuf, 0, copied);
+            if (!string.Equals(title, MainWindowTitle, StringComparison.Ordinal))
+                return 1;
+
+            var exePath = TryQueryProcessPath(pid);
+            if (string.IsNullOrWhiteSpace(exePath))
+                return 1;
+
+            var processName = Path.GetFileNameWithoutExtension(exePath);
+            if (!string.Equals(processName, "Tactus.UI", StringComparison.OrdinalIgnoreCase))
+                return 1;
+
+            context.MatchedHwnd = hwnd;
+            return 0;
+        }
+        catch
+        {
+            return 1;
+        }
+    }
+
+    private static unsafe string? TryQueryProcessPath(uint pid)
+    {
+        var handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (handle == 0)
+            return null;
+
+        try
+        {
+            var buffer = new char[1024];
+            uint size = (uint)buffer.Length;
+            fixed (char* ptr = buffer)
+            {
+                if (QueryFullProcessImageNameW(handle, 0, ptr, &size))
+                    return new string(ptr, 0, (int)size);
+            }
+
+            if (Marshal.GetLastWin32Error() == ERROR_INSUFFICIENT_BUFFER)
+            {
+                buffer = new char[4096];
+                size = (uint)buffer.Length;
+                fixed (char* ptr = buffer)
+                {
+                    if (QueryFullProcessImageNameW(handle, 0, ptr, &size))
+                        return new string(ptr, 0, (int)size);
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    private sealed class FocusSearchContext(uint currentPid)
+    {
+        public uint CurrentPid { get; } = currentPid;
+        public nint MatchedHwnd { get; set; }
+    }
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentProcessId();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool QueryFullProcessImageNameW(nint hProcess, uint dwFlags, char* lpExeName, uint* lpdwSize);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(nint hObject);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool EnumWindows(delegate* unmanaged[Stdcall]<nint, nint, int> lpEnumFunc, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    private static unsafe partial uint GetWindowThreadProcessId(nint hWnd, uint* lpdwProcessId);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowTextLengthW(nint hWnd);
+
+    [LibraryImport("user32.dll")]
+    private static unsafe partial int GetWindowTextW(nint hWnd, char* lpString, int nMaxCount);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint hWnd, int nCmdShow);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint hWnd);
+}
