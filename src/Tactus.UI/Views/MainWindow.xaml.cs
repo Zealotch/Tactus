@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using Microsoft.Win32;
 using Tactus.UI.ViewModels;
@@ -10,18 +11,20 @@ namespace Tactus.UI.Views;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
+    private readonly bool _autoStartDaemon;
 
-    public MainWindow(MainViewModel viewModel)
+    public MainWindow(MainViewModel viewModel, bool autoStartDaemon = true)
     {
         InitializeComponent();
         _viewModel = viewModel;
+        _autoStartDaemon = autoStartDaemon;
         DataContext = _viewModel;
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         UpdateMaximizedChromePadding();
-        await _viewModel.RefreshAsync();
+        await _viewModel.InitializeAsync(_autoStartDaemon);
     }
 
     private void Window_StateChanged(object sender, EventArgs e)
@@ -58,6 +61,18 @@ public partial class MainWindow : Window
     {
         _viewModel.SearchQuery = string.Empty;
         SearchBox.Focus();
+    }
+
+    private void DaemonMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DaemonMenuButton.ContextMenu is not null)
+        {
+            _viewModel.RefreshDaemonMenuState();
+            DaemonMenuButton.ContextMenu.DataContext = _viewModel;
+            DaemonMenuButton.ContextMenu.PlacementTarget = DaemonMenuButton;
+            DaemonMenuButton.ContextMenu.Placement = PlacementMode.Bottom;
+            DaemonMenuButton.ContextMenu.IsOpen = true;
+        }
     }
 
     private void BackupMenuButton_Click(object sender, RoutedEventArgs e)

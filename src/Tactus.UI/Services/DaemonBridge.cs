@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using Tactus.Core;
 
 namespace Tactus.UI.Services;
@@ -10,7 +11,9 @@ public sealed partial class DaemonBridge
 {
     public const string UiMutexName = @"Local\Tactus_UiMutex";
     public const string MainWindowTitle = "Tactus";
+    public const string StartupRegistryValueName = "TactusDaemon";
 
+    private const string StartupRunRegistrySubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const int SW_RESTORE = 9;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     private const int ERROR_INSUFFICIENT_BUFFER = 122;
@@ -53,7 +56,7 @@ public sealed partial class DaemonBridge
 
     public bool TryStartDaemon()
     {
-        var daemonPath = Path.Combine(AppContext.BaseDirectory, "Tactus.Daemon.exe");
+        var daemonPath = GetDaemonExePath();
         if (!File.Exists(daemonPath))
             return false;
 
@@ -71,6 +74,99 @@ public sealed partial class DaemonBridge
         {
             return false;
         }
+    }
+
+    public bool IsWindowsStartupEnabled()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(StartupRunRegistrySubKey, writable: false);
+            var rawValue = key?.GetValue(StartupRegistryValueName) as string;
+            if (string.IsNullOrWhiteSpace(rawValue))
+                return false;
+
+            var configuredPath = ExtractExecutablePath(rawValue);
+            if (string.IsNullOrWhiteSpace(configuredPath))
+                return false;
+
+            var normalizedConfigured = Path.GetFullPath(configuredPath);
+            var normalizedExpected = GetDaemonExePath();
+            return string.Equals(normalizedConfigured, normalizedExpected, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public bool SetWindowsStartupEnabled(bool enabled)
+    {
+        try
+        {
+            if (enabled)
+            {
+                var daemonPath = GetDaemonExePath();
+                if (!File.Exists(daemonPath))
+                    return false;
+
+                using var key = Registry.CurrentUser.CreateSubKey(StartupRunRegistrySubKey, writable: true);
+                if (key is null)
+                    return false;
+
+                key.SetValue(StartupRegistryValueName, $"\"{daemonPath}\"", RegistryValueKind.String);
+                return true;
+            }
+            else
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(StartupRunRegistrySubKey, writable: true);
+                key?.DeleteValue(StartupRegistryValueName, throwOnMissingValue: false);
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public bool OpenDataDirectory()
+    {
+        try
+        {
+            var paths = new DataPaths();
+            paths.EnsureDirectoriesExist();
+            using var _ = Process.Start(new ProcessStartInfo
+            {
+                FileName = paths.DataDirectory,
+                UseShellExecute = true
+            });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string GetDaemonExePath() =>
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Tactus.Daemon.exe"));
+
+    private static string? ExtractExecutablePath(string commandLine)
+    {
+        var trimmed = commandLine.Trim();
+        if (trimmed.Length == 0)
+            return null;
+
+        if (trimmed[0] == '"')
+        {
+            var closingQuote = trimmed.IndexOf('"', 1);
+            if (closingQuote > 1)
+                return trimmed[1..closingQuote].Trim();
+
+            return trimmed.Trim('"').Trim();
+        }
+
+        return trimmed;
     }
 
     public void SignalConfigReload()

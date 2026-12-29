@@ -98,6 +98,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private GameSortOption _selectedSort = GameSortOption.LastPlayed;
     private bool _showHidden;
     private bool _isDaemonRunning;
+    private bool _isStartupEnabled;
+    private bool _autoStartAttempted;
     private bool _isBusy;
     private string _statusMessage = string.Empty;
 
@@ -152,6 +154,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync());
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => !IsDaemonRunning);
+        ToggleStartupCommand = new RelayCommand(ToggleStartup);
+        OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
         SaveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, () => HasSelectedGame && HasUnsavedChanges);
         DiscardChangesCommand = new RelayCommand(DiscardChanges, () => HasSelectedGame && HasUnsavedChanges);
         ClearFilterCommand = new RelayCommand(ClearFilter);
@@ -174,6 +178,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand StartDaemonCommand { get; }
+    public RelayCommand ToggleStartupCommand { get; }
+    public RelayCommand OpenDataFolderCommand { get; }
     public AsyncRelayCommand SaveChangesCommand { get; }
     public RelayCommand DiscardChangesCommand { get; }
     public RelayCommand ClearFilterCommand { get; }
@@ -272,6 +278,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string DaemonStatusText => IsDaemonRunning ? "Daemon: Running" : "Daemon: Stopped";
     public string DaemonBadgeText => IsDaemonRunning ? "DAEMON LIVE" : "DAEMON STOPPED";
+
+    public bool IsStartupEnabled
+    {
+        get => _isStartupEnabled;
+        private set => SetProperty(ref _isStartupEnabled, value);
+    }
 
     public bool IsBusy
     {
@@ -448,6 +460,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             .ToList();
     }
 
+    public async Task InitializeAsync(bool autoStartDaemon)
+    {
+        await RefreshAsync();
+
+        if (!autoStartDaemon || _autoStartAttempted || IsDaemonRunning)
+            return;
+
+        _autoStartAttempted = true;
+        if (!_daemonBridge.TryStartDaemon())
+            return;
+
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            await Task.Delay(250);
+            var running = await Task.Run(() => _daemonBridge.IsDaemonRunning());
+            if (running)
+            {
+                IsDaemonRunning = true;
+                StatusMessage = "Daemon started automatically.";
+                return;
+            }
+        }
+    }
+
+    public void RefreshDaemonMenuState()
+    {
+        IsDaemonRunning = _daemonBridge.IsDaemonRunning();
+        IsStartupEnabled = _daemonBridge.IsWindowsStartupEnabled();
+    }
+
     public async Task RefreshAsync(long? selectGameId = null)
     {
         IsBusy = true;
@@ -455,7 +497,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var previousId = selectGameId ?? SelectedGameItem?.Id;
 
-            var (items, daemonRunning) = await Task.Run(() =>
+            var (items, daemonRunning, startupEnabled) = await Task.Run(() =>
             {
                 var summaries = _db.GetGameSummaries(includeHidden: true);
                 var list = new List<GameListItemViewModel>(summaries.Count);
@@ -465,10 +507,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     list.Add(new GameListItemViewModel(summary, icon));
                 }
 
-                return (list, _daemonBridge.IsDaemonRunning());
+                return (list, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled());
             });
 
             IsDaemonRunning = daemonRunning;
+            IsStartupEnabled = startupEnabled;
             _allGames = items;
             OnPropertyChanged(nameof(HasGames));
             OnPropertyChanged(nameof(LibrarySummaryText));
@@ -728,9 +771,46 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await Task.Delay(350);
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            await Task.Delay(250);
+            if (await Task.Run(() => _daemonBridge.IsDaemonRunning()))
+            {
+                IsDaemonRunning = true;
+                StatusMessage = "Daemon started.";
+                return;
+            }
+        }
+
         IsDaemonRunning = await Task.Run(() => _daemonBridge.IsDaemonRunning());
         StatusMessage = IsDaemonRunning ? "Daemon started." : "Daemon launch requested.";
+    }
+
+    private void ToggleStartup()
+    {
+        var target = !IsStartupEnabled;
+        var ok = _daemonBridge.SetWindowsStartupEnabled(target);
+        _isStartupEnabled = _daemonBridge.IsWindowsStartupEnabled();
+        OnPropertyChanged(nameof(IsStartupEnabled));
+
+        if (ok)
+        {
+            StatusMessage = _isStartupEnabled
+                ? "Daemon enabled on Windows startup."
+                : "Daemon removed from Windows startup.";
+        }
+        else
+        {
+            StatusMessage = target
+                ? "Could not enable Windows startup (Tactus.Daemon.exe not found)."
+                : "Could not update Windows startup setting.";
+        }
+    }
+
+    private void OpenDataFolder()
+    {
+        if (!_daemonBridge.OpenDataDirectory())
+            StatusMessage = "Failed to open Tactus data folder.";
     }
 
     public async Task SaveChangesAsync()

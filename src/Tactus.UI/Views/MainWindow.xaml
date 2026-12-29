@@ -141,46 +141,59 @@
                                 Margin="14,0,12,0"
                                 VerticalAlignment="Center" />
 
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse Width="6" Height="6" Margin="0,0,7,0" VerticalAlignment="Center">
-                                <Ellipse.Style>
-                                    <Style TargetType="Ellipse">
-                                        <Setter Property="Fill" Value="{StaticResource SignalWarnBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsDaemonRunning}" Value="True">
-                                                <Setter Property="Fill" Value="{StaticResource SignalLiveBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Ellipse.Style>
-                            </Ellipse>
-                            <TextBlock Text="{Binding DaemonBadgeText}"
-                                       FontFamily="{StaticResource FontMono}"
-                                       FontSize="10.5"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{StaticResource SignalWarnBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsDaemonRunning}" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource SignalLiveBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <Button Content="Start"
-                                    Style="{StaticResource GhostButtonStyle}"
-                                    WindowChrome.IsHitTestVisibleInChrome="True"
-                                    Command="{Binding StartDaemonCommand}"
-                                    Visibility="{Binding IsDaemonRunning, Converter={StaticResource InverseBoolToVis}}"
-                                    Foreground="{StaticResource AccentPrimaryBrush}"
-                                    FontSize="11"
-                                    FontWeight="SemiBold"
-                                    Padding="7,2"
-                                    Margin="6,0,0,0" />
-                        </StackPanel>
+                        <Button x:Name="DaemonMenuButton"
+                                Style="{StaticResource GhostButtonStyle}"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                Click="DaemonMenuButton_Click"
+                                Padding="8,4"
+                                ToolTip="Daemon &amp; Windows startup options">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Start Daemon" Command="{Binding StartDaemonCommand}" />
+                                    <MenuItem Header="Run Daemon on Windows Startup"
+                                              IsCheckable="True"
+                                              IsChecked="{Binding IsStartupEnabled, Mode=OneWay}"
+                                              Command="{Binding ToggleStartupCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Open Data Folder" Command="{Binding OpenDataFolderCommand}" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="6" Height="6" Margin="0,0,7,0" VerticalAlignment="Center">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="{StaticResource SignalWarnBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDaemonRunning}" Value="True">
+                                                    <Setter Property="Fill" Value="{StaticResource SignalLiveBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock Text="{Binding DaemonBadgeText}"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{StaticResource SignalWarnBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDaemonRunning}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource SignalLiveBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="▾"
+                                           FontSize="10"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           Margin="6,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
 
                     <!-- Center: Empty Drag Surface -->

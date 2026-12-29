@@ -42,7 +42,10 @@ public partial class App : Application
             folderScanService,
             runningProcessService);
 
-        var mainWindow = new MainWindow(_mainViewModel);
+        var noAutoDaemon = e.Args.Any(arg =>
+            string.Equals(arg, "--no-auto-daemon", StringComparison.OrdinalIgnoreCase));
+
+        var mainWindow = new MainWindow(_mainViewModel, autoStartDaemon: !noAutoDaemon);
         MainWindow = mainWindow;
         mainWindow.Show();
     }
