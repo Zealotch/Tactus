@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using Microsoft.Win32;
+using Tactus.UI.Helpers;
 using Tactus.UI.ViewModels;
 
 namespace Tactus.UI.Views;
@@ -16,6 +17,7 @@ public partial class MainWindow : Window
     public MainWindow(MainViewModel viewModel, bool autoStartDaemon = true)
     {
         InitializeComponent();
+        WindowMaximizeHelper.Attach(this);
         _viewModel = viewModel;
         _autoStartDaemon = autoStartDaemon;
         DataContext = _viewModel;
@@ -36,7 +38,7 @@ public partial class MainWindow : Window
     {
         if (WindowState == WindowState.Maximized)
         {
-            RootFrameBorder.Margin = new Thickness(7);
+            RootFrameBorder.Margin = new Thickness(0);
             RootFrameBorder.BorderThickness = new Thickness(0);
             MaxRestoreButton.ToolTip = "Restore";
             MaxRestoreGlyph.Data = Geometry.Parse("M 0.5,2.5 L 7.5,2.5 L 7.5,9.5 L 0.5,9.5 Z M 2.5,2.5 L 2.5,0.5 L 9.5,0.5 L 9.5,7.5 L 7.5,7.5");
@@ -131,6 +133,39 @@ public partial class MainWindow : Window
 
         if (dialog.ShowDialog(this) == true)
             await _viewModel.ChangeIconAsync(dialog.FileName);
+    }
+
+    private async void LogManualSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedGameItem is null)
+            return;
+
+        var dialog = new AddManualSessionDialog(_viewModel.SelectedGameItem.DisplayName)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() == true)
+            await _viewModel.AddManualSessionAsync(dialog.ResultStartedAt, dialog.ResultDurationSeconds);
+    }
+
+    private async void DeleteSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SessionItemViewModel session } || session.IsOpen)
+            return;
+
+        var dialog = new ConfirmDialog(
+            title: "Delete Session",
+            message: "Remove this recorded session from playtime history? Total playtime and statistics will be recalculated.",
+            detail: $"{session.StartedText}  •  {session.DurationText}  ({session.StatusText})",
+            confirmText: "Delete Session",
+            isDestructive: true)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() == true)
+            await _viewModel.DeleteSessionAsync(session);
     }
 
     private async void EditRuleButton_Click(object sender, RoutedEventArgs e)

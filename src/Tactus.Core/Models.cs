@@ -18,7 +18,8 @@ public enum SessionEndReason
     Normal,
     SystemSuspend,
     AppShutdown,
-    CrashRecovery
+    CrashRecovery,
+    Manual
 }
 
 public static class EnumStorage
@@ -49,6 +50,7 @@ public static class EnumStorage
         SessionEndReason.SystemSuspend => "SystemSuspend",
         SessionEndReason.AppShutdown => "AppShutdown",
         SessionEndReason.CrashRecovery => "CrashRecovery",
+        SessionEndReason.Manual => "Manual",
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Invalid SessionEndReason.")
     };
 
@@ -58,6 +60,7 @@ public static class EnumStorage
         "SystemSuspend" => SessionEndReason.SystemSuspend,
         "AppShutdown" => SessionEndReason.AppShutdown,
         "CrashRecovery" => SessionEndReason.CrashRecovery,
+        "Manual" => SessionEndReason.Manual,
         _ => throw new FormatException($"Unknown SessionEndReason: '{value}'.")
     };
 }

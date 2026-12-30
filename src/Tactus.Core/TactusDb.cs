@@ -7,6 +7,8 @@ namespace Tactus.Core;
 public sealed class TactusDb : IDisposable
 {
     public const int CurrentSchemaVersion = 1;
+    public const long MaxManualSessionDurationSeconds = 86400;
+    public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
 
     private readonly string _connectionString;
 
@@ -365,10 +367,71 @@ public sealed class TactusDb : IDisposable
         return list;
     }
 
-    public IReadOnlyList<Session> GetRecentSessions(long gameId, int limit = 20)
+    public bool DeleteClosedSession(long sessionId)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "DELETE FROM Sessions WHERE Id = @id AND IsOpen = 0;";
+        cmd.Parameters.AddWithValue("@id", sessionId);
+        var deleted = cmd.ExecuteNonQuery();
+        tx.Commit();
+        return deleted > 0;
+    }
+
+    public long AddManualSession(long gameId, DateTimeOffset startedAt, long durationSeconds, DateTimeOffset? utcNow = null)
+    {
+        if (durationSeconds <= 0 || durationSeconds > MaxManualSessionDurationSeconds)
+            throw new ArgumentOutOfRangeException(nameof(durationSeconds), "Duration must be between 1 second and 24 hours.");
+
+        var startedAtUtc = startedAt.ToUniversalTime();
+        var referenceUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        if (startedAtUtc > referenceUtc.Add(ManualSessionFutureTolerance))
+            throw new ArgumentOutOfRangeException(nameof(startedAt), "Session start time cannot be more than 5 minutes in the future.");
+
+        var endedAtUtc = startedAtUtc.AddSeconds(durationSeconds);
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        using (var checkGame = conn.CreateCommand())
+        {
+            checkGame.Transaction = tx;
+            checkGame.CommandText = "SELECT 1 FROM Games WHERE Id = @gameId;";
+            checkGame.Parameters.AddWithValue("@gameId", gameId);
+            var exists = checkGame.ExecuteScalar();
+            if (exists is null or DBNull)
+                throw new KeyNotFoundException($"Game {gameId} does not exist.");
+        }
+
+        long sessionId;
+        using (var insertCmd = conn.CreateCommand())
+        {
+            insertCmd.Transaction = tx;
+            insertCmd.CommandText = """
+                INSERT INTO Sessions (GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason)
+                VALUES (@gameId, @startedAt, @endedAt, @duration, 0, @endReason);
+                SELECT last_insert_rowid();
+                """;
+            insertCmd.Parameters.AddWithValue("@gameId", gameId);
+            insertCmd.Parameters.AddWithValue("@startedAt", FormatUtc(startedAtUtc));
+            insertCmd.Parameters.AddWithValue("@endedAt", FormatUtc(endedAtUtc));
+            insertCmd.Parameters.AddWithValue("@duration", durationSeconds);
+            insertCmd.Parameters.AddWithValue("@endReason", SessionEndReason.Manual.ToDbString());
+            sessionId = (long)insertCmd.ExecuteScalar()!;
+        }
+
+        tx.Commit();
+        return sessionId;
+    }
+
+    public IReadOnlyList<Session> GetSessionsForGame(long gameId, int limit = 20, int offset = 0)
     {
         if (limit <= 0)
             throw new ArgumentOutOfRangeException(nameof(limit), "Limit must be positive.");
+        if (offset < 0)
+            throw new ArgumentOutOfRangeException(nameof(offset), "Offset cannot be negative.");
 
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
@@ -377,16 +440,20 @@ public sealed class TactusDb : IDisposable
             FROM Sessions
             WHERE GameId = @gameId
             ORDER BY StartedAtUtc DESC, Id DESC
-            LIMIT @limit;
+            LIMIT @limit OFFSET @offset;
             """;
         cmd.Parameters.AddWithValue("@gameId", gameId);
         cmd.Parameters.AddWithValue("@limit", limit);
+        cmd.Parameters.AddWithValue("@offset", offset);
         using var reader = cmd.ExecuteReader();
         var list = new List<Session>();
         while (reader.Read())
             list.Add(ReadSession(reader));
         return list;
     }
+
+    public IReadOnlyList<Session> GetRecentSessions(long gameId, int limit = 20) =>
+        GetSessionsForGame(gameId, limit, offset: 0);
 
     public IReadOnlyList<GameSummary> GetGameSummaries(bool includeHidden = true)
     {

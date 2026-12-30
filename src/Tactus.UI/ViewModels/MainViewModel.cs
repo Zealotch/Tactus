@@ -50,9 +50,12 @@ public sealed class SessionItemViewModel
 {
     public SessionItemViewModel(Session session, long maxDurationSeconds)
     {
+        SessionId = session.Id;
         StartedText = Formatters.FormatLocalDateTime(session.StartedAtUtc);
         DurationText = Formatters.FormatSessionDuration(session.DurationSeconds);
         IsOpen = session.IsOpen;
+        CanDelete = !session.IsOpen;
+        DeleteToolTip = session.IsOpen ? "Cannot delete active session" : "Delete session";
         StatusText = session.IsOpen
             ? "Open"
             : session.EndReason?.ToString() ?? "Closed";
@@ -60,6 +63,7 @@ public sealed class SessionItemViewModel
             ? "Open"
             : session.EndReason switch
             {
+                SessionEndReason.Manual => "Manual",
                 SessionEndReason.SystemSuspend => "Warn",
                 SessionEndReason.CrashRecovery => "Danger",
                 _ => "Normal"
@@ -69,9 +73,12 @@ public sealed class SessionItemViewModel
             : 0.0;
     }
 
+    public long SessionId { get; }
     public string StartedText { get; }
     public string DurationText { get; }
     public bool IsOpen { get; }
+    public bool CanDelete { get; }
+    public string DeleteToolTip { get; }
     public string StatusText { get; }
     public string StatusKind { get; }
     public double RelativeDurationRatio { get; }
@@ -79,6 +86,8 @@ public sealed class SessionItemViewModel
 
 public sealed class MainViewModel : ObservableObject, IDisposable
 {
+    private const int SessionPageSize = 20;
+
     private readonly TactusDb _db;
     private readonly BackupService _backupService;
     private readonly DaemonBridge _daemonBridge;
@@ -87,6 +96,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly RunningProcessService _runningProcessService;
 
     private List<GameListItemViewModel> _allGames = [];
+    private readonly List<Session> _loadedSessions = [];
+    private int _totalSessionCount;
     private GameListItemViewModel? _selectedGameItem;
     private CancellationTokenSource? _detailCts;
     private CancellationTokenSource? _folderSizeCts;
@@ -162,6 +173,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OpenFolderCommand = new RelayCommand(OpenFolder, () => HasSelectedGame && HasExePath);
         CalculateFolderSizeCommand = new AsyncRelayCommand(CalculateFolderSizeAsync, () => HasSelectedGame && HasExePath && !IsCalculatingFolderSize);
         ReExtractIconCommand = new AsyncRelayCommand(ReExtractIconAsync, () => HasSelectedGame && HasExePath);
+        LoadMoreSessionsCommand = new AsyncRelayCommand(LoadMoreSessionsAsync, () => HasSelectedGame && HasMoreSessions);
     }
 
     public TactusDb Database => _db;
@@ -186,6 +198,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand OpenFolderCommand { get; }
     public AsyncRelayCommand CalculateFolderSizeCommand { get; }
     public AsyncRelayCommand ReExtractIconCommand { get; }
+    public AsyncRelayCommand LoadMoreSessionsCommand { get; }
 
     public GameListItemViewModel? SelectedGameItem
     {
@@ -410,6 +423,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string FirstPlayedText { get => _firstPlayedText; private set => SetProperty(ref _firstPlayedText, value); }
     public string LastPlayedText { get => _lastPlayedText; private set => SetProperty(ref _lastPlayedText, value); }
     public string SessionCountText { get => _sessionCountText; private set => SetProperty(ref _sessionCountText, value); }
+    public int TotalSessionCount
+    {
+        get => _totalSessionCount;
+        private set
+        {
+            if (SetProperty(ref _totalSessionCount, value))
+                NotifySessionPaginationChanged();
+        }
+    }
+    public int RemainingSessionCount => Math.Max(0, _totalSessionCount - RecentSessions.Count);
+    public bool HasMoreSessions => RemainingSessionCount > 0;
+    public string LoadMoreSessionsText => $"Load {SessionPageSize} more ({RemainingSessionCount} remaining)";
+    public string SessionLedgerCountText => RecentSessions.Count < _totalSessionCount
+        ? $"{RecentSessions.Count} / {_totalSessionCount}"
+        : $"{_totalSessionCount} TOTAL";
     public string AverageSessionText { get => _averageSessionText; private set => SetProperty(ref _averageSessionText, value); }
     public string LongestSessionText { get => _longestSessionText; private set => SetProperty(ref _longestSessionText, value); }
     public string Last7DaysText { get => _last7DaysText; private set => SetProperty(ref _last7DaysText, value); }
@@ -490,7 +518,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsStartupEnabled = _daemonBridge.IsWindowsStartupEnabled();
     }
 
-    public async Task RefreshAsync(long? selectGameId = null)
+    public async Task RefreshAsync(long? selectGameId = null, int? preserveSessionCount = null)
     {
         IsBusy = true;
         try
@@ -527,7 +555,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             if (SelectedGameItem is not null)
-                await LoadSelectedDetailAsync(SelectedGameItem.Game);
+                await LoadSelectedDetailAsync(SelectedGameItem.Game, preserveSessionCount);
             else
                 ClearDetail();
         }
@@ -595,7 +623,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SelectedGameItem = FilteredGames.FirstOrDefault();
     }
 
-    private async Task LoadSelectedDetailAsync(Game game)
+    private async Task LoadSelectedDetailAsync(Game game, int? minSessionLimit = null)
     {
         _detailCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -627,13 +655,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _isLoadingDetail = false;
         }
 
+        var fetchLimit = Math.Max(SessionPageSize, minSessionLimit ?? SessionPageSize);
+
         try
         {
             var (stats, sessions) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var detailStats = _db.GetGameDetailStats(game.Id, DateTimeOffset.UtcNow);
-                var recent = _db.GetRecentSessions(game.Id, 20);
+                var recent = _db.GetSessionsForGame(game.Id, limit: fetchLimit, offset: 0);
                 return (detailStats, recent);
             }, token);
 
@@ -658,10 +688,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Last30DaysText = Formatters.FormatDuration(stats.Last30DaysSeconds);
             IsSelectedPlaying = stats.IsCurrentlyPlaying;
 
-            RecentSessions.Clear();
-            long maxDuration = sessions.Count > 0 ? sessions.Max(s => s.DurationSeconds) : 0;
-            foreach (var session in sessions)
-                RecentSessions.Add(new SessionItemViewModel(session, maxDuration));
+            _loadedSessions.Clear();
+            _loadedSessions.AddRange(sessions);
+            _totalSessionCount = stats.SessionCount;
+            RebuildRecentSessions();
+            OnPropertyChanged(nameof(TotalSessionCount));
+            NotifySessionPaginationChanged();
         }
         catch (OperationCanceledException)
         {
@@ -676,6 +708,122 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _detailCts = null;
             cts.Dispose();
         }
+    }
+
+    private async Task LoadMoreSessionsAsync()
+    {
+        if (SelectedGameItem is null || !HasMoreSessions)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var offset = _loadedSessions.Count;
+
+        try
+        {
+            var nextPage = await Task.Run(() => _db.GetSessionsForGame(gameId, limit: SessionPageSize, offset: offset));
+            if (SelectedGameItem?.Id != gameId)
+                return;
+
+            if (nextPage.Count > 0)
+            {
+                var seenIds = new HashSet<long>(_loadedSessions.Select(s => s.Id));
+                foreach (var session in nextPage)
+                {
+                    if (seenIds.Add(session.Id))
+                        _loadedSessions.Add(session);
+                }
+
+                if (_loadedSessions.Count > _totalSessionCount)
+                {
+                    _totalSessionCount = _loadedSessions.Count;
+                    OnPropertyChanged(nameof(TotalSessionCount));
+                }
+
+                RebuildRecentSessions();
+            }
+            else if (_totalSessionCount > _loadedSessions.Count)
+            {
+                _totalSessionCount = _loadedSessions.Count;
+                OnPropertyChanged(nameof(TotalSessionCount));
+            }
+
+            NotifySessionPaginationChanged();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to load more sessions: {ex.Message}";
+        }
+    }
+
+    public async Task AddManualSessionAsync(DateTimeOffset startedAt, long durationSeconds)
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count + 1);
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => _db.AddManualSession(gameId, startedAt, durationSeconds));
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Manual session logged.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to log session: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task DeleteSessionAsync(SessionItemViewModel sessionItem)
+    {
+        if (SelectedGameItem is null || sessionItem.IsOpen)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            var deleted = await Task.Run(() => _db.DeleteClosedSession(sessionItem.SessionId));
+            if (!deleted)
+            {
+                StatusMessage = "Cannot delete an active or missing session.";
+                return;
+            }
+
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Session deleted.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to delete session: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void RebuildRecentSessions()
+    {
+        RecentSessions.Clear();
+        long maxDuration = _loadedSessions.Count > 0 ? _loadedSessions.Max(s => s.DurationSeconds) : 0;
+        foreach (var session in _loadedSessions)
+            RecentSessions.Add(new SessionItemViewModel(session, maxDuration));
+    }
+
+    private void NotifySessionPaginationChanged()
+    {
+        OnPropertyChanged(nameof(RemainingSessionCount));
+        OnPropertyChanged(nameof(HasMoreSessions));
+        OnPropertyChanged(nameof(LoadMoreSessionsText));
+        OnPropertyChanged(nameof(SessionLedgerCountText));
+        LoadMoreSessionsCommand.RaiseCanExecuteChanged();
     }
 
     private void ClearDetail()
@@ -715,7 +863,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             HasExePath = false;
             FolderSizeText = "Not calculated";
             FolderSizeTooltip = null;
+            _loadedSessions.Clear();
             RecentSessions.Clear();
+            _totalSessionCount = 0;
+            OnPropertyChanged(nameof(TotalSessionCount));
+            NotifySessionPaginationChanged();
         }
         finally
         {

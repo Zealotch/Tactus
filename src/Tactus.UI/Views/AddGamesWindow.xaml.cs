@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using Tactus.UI.Helpers;
 using Tactus.UI.ViewModels;
 
 namespace Tactus.UI.Views;
@@ -12,6 +13,7 @@ public partial class AddGamesWindow : Window
     public AddGamesWindow(AddGamesViewModel viewModel, int initialTabIndex = 0)
     {
         InitializeComponent();
+        WindowMaximizeHelper.Attach(this);
         _viewModel = viewModel;
         _viewModel.SelectedTabIndex = Math.Clamp(initialTabIndex, 0, 2);
         if (initialTabIndex == 2)
