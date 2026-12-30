@@ -6,7 +6,7 @@ namespace Tactus.Core;
 
 public sealed class TactusDb : IDisposable
 {
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;
     public const long MaxManualSessionDurationSeconds = 86400;
     public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
 
@@ -185,6 +185,36 @@ public sealed class TactusDb : IDisposable
             cmd.ExecuteNonQuery();
         }
 
+        if (version < 5)
+        {
+            var gameCols = GetTableColumnNames(conn, tx, "Games");
+            if (!gameCols.Contains("MatchMode"))
+            {
+                using var alterGames = conn.CreateCommand();
+                alterGames.Transaction = tx;
+                alterGames.CommandText = "ALTER TABLE Games ADD COLUMN MatchMode TEXT NOT NULL DEFAULT 'Executable';";
+                alterGames.ExecuteNonQuery();
+            }
+
+            var ruleCols = GetTableColumnNames(conn, tx, "GameRules");
+            if (!ruleCols.Contains("MatchMode"))
+            {
+                using var alterRules = conn.CreateCommand();
+                alterRules.Transaction = tx;
+                alterRules.CommandText = "ALTER TABLE GameRules ADD COLUMN MatchMode TEXT NOT NULL DEFAULT 'Executable';";
+                alterRules.ExecuteNonQuery();
+            }
+
+            using var backfillCmd = conn.CreateCommand();
+            backfillCmd.Transaction = tx;
+            backfillCmd.CommandText = """
+                UPDATE Games SET MatchMode = 'TitleRegex' WHERE TitleRegex IS NOT NULL AND MatchMode = 'Executable';
+                UPDATE GameRules SET MatchMode = 'TitleRegex' WHERE TitleRegex IS NOT NULL AND MatchMode = 'Executable';
+                PRAGMA user_version = 5;
+                """;
+            backfillCmd.ExecuteNonQuery();
+        }
+
         tx.Commit();
     }
 
@@ -216,7 +246,7 @@ public sealed class TactusDb : IDisposable
 
     public long InsertGame(Game game)
     {
-        var (normalizedPath, normalizedExeName, titleRegex, iconCachePath) = ValidateAndNormalizeGame(game);
+        var (normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath) = ValidateAndNormalizeGame(game);
         var createdAt = game.CreatedAtUtc == default ? DateTimeOffset.UtcNow : game.CreatedAtUtc.ToUniversalTime();
 
         using var conn = OpenConnection();
@@ -230,16 +260,16 @@ public sealed class TactusDb : IDisposable
                 INSERT INTO Games (
                     DisplayName, ExePath, ExeName, TitleRegex, Developer,
                     ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                    InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused
+                    InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
                 )
                 VALUES (
                     @displayName, @exePath, @exeName, @titleRegex, @developer,
                     @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
-                    @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused
+                    @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode
                 );
                 SELECT last_insert_rowid();
                 """;
-            BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, iconCachePath, createdAt);
+            BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAt);
             gameId = (long)cmd.ExecuteScalar()!;
         }
 
@@ -247,13 +277,14 @@ public sealed class TactusDb : IDisposable
         {
             ruleCmd.Transaction = tx;
             ruleCmd.CommandText = """
-                INSERT INTO GameRules (GameId, ExePath, ExeName, TitleRegex)
-                VALUES (@gameId, @exePath, @exeName, @titleRegex);
+                INSERT INTO GameRules (GameId, ExePath, ExeName, TitleRegex, MatchMode)
+                VALUES (@gameId, @exePath, @exeName, @titleRegex, @matchMode);
                 """;
             ruleCmd.Parameters.AddWithValue("@gameId", gameId);
             ruleCmd.Parameters.AddWithValue("@exePath", (object?)normalizedPath ?? DBNull.Value);
             ruleCmd.Parameters.AddWithValue("@exeName", normalizedExeName);
             ruleCmd.Parameters.AddWithValue("@titleRegex", (object?)titleRegex ?? DBNull.Value);
+            ruleCmd.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
             ruleCmd.ExecuteNonQuery();
         }
 
@@ -263,7 +294,7 @@ public sealed class TactusDb : IDisposable
 
     public bool UpdateGame(Game game)
     {
-        var (normalizedPath, normalizedExeName, titleRegex, iconCachePath) = ValidateAndNormalizeGame(game);
+        var (normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath) = ValidateAndNormalizeGame(game);
 
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction(deferred: false);
@@ -287,11 +318,12 @@ public sealed class TactusDb : IDisposable
                     IsHidden = @isHidden,
                     InstallSizeBytes = @installSizeBytes,
                     InstallSizeUpdatedAtUtc = @installSizeUpdatedAt,
-                    IsTrackingPaused = @isTrackingPaused
+                    IsTrackingPaused = @isTrackingPaused,
+                    MatchMode = @matchMode
                 WHERE Id = @id;
                 """;
             cmd.Parameters.AddWithValue("@id", game.Id);
-            BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, iconCachePath, createdAtUtc: null);
+            BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAtUtc: null);
             updated = cmd.ExecuteNonQuery();
         }
 
@@ -316,13 +348,15 @@ public sealed class TactusDb : IDisposable
                     UPDATE GameRules
                     SET ExePath = @exePath,
                         ExeName = @exeName,
-                        TitleRegex = @titleRegex
+                        TitleRegex = @titleRegex,
+                        MatchMode = @matchMode
                     WHERE Id = @id;
                     """;
                 updateRule.Parameters.AddWithValue("@id", primaryRuleId.Value);
                 updateRule.Parameters.AddWithValue("@exePath", (object?)normalizedPath ?? DBNull.Value);
                 updateRule.Parameters.AddWithValue("@exeName", normalizedExeName);
                 updateRule.Parameters.AddWithValue("@titleRegex", (object?)titleRegex ?? DBNull.Value);
+                updateRule.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
                 updateRule.ExecuteNonQuery();
             }
             else
@@ -330,13 +364,14 @@ public sealed class TactusDb : IDisposable
                 using var insertRule = conn.CreateCommand();
                 insertRule.Transaction = tx;
                 insertRule.CommandText = """
-                    INSERT INTO GameRules (GameId, ExePath, ExeName, TitleRegex)
-                    VALUES (@gameId, @exePath, @exeName, @titleRegex);
+                    INSERT INTO GameRules (GameId, ExePath, ExeName, TitleRegex, MatchMode)
+                    VALUES (@gameId, @exePath, @exeName, @titleRegex, @matchMode);
                     """;
                 insertRule.Parameters.AddWithValue("@gameId", game.Id);
                 insertRule.Parameters.AddWithValue("@exePath", (object?)normalizedPath ?? DBNull.Value);
                 insertRule.Parameters.AddWithValue("@exeName", normalizedExeName);
                 insertRule.Parameters.AddWithValue("@titleRegex", (object?)titleRegex ?? DBNull.Value);
+                insertRule.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
                 insertRule.ExecuteNonQuery();
             }
         }
@@ -378,7 +413,7 @@ public sealed class TactusDb : IDisposable
         return cmd.ExecuteNonQuery() > 0;
     }
 
-    private static (string? ExePath, string ExeName, string? TitleRegex, string? IconCachePath) ValidateAndNormalizeGame(Game game)
+    private static (string? ExePath, string ExeName, string? TitleRegex, RuleMatchMode MatchMode, string? IconCachePath) ValidateAndNormalizeGame(Game game)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentException.ThrowIfNullOrWhiteSpace(game.DisplayName);
@@ -388,25 +423,40 @@ public sealed class TactusDb : IDisposable
         if (game.InstallSizeBytes is < 0)
             throw new ArgumentOutOfRangeException(nameof(game), "InstallSizeBytes cannot be negative.");
 
-        var (normalizedPath, normalizedExeName, titleRegex) = ValidateAndNormalizeRule(
+        var (normalizedPath, normalizedExeName, titleRegex, effectiveMode) = ValidateAndNormalizeRule(
             game.ExePath,
             game.ExeName,
             game.TitleRegex,
+            game.MatchMode,
             nameof(game));
 
         var iconCachePath = PathNormalizer.ValidateIconCachePath(game.IconCachePath);
 
-        return (normalizedPath, normalizedExeName, titleRegex, iconCachePath);
+        return (normalizedPath, normalizedExeName, titleRegex, effectiveMode, iconCachePath);
     }
 
-    internal static (string? ExePath, string ExeName, string? TitleRegex) ValidateAndNormalizeRule(
+    internal static (string? ExePath, string ExeName, string? TitleRegex, RuleMatchMode MatchMode) ValidateAndNormalizeRule(
         string? exePath,
         string? exeName,
         string? titleRegex,
+        RuleMatchMode matchMode = RuleMatchMode.Executable,
         string paramName = "rule")
     {
+        if (matchMode == RuleMatchMode.Folder)
+        {
+            var normalizedFolder = PathNormalizer.NormalizeFolderPath(exePath);
+            if (normalizedFolder is null)
+                throw new ArgumentException("A folder rule must specify a folder path.", paramName);
+
+            var displayFolderName = PathNormalizer.NormalizeFolderDisplayName(normalizedFolder);
+            return (normalizedFolder, displayFolderName, null, RuleMatchMode.Folder);
+        }
+
         var normalizedPath = PathNormalizer.NormalizeExePath(exePath);
         var normalizedRegex = string.IsNullOrWhiteSpace(titleRegex) ? null : titleRegex;
+
+        if (matchMode == RuleMatchMode.TitleRegex && normalizedRegex is null)
+            throw new ArgumentException("A title regex rule must specify a TitleRegex pattern.", paramName);
 
         if (normalizedPath is null && normalizedRegex is null)
             throw new ArgumentException("A rule must specify either ExePath or TitleRegex.", paramName);
@@ -414,8 +464,10 @@ public sealed class TactusDb : IDisposable
         if (normalizedRegex is not null)
             RegexValidator.Validate(normalizedRegex);
 
+        var effectiveMode = normalizedRegex is not null ? RuleMatchMode.TitleRegex : RuleMatchMode.Executable;
+
         string normalizedExeName;
-        if (normalizedRegex is null && normalizedPath is not null)
+        if (effectiveMode == RuleMatchMode.Executable && normalizedPath is not null)
         {
             normalizedExeName = PathNormalizer.NormalizeExeName(normalizedPath);
         }
@@ -428,7 +480,7 @@ public sealed class TactusDb : IDisposable
             normalizedExeName = PathNormalizer.NormalizeExeName(exeNameSource);
         }
 
-        return (normalizedPath, normalizedExeName, normalizedRegex);
+        return (normalizedPath, normalizedExeName, normalizedRegex, effectiveMode);
     }
 
     public IReadOnlyList<GameRule> GetRulesForGame(long gameId)
@@ -442,7 +494,7 @@ public sealed class TactusDb : IDisposable
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            SELECT Id, GameId, ExePath, ExeName, TitleRegex
+            SELECT Id, GameId, ExePath, ExeName, TitleRegex, MatchMode
             FROM GameRules
             WHERE GameId = @gameId
             ORDER BY Id ASC;
@@ -466,7 +518,7 @@ public sealed class TactusDb : IDisposable
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            SELECT Id, GameId, ExePath, ExeName, TitleRegex
+            SELECT Id, GameId, ExePath, ExeName, TitleRegex, MatchMode
             FROM GameRules
             ORDER BY GameId ASC, Id ASC;
             """;
@@ -477,9 +529,9 @@ public sealed class TactusDb : IDisposable
         return list;
     }
 
-    public long AddRuleForGame(long gameId, string? exePath, string exeName, string? titleRegex)
+    public long AddRuleForGame(long gameId, string? exePath, string exeName, string? titleRegex, RuleMatchMode matchMode = RuleMatchMode.Executable)
     {
-        var (normalizedPath, normalizedExeName, normalizedRegex) = ValidateAndNormalizeRule(exePath, exeName, titleRegex);
+        var (normalizedPath, normalizedExeName, normalizedRegex, effectiveMode) = ValidateAndNormalizeRule(exePath, exeName, titleRegex, matchMode);
 
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction(deferred: false);
@@ -500,14 +552,15 @@ public sealed class TactusDb : IDisposable
         {
             insertCmd.Transaction = tx;
             insertCmd.CommandText = """
-                INSERT INTO GameRules (GameId, ExePath, ExeName, TitleRegex)
-                VALUES (@gameId, @exePath, @exeName, @titleRegex);
+                INSERT INTO GameRules (GameId, ExePath, ExeName, TitleRegex, MatchMode)
+                VALUES (@gameId, @exePath, @exeName, @titleRegex, @matchMode);
                 SELECT last_insert_rowid();
                 """;
             insertCmd.Parameters.AddWithValue("@gameId", gameId);
             insertCmd.Parameters.AddWithValue("@exePath", (object?)normalizedPath ?? DBNull.Value);
             insertCmd.Parameters.AddWithValue("@exeName", normalizedExeName);
             insertCmd.Parameters.AddWithValue("@titleRegex", (object?)normalizedRegex ?? DBNull.Value);
+            insertCmd.Parameters.AddWithValue("@matchMode", effectiveMode.ToDbString());
             ruleId = (long)insertCmd.ExecuteScalar()!;
         }
 
@@ -519,7 +572,7 @@ public sealed class TactusDb : IDisposable
     public bool UpdateRule(GameRule rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        var (normalizedPath, normalizedExeName, normalizedRegex) = ValidateAndNormalizeRule(rule.ExePath, rule.ExeName, rule.TitleRegex);
+        var (normalizedPath, normalizedExeName, normalizedRegex, effectiveMode) = ValidateAndNormalizeRule(rule.ExePath, rule.ExeName, rule.TitleRegex, rule.MatchMode);
 
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction(deferred: false);
@@ -545,13 +598,15 @@ public sealed class TactusDb : IDisposable
                 UPDATE GameRules
                 SET ExePath = @exePath,
                     ExeName = @exeName,
-                    TitleRegex = @titleRegex
+                    TitleRegex = @titleRegex,
+                    MatchMode = @matchMode
                 WHERE Id = @id;
                 """;
             updateCmd.Parameters.AddWithValue("@id", rule.Id);
             updateCmd.Parameters.AddWithValue("@exePath", (object?)normalizedPath ?? DBNull.Value);
             updateCmd.Parameters.AddWithValue("@exeName", normalizedExeName);
             updateCmd.Parameters.AddWithValue("@titleRegex", (object?)normalizedRegex ?? DBNull.Value);
+            updateCmd.Parameters.AddWithValue("@matchMode", effectiveMode.ToDbString());
             updateCmd.ExecuteNonQuery();
         }
 
@@ -640,39 +695,65 @@ public sealed class TactusDb : IDisposable
         foreach (var rule in exeRules)
         {
             var currentPath = rule.ExePath!;
-            string? relativeSubpath = TryGetRelativeSubpath(oldRoot, currentPath);
-            if (relativeSubpath is null)
-                continue;
+            string normalizedNewPath;
+            string normalizedNewExeName;
 
-            var rebasedPath = Path.Combine(fullNewFolder, relativeSubpath);
-            string resolvedPath;
-            if (File.Exists(rebasedPath))
+            if (rule.MatchMode == RuleMatchMode.Folder)
             {
-                resolvedPath = rebasedPath;
-            }
-            else
-            {
-                var foundFallback = TryFindExecutableByName(fullNewFolder, rule.ExeName, maxDepth: 4);
-                if (foundFallback is not null)
+                var normalizedOldRoot = PathNormalizer.NormalizeFolderPath(oldRoot);
+                var normalizedCurrent = PathNormalizer.NormalizeFolderPath(currentPath);
+                string rebasedFolder;
+                if (string.Equals(normalizedOldRoot, normalizedCurrent, StringComparison.Ordinal))
                 {
-                    resolvedPath = foundFallback;
+                    rebasedFolder = fullNewFolder;
                 }
                 else
                 {
-                    resolvedPath = rebasedPath;
-                    missingPaths.Add(PathNormalizer.NormalizeExePath(rebasedPath)!);
+                    var relativeFolder = TryGetRelativeSubpath(oldRoot, currentPath);
+                    rebasedFolder = relativeFolder is not null
+                        ? Path.Combine(fullNewFolder, relativeFolder)
+                        : fullNewFolder;
                 }
-            }
 
-            var normalizedNewPath = PathNormalizer.NormalizeExePath(resolvedPath)!;
-            var normalizedNewExeName = rule.TitleRegex is null
-                ? PathNormalizer.NormalizeExeName(normalizedNewPath)
-                : rule.ExeName;
+                normalizedNewPath = PathNormalizer.NormalizeFolderPath(rebasedFolder)!;
+                normalizedNewExeName = PathNormalizer.NormalizeFolderDisplayName(normalizedNewPath);
+            }
+            else
+            {
+                string? relativeSubpath = TryGetRelativeSubpath(oldRoot, currentPath);
+                if (relativeSubpath is null)
+                    continue;
+
+                var rebasedPath = Path.Combine(fullNewFolder, relativeSubpath);
+                string resolvedPath;
+                if (File.Exists(rebasedPath))
+                {
+                    resolvedPath = rebasedPath;
+                }
+                else
+                {
+                    var foundFallback = TryFindExecutableByName(fullNewFolder, rule.ExeName, maxDepth: 4);
+                    if (foundFallback is not null)
+                    {
+                        resolvedPath = foundFallback;
+                    }
+                    else
+                    {
+                        resolvedPath = rebasedPath;
+                        missingPaths.Add(PathNormalizer.NormalizeExePath(rebasedPath)!);
+                    }
+                }
+
+                normalizedNewPath = PathNormalizer.NormalizeExePath(resolvedPath)!;
+                normalizedNewExeName = rule.TitleRegex is null
+                    ? PathNormalizer.NormalizeExeName(normalizedNewPath)
+                    : rule.ExeName;
+            }
 
             if (rule.TitleRegex is null)
             {
                 if (!seenDirectPaths.Add(normalizedNewPath))
-                    throw new InvalidOperationException($"Relocation resulted in duplicate executable path '{normalizedNewPath}'.");
+                    throw new InvalidOperationException($"Relocation resulted in duplicate path '{normalizedNewPath}'.");
 
                 using var conflictCmd = conn.CreateCommand();
                 conflictCmd.Transaction = tx;
@@ -684,7 +765,7 @@ public sealed class TactusDb : IDisposable
                 conflictCmd.Parameters.AddWithValue("@gameId", gameId);
                 conflictCmd.Parameters.AddWithValue("@exePath", normalizedNewPath);
                 if (conflictCmd.ExecuteScalar() is not null and not DBNull)
-                    throw new InvalidOperationException($"Executable path '{normalizedNewPath}' is already tracked by another game.");
+                    throw new InvalidOperationException($"Path '{normalizedNewPath}' is already tracked by another game.");
             }
 
             plannedUpdates.Add((rule, normalizedNewPath, normalizedNewExeName));
@@ -856,12 +937,13 @@ public sealed class TactusDb : IDisposable
         string? primaryExePath = null;
         string? primaryExeName = null;
         string? primaryTitleRegex = null;
+        string primaryMatchMode = RuleMatchMode.Executable.ToDbString();
 
         using (var selectCmd = conn.CreateCommand())
         {
             selectCmd.Transaction = tx;
             selectCmd.CommandText = """
-                SELECT ExePath, ExeName, TitleRegex
+                SELECT ExePath, ExeName, TitleRegex, MatchMode
                 FROM GameRules
                 WHERE GameId = @gameId
                 ORDER BY Id ASC
@@ -875,6 +957,7 @@ public sealed class TactusDb : IDisposable
             primaryExePath = reader.IsDBNull(0) ? null : reader.GetString(0);
             primaryExeName = reader.GetString(1);
             primaryTitleRegex = reader.IsDBNull(2) ? null : reader.GetString(2);
+            primaryMatchMode = reader.GetString(3);
         }
 
         using var updateCmd = conn.CreateCommand();
@@ -883,13 +966,15 @@ public sealed class TactusDb : IDisposable
             UPDATE Games
             SET ExePath = @exePath,
                 ExeName = @exeName,
-                TitleRegex = @titleRegex
+                TitleRegex = @titleRegex,
+                MatchMode = @matchMode
             WHERE Id = @gameId;
             """;
         updateCmd.Parameters.AddWithValue("@gameId", gameId);
         updateCmd.Parameters.AddWithValue("@exePath", (object?)primaryExePath ?? DBNull.Value);
         updateCmd.Parameters.AddWithValue("@exeName", primaryExeName!);
         updateCmd.Parameters.AddWithValue("@titleRegex", (object?)primaryTitleRegex ?? DBNull.Value);
+        updateCmd.Parameters.AddWithValue("@matchMode", primaryMatchMode);
         updateCmd.ExecuteNonQuery();
     }
 
@@ -923,7 +1008,9 @@ public sealed class TactusDb : IDisposable
         var resolvedRoots = new List<string>(exeRules.Count);
         foreach (var rule in exeRules)
         {
-            var root = ResolveGameRootFromExePath(rule.ExePath!);
+            var root = rule.MatchMode == RuleMatchMode.Folder
+                ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(rule.ExePath!.Trim()))
+                : ResolveGameRootFromExePath(rule.ExePath!);
             if (!string.IsNullOrWhiteSpace(root))
                 resolvedRoots.Add(root);
         }
@@ -1087,7 +1174,7 @@ public sealed class TactusDb : IDisposable
         cmd.CommandText = """
             SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                    ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                   InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused
+                   InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
             FROM Games
             WHERE Id = @id;
             """;
@@ -1110,14 +1197,14 @@ public sealed class TactusDb : IDisposable
             ? """
               SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                      ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused
+                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
               FROM Games
               ORDER BY Id ASC;
               """
             : """
               SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                      ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused
+                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
               FROM Games
               WHERE IsHidden = 0
               ORDER BY Id ASC;
@@ -1398,7 +1485,7 @@ public sealed class TactusDb : IDisposable
             ? """
               SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
                      g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
-                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused,
+                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode,
                      COALESCE(SUM(s.DurationSeconds), 0),
                      MAX(s.EndedAtUtc),
                      COALESCE(MAX(s.IsOpen), 0)
@@ -1410,7 +1497,7 @@ public sealed class TactusDb : IDisposable
             : """
               SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
                      g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
-                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused,
+                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode,
                      COALESCE(SUM(s.DurationSeconds), 0),
                      MAX(s.EndedAtUtc),
                      COALESCE(MAX(s.IsOpen), 0)
@@ -1428,9 +1515,9 @@ public sealed class TactusDb : IDisposable
             list.Add(new GameSummary
             {
                 Game = ReadGame(reader),
-                RecordedSeconds = reader.GetInt64(16),
-                LastPlayedUtc = reader.IsDBNull(17) ? null : ParseUtc(reader.GetString(17)),
-                IsCurrentlyPlaying = reader.GetInt64(18) != 0
+                RecordedSeconds = reader.GetInt64(17),
+                LastPlayedUtc = reader.IsDBNull(18) ? null : ParseUtc(reader.GetString(18)),
+                IsCurrentlyPlaying = reader.GetInt64(19) != 0
             });
         }
 
@@ -2259,6 +2346,7 @@ public sealed class TactusDb : IDisposable
         string? normalizedPath,
         string normalizedExeName,
         string? titleRegex,
+        RuleMatchMode matchMode,
         string? iconCachePath,
         DateTimeOffset? createdAtUtc)
     {
@@ -2276,6 +2364,7 @@ public sealed class TactusDb : IDisposable
         cmd.Parameters.AddWithValue("@installSizeBytes", (object?)game.InstallSizeBytes ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@installSizeUpdatedAt", game.InstallSizeUpdatedAtUtc.HasValue ? FormatUtc(game.InstallSizeUpdatedAtUtc.Value) : DBNull.Value);
         cmd.Parameters.AddWithValue("@isTrackingPaused", game.IsTrackingPaused ? 1L : 0L);
+        cmd.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
         if (createdAtUtc.HasValue)
             cmd.Parameters.AddWithValue("@createdAt", FormatUtc(createdAtUtc.Value));
     }
@@ -2303,7 +2392,8 @@ public sealed class TactusDb : IDisposable
         CreatedAtUtc = ParseUtc(reader.GetString(12)),
         InstallSizeBytes = reader.IsDBNull(13) ? null : reader.GetInt64(13),
         InstallSizeUpdatedAtUtc = reader.IsDBNull(14) ? null : ParseUtc(reader.GetString(14)),
-        IsTrackingPaused = reader.GetInt64(15) != 0
+        IsTrackingPaused = reader.GetInt64(15) != 0,
+        MatchMode = EnumStorage.ParseRuleMatchMode(reader.GetString(16))
     };
 
     private static GameRule ReadGameRule(SqliteDataReader reader) => new()
@@ -2312,7 +2402,8 @@ public sealed class TactusDb : IDisposable
         GameId = reader.GetInt64(1),
         ExePath = reader.IsDBNull(2) ? null : reader.GetString(2),
         ExeName = reader.GetString(3),
-        TitleRegex = reader.IsDBNull(4) ? null : reader.GetString(4)
+        TitleRegex = reader.IsDBNull(4) ? null : reader.GetString(4),
+        MatchMode = EnumStorage.ParseRuleMatchMode(reader.GetString(5))
     };
 
     private static Session ReadSession(SqliteDataReader reader) => new()

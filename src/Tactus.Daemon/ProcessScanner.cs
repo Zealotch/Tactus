@@ -6,6 +6,31 @@ namespace Tactus.Daemon;
 
 internal sealed unsafe class ProcessScanner
 {
+    private static readonly HashSet<string> WindowsCoreProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "svchost.exe",
+        "csrss.exe",
+        "smss.exe",
+        "lsass.exe",
+        "services.exe",
+        "wininit.exe",
+        "winlogon.exe",
+        "dwm.exe",
+        "conhost.exe",
+        "fontdrvhost.exe",
+        "runtimebroker.exe",
+        "searchindexer.exe",
+        "audiodg.exe",
+        "spoolsv.exe",
+        "sihost.exe",
+        "ctfmon.exe",
+        "taskhostw.exe",
+        "explorer.exe",
+        "system",
+        "registry",
+        "memory compression"
+    };
+
     private readonly uint _currentProcessId = NativeMethods.GetCurrentProcessId();
     private readonly HashSet<long> _activeGameIds = [];
     private readonly List<CandidateProcess> _candidates = [];
@@ -21,7 +46,8 @@ internal sealed unsafe class ProcessScanner
         _activeGameIds.Clear();
 
         var trackedExeNames = matcher.TrackedExeNames;
-        if (trackedExeNames.Count == 0)
+        var hasFolderRules = matcher.HasFolderRules;
+        if (trackedExeNames.Count == 0 && !hasFolderRules)
             return _activeGameIds;
 
         try
@@ -53,21 +79,31 @@ internal sealed unsafe class ProcessScanner
                         if (exeSpan.IsEmpty)
                             continue;
 
-                        string? exeName;
+                        bool isTrackedExe;
+                        string? exeName = null;
                         if (hasSpanLookup)
                         {
-                            if (!spanLookup.Contains(exeSpan))
-                                continue;
-                            exeName = new string(exeSpan);
+                            isTrackedExe = spanLookup.Contains(exeSpan);
+                            if (isTrackedExe)
+                                exeName = new string(exeSpan);
                         }
                         else
                         {
                             exeName = new string(exeSpan);
-                            if (!trackedExeNames.Contains(exeName))
+                            isTrackedExe = trackedExeNames.Contains(exeName);
+                        }
+
+                        if (!isTrackedExe)
+                        {
+                            if (!hasFolderRules)
+                                continue;
+
+                            exeName ??= new string(exeSpan);
+                            if (WindowsCoreProcesses.Contains(exeName) || RuleMatcher.IsIgnoredFolderHelper(exeName))
                                 continue;
                         }
 
-                        bool isRegexTarget = titleRegexExeNames.Contains(exeName);
+                        bool isRegexTarget = isTrackedExe && titleRegexExeNames.Contains(exeName!);
                         string? exePath = null;
                         nint hProcess = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
                         if (hProcess == 0)
@@ -87,7 +123,10 @@ internal sealed unsafe class ProcessScanner
                             }
                         }
 
-                        _candidates.Add(new CandidateProcess(pid, exeName, exePath));
+                        if (!isTrackedExe && string.IsNullOrWhiteSpace(exePath))
+                            continue;
+
+                        _candidates.Add(new CandidateProcess(pid, exeName!, exePath));
                         if (isRegexTarget)
                             _regexTargetPids.Add(pid);
                     }

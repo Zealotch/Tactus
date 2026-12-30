@@ -22,6 +22,14 @@ public enum SessionEndReason
     Manual
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<RuleMatchMode>))]
+public enum RuleMatchMode
+{
+    Executable,
+    Folder,
+    TitleRegex
+}
+
 public static class EnumStorage
 {
     public static string ToDbString(this GameStatus status) => status switch
@@ -63,6 +71,22 @@ public static class EnumStorage
         "Manual" => SessionEndReason.Manual,
         _ => throw new FormatException($"Unknown SessionEndReason: '{value}'.")
     };
+
+    public static string ToDbString(this RuleMatchMode mode) => mode switch
+    {
+        RuleMatchMode.Executable => "Executable",
+        RuleMatchMode.Folder => "Folder",
+        RuleMatchMode.TitleRegex => "TitleRegex",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Invalid RuleMatchMode.")
+    };
+
+    public static RuleMatchMode ParseRuleMatchMode(string value) => value switch
+    {
+        "Executable" => RuleMatchMode.Executable,
+        "Folder" => RuleMatchMode.Folder,
+        "TitleRegex" => RuleMatchMode.TitleRegex,
+        _ => throw new FormatException($"Unknown RuleMatchMode: '{value}'.")
+    };
 }
 
 public sealed record Game
@@ -72,6 +96,7 @@ public sealed record Game
     public string? ExePath { get; init; }
     public required string ExeName { get; init; }
     public string? TitleRegex { get; init; }
+    public RuleMatchMode MatchMode { get; init; } = RuleMatchMode.Executable;
     public string? Developer { get; init; }
     public long ManualOffsetSeconds { get; init; }
     public GameStatus Status { get; init; } = GameStatus.None;
@@ -173,6 +198,7 @@ public sealed record GameRule
     public string? ExePath { get; init; }
     public required string ExeName { get; init; }
     public string? TitleRegex { get; init; }
+    public RuleMatchMode MatchMode { get; init; } = RuleMatchMode.Executable;
 }
 
 public sealed record RelocateFolderResult

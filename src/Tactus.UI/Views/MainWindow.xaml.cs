@@ -101,18 +101,18 @@ public partial class MainWindow : Window
         {
             if (_viewModel.IsOverviewRecapTab)
             {
-                target = OverviewRecapPanel;
+                target = OverviewControl.RecapPanel;
                 key = "overview:recap";
             }
             else
             {
-                target = OverviewActivityPanel;
+                target = OverviewControl.ActivityPanel;
                 key = "overview:activity";
             }
         }
         else if (_viewModel.HasSelectedGame)
         {
-            target = GameDossierPanel;
+            target = GameDossierControl.DossierPanel;
             key = $"dossier:{_viewModel.SelectedGameItem?.Id}";
         }
         else
@@ -191,7 +191,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CopyExePath_Click(object sender, MouseButtonEventArgs e)
+    private void CopyExePath_Click(object sender, RoutedEventArgs e)
     {
         var path = _viewModel.RuleExePath;
         if (string.IsNullOrWhiteSpace(path))
@@ -200,7 +200,7 @@ public partial class MainWindow : Window
         try
         {
             Clipboard.SetText(path);
-            _viewModel.StatusMessage = "Executable path copied.";
+            _viewModel.StatusMessage = _viewModel.IsFolderRule ? "Folder path copied." : "Executable path copied.";
         }
         catch
         {
@@ -265,16 +265,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OverflowMenuButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (OverflowMenuButton.ContextMenu is not null)
-        {
-            OverflowMenuButton.ContextMenu.DataContext = _viewModel;
-            OverflowMenuButton.ContextMenu.PlacementTarget = OverflowMenuButton;
-            OverflowMenuButton.ContextMenu.IsOpen = true;
-        }
-    }
-
     private async Task OpenAddGamesDialogAsync(int initialTabIndex)
     {
         using var vm = new AddGamesViewModel(
@@ -299,19 +289,19 @@ public partial class MainWindow : Window
     private async void OnboardingRunningProcesses_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(1);
     private async void OnboardingEmulatorRegex_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(2);
 
-    private async void ChangeIcon_Click(object sender, RoutedEventArgs e)
+    private async void SetCustomIcon_Click(object sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedGameItem is null)
             return;
 
         var dialog = new OpenFileDialog
         {
-            Title = "Select Custom Icon or Executable",
-            Filter = "Icon Sources (*.png;*.jpg;*.jpeg;*.ico;*.exe)|*.png;*.jpg;*.jpeg;*.ico;*.exe|All Files (*.*)|*.*"
+            Title = "Select Custom Icon Image",
+            Filter = "Image Files (*.png;*.jpg;*.jpeg;*.bmp;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.ico|All Files (*.*)|*.*"
         };
 
         if (dialog.ShowDialog(this) == true)
-            await _viewModel.ChangeIconAsync(dialog.FileName);
+            await _viewModel.SetCustomIconAsync(dialog.FileName);
     }
 
     private void Diagnostics_Click(object sender, RoutedEventArgs e)
@@ -337,11 +327,9 @@ public partial class MainWindow : Window
             await _viewModel.AddManualSessionAsync(dialog.ResultStartedAt, dialog.ResultDurationSeconds);
     }
 
-    private async void EditSession_Click(object sender, RoutedEventArgs e)
+    private async void EditSession_Requested(object? sender, SessionItemViewModel session)
     {
-        if (_viewModel.SelectedGameItem is null ||
-            sender is not FrameworkElement { DataContext: SessionItemViewModel session } ||
-            session.IsOpen)
+        if (_viewModel.SelectedGameItem is null || session.IsOpen)
             return;
 
         var dialog = new EditSessionDialog(
@@ -356,9 +344,9 @@ public partial class MainWindow : Window
             await _viewModel.EditSessionDurationAsync(session, dialog.ResultDurationSeconds);
     }
 
-    private async void DeleteSession_Click(object sender, RoutedEventArgs e)
+    private async void DeleteSession_Requested(object? sender, SessionItemViewModel session)
     {
-        if (sender is not FrameworkElement { DataContext: SessionItemViewModel session } || session.IsOpen)
+        if (session.IsOpen)
             return;
 
         var dialog = new ConfirmDialog(

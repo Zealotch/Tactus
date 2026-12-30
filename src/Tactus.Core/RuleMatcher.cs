@@ -28,7 +28,54 @@ public sealed class RuleMatcher
 
     public IReadOnlySet<string> TrackedExeNames => _snapshot.TrackedExeNames;
     public IReadOnlySet<string> TitleRegexExeNames => _snapshot.TitleRegexExeNames;
+    public bool HasFolderRules => _snapshot.FolderRules.Count > 0;
     public bool HasPreservedPausedRules => _snapshot.HasPreservedPausedRules;
+
+    private static readonly string[] IgnoredFolderHelperTokens =
+    [
+        "crashreporter",
+        "crashreportclient",
+        "crashhandler",
+        "unitycrashhandler",
+        "ue4prereq",
+        "ueprereq",
+        "unins000",
+        "uninstall",
+        "redist",
+        "vcredist",
+        "vc_redist",
+        "dxsetup",
+        "dotnetfx",
+        "easyanticheat_setup",
+        "beservice",
+        "webview2",
+        "msedgewebview2",
+        "cefsubprocess",
+        "launcher_updater",
+        "updater"
+    ];
+
+    public static bool IsIgnoredFolderHelper(string exeName)
+    {
+        if (string.IsNullOrWhiteSpace(exeName))
+            return true;
+
+        var fileName = Path.GetFileName(exeName.Trim());
+        if (string.IsNullOrWhiteSpace(fileName))
+            return true;
+
+        if (string.Equals(fileName, "tactus.daemon.exe", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(fileName, "tactus.ui.exe", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        foreach (var token in IgnoredFolderHelperTokens)
+        {
+            if (fileName.Contains(token, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Reloads all game rules from the attached database, intentionally passing <c>includeHidden: true</c>
@@ -56,7 +103,8 @@ public sealed class RuleMatcher
                 GameId = game.Id,
                 ExePath = game.ExePath,
                 ExeName = game.ExeName,
-                TitleRegex = game.TitleRegex
+                TitleRegex = game.TitleRegex,
+                MatchMode = game.MatchMode
             });
         }
 
@@ -90,11 +138,29 @@ public sealed class RuleMatcher
         var regexExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var regexRulesByExe = new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase);
         var directRulesByPath = new Dictionary<string, DirectRule>(StringComparer.Ordinal);
+        var folderRules = new List<FolderRule>();
 
         foreach (var rule in rules.OrderBy(static r => r.GameId).ThenBy(static r => r.Id))
         {
             if (!allowedGameIds.Contains(rule.GameId))
                 continue;
+
+            if (rule.MatchMode == RuleMatchMode.Folder)
+            {
+                if (string.IsNullOrWhiteSpace(rule.ExePath))
+                    continue;
+
+                try
+                {
+                    var prefix = PathNormalizer.NormalizeFolderPrefix(rule.ExePath);
+                    folderRules.Add(new FolderRule(rule.GameId, prefix));
+                }
+                catch (ArgumentException)
+                {
+                }
+
+                continue;
+            }
 
             if (string.IsNullOrWhiteSpace(rule.ExeName))
                 continue;
@@ -134,7 +200,13 @@ public sealed class RuleMatcher
             }
         }
 
-        _snapshot = new RuleSnapshot(trackedExes, regexExes, regexRulesByExe, directRulesByPath, hasPreservedPaused);
+        folderRules.Sort(static (a, b) =>
+        {
+            var lenCmp = b.NormalizedFolderPrefix.Length.CompareTo(a.NormalizedFolderPrefix.Length);
+            return lenCmp != 0 ? lenCmp : a.GameId.CompareTo(b.GameId);
+        });
+
+        _snapshot = new RuleSnapshot(trackedExes, regexExes, regexRulesByExe, directRulesByPath, folderRules, hasPreservedPaused);
     }
 
     public long? Match(string exeName, string? exePath, IReadOnlyList<string>? windowTitles)
@@ -144,11 +216,14 @@ public sealed class RuleMatcher
 
         var normalizedExeName = PathNormalizer.NormalizeExeName(exeName);
         var snapshot = _snapshot;
+        var hasTrackedExe = snapshot.TrackedExeNames.Contains(normalizedExeName);
+        var hasFolderRules = snapshot.FolderRules.Count > 0;
 
-        if (!snapshot.TrackedExeNames.Contains(normalizedExeName))
+        if (!hasTrackedExe && !hasFolderRules)
             return null;
 
-        if (windowTitles is { Count: > 0 } &&
+        if (hasTrackedExe &&
+            windowTitles is { Count: > 0 } &&
             snapshot.RegexRulesByExe.TryGetValue(normalizedExeName, out var regexRules))
         {
             foreach (var rule in regexRules)
@@ -173,10 +248,21 @@ public sealed class RuleMatcher
         if (!string.IsNullOrWhiteSpace(exePath))
         {
             var normalizedPath = PathNormalizer.NormalizeExePath(exePath)!;
-            if (snapshot.DirectRulesByPath.TryGetValue(normalizedPath, out var directRule) &&
+
+            if (hasTrackedExe &&
+                snapshot.DirectRulesByPath.TryGetValue(normalizedPath, out var directRule) &&
                 string.Equals(directRule.ExeName, normalizedExeName, StringComparison.OrdinalIgnoreCase))
             {
                 return directRule.GameId;
+            }
+
+            if (hasFolderRules && !IsIgnoredFolderHelper(normalizedExeName))
+            {
+                foreach (var folderRule in snapshot.FolderRules)
+                {
+                    if (normalizedPath.StartsWith(folderRule.NormalizedFolderPrefix, StringComparison.Ordinal))
+                        return folderRule.GameId;
+                }
             }
         }
 
@@ -185,12 +271,14 @@ public sealed class RuleMatcher
 
     private readonly record struct CompiledRegexRule(long GameId, Regex Pattern);
     private readonly record struct DirectRule(long GameId, string ExeName);
+    private readonly record struct FolderRule(long GameId, string NormalizedFolderPrefix);
 
     private sealed class RuleSnapshot(
         HashSet<string> trackedExeNames,
         HashSet<string> titleRegexExeNames,
         Dictionary<string, List<CompiledRegexRule>> regexRulesByExe,
         Dictionary<string, DirectRule> directRulesByPath,
+        List<FolderRule> folderRules,
         bool hasPreservedPausedRules)
     {
         public static readonly RuleSnapshot Empty = new(
@@ -198,12 +286,14 @@ public sealed class RuleMatcher
             new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, DirectRule>(StringComparer.Ordinal),
+            [],
             false);
 
         public HashSet<string> TrackedExeNames { get; } = trackedExeNames;
         public HashSet<string> TitleRegexExeNames { get; } = titleRegexExeNames;
         public Dictionary<string, List<CompiledRegexRule>> RegexRulesByExe { get; } = regexRulesByExe;
         public Dictionary<string, DirectRule> DirectRulesByPath { get; } = directRulesByPath;
+        public List<FolderRule> FolderRules { get; } = folderRules;
         public bool HasPreservedPausedRules { get; } = hasPreservedPausedRules;
     }
 }

@@ -16,6 +16,7 @@ public sealed partial class IconCacheService
     private const uint ILD_TRANSPARENT = 0x00000001;
     private const uint COINIT_APARTMENTTHREADED = 0x2;
     private const int MaxIconDimension = 256;
+    private const int MaxCustomIconDimension = 128;
     private const int SmallCornerThreshold = 64;
 
     private static readonly Guid IidIImageList = new("46EB5926-582E-4017-9FDF-E8998DAA0950");
@@ -78,6 +79,78 @@ public sealed partial class IconCacheService
         }, cancellationToken);
     }
 
+    public string GetCustomGameIconPath(long gameId) =>
+        Path.Combine(_iconsDirectory, DataPaths.GetCustomIconFileName(gameId));
+
+    public bool HasCustomGameIcon(long gameId) =>
+        File.Exists(GetCustomGameIconPath(gameId));
+
+    public BitmapSource? LoadGameIcon(long gameId, string? iconCachePath)
+    {
+        var customPath = GetCustomGameIconPath(gameId);
+        if (File.Exists(customPath))
+        {
+            var custom = LoadBitmapFromFullPath(customPath);
+            if (custom is not null)
+                return custom;
+        }
+
+        return LoadCachedIcon(iconCachePath);
+    }
+
+    public Task<bool> SaveCustomGameIconAsync(long gameId, string sourceImagePath, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(sourceImagePath) || !File.Exists(sourceImagePath))
+            return Task.FromResult(false);
+
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return SaveCustomGameIconCore(gameId, sourceImagePath);
+        }, cancellationToken);
+    }
+
+    public bool DeleteCustomGameIcon(long gameId)
+    {
+        try
+        {
+            var customPath = GetCustomGameIconPath(gameId);
+            if (!File.Exists(customPath))
+                return false;
+
+            File.Delete(customPath);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public void TransferCustomGameIconOnMerge(long sourceGameId, long targetGameId)
+    {
+        try
+        {
+            var sourcePath = GetCustomGameIconPath(sourceGameId);
+            if (!File.Exists(sourcePath))
+                return;
+
+            var targetPath = GetCustomGameIconPath(targetGameId);
+            if (!File.Exists(targetPath))
+            {
+                Directory.CreateDirectory(_iconsDirectory);
+                File.Move(sourcePath, targetPath);
+            }
+            else
+            {
+                File.Delete(sourcePath);
+            }
+        }
+        catch
+        {
+        }
+    }
+
     public BitmapSource? LoadCachedIcon(string? iconCachePath)
     {
         if (string.IsNullOrWhiteSpace(iconCachePath))
@@ -89,10 +162,21 @@ public sealed partial class IconCacheService
             if (validated is null)
                 return null;
 
-            var fullPath = Path.Combine(_iconsDirectory, validated);
-            if (!File.Exists(fullPath))
-                return null;
+            return LoadBitmapFromFullPath(Path.Combine(_iconsDirectory, validated));
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
+    private static BitmapSource? LoadBitmapFromFullPath(string fullPath)
+    {
+        if (!File.Exists(fullPath))
+            return null;
+
+        try
+        {
             var bytes = File.ReadAllBytes(fullPath);
             using var ms = new MemoryStream(bytes);
             var bitmap = new BitmapImage();
@@ -270,44 +354,102 @@ public sealed partial class IconCacheService
         return true;
     }
 
+    private bool SaveCustomGameIconCore(long gameId, string sourcePath)
+    {
+        try
+        {
+            var output = DecodeAndResizeImage(sourcePath, MaxCustomIconDimension);
+            if (output is null)
+                return false;
+
+            Directory.CreateDirectory(_iconsDirectory);
+            var targetPath = GetCustomGameIconPath(gameId);
+            var tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+
+            try
+            {
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(output));
+
+                using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    encoder.Save(fs);
+                    fs.Flush(flushToDisk: true);
+                }
+
+                File.Move(tempPath, targetPath, overwrite: true);
+                return true;
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(tempPath))
+                        File.Delete(tempPath);
+                }
+                catch
+                {
+                }
+
+                throw;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private string? ImportImageFileCore(string sourcePath)
     {
         try
         {
-            var bytes = File.ReadAllBytes(sourcePath);
-            using var ms = new MemoryStream(bytes);
-            var decoder = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            if (decoder.Frames.Count == 0)
-                return null;
-
-            BitmapSource bestFrame = decoder.Frames[0];
-            foreach (var frame in decoder.Frames)
-            {
-                if (frame.PixelWidth * frame.PixelHeight > bestFrame.PixelWidth * bestFrame.PixelHeight)
-                    bestFrame = frame;
-            }
-
-            BitmapSource output = bestFrame;
-            if (bestFrame.PixelWidth > MaxIconDimension || bestFrame.PixelHeight > MaxIconDimension)
-            {
-                double scale = Math.Min(
-                    (double)MaxIconDimension / bestFrame.PixelWidth,
-                    (double)MaxIconDimension / bestFrame.PixelHeight);
-                var transformed = new TransformedBitmap(bestFrame, new ScaleTransform(scale, scale));
-                transformed.Freeze();
-                output = transformed;
-            }
-            else if (output.CanFreeze && !output.IsFrozen)
-            {
-                output.Freeze();
-            }
-
-            return SaveBitmapAsPng(output);
+            var output = DecodeAndResizeImage(sourcePath, MaxIconDimension);
+            return output is null ? null : SaveBitmapAsPng(output);
         }
         catch
         {
             return null;
         }
+    }
+
+    private static BitmapSource? DecodeAndResizeImage(string sourcePath, int maxDimension)
+    {
+        var bytes = File.ReadAllBytes(sourcePath);
+        using var ms = new MemoryStream(bytes);
+        var decoder = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        if (decoder.Frames.Count == 0)
+            return null;
+
+        BitmapSource bestFrame = decoder.Frames[0];
+        foreach (var frame in decoder.Frames)
+        {
+            if (frame.PixelWidth * frame.PixelHeight > bestFrame.PixelWidth * bestFrame.PixelHeight)
+                bestFrame = frame;
+        }
+
+        if (bestFrame.PixelWidth <= maxDimension && bestFrame.PixelHeight <= maxDimension)
+        {
+            if (bestFrame.CanFreeze && !bestFrame.IsFrozen)
+                bestFrame.Freeze();
+            return bestFrame;
+        }
+
+        double scale = Math.Min(
+            (double)maxDimension / bestFrame.PixelWidth,
+            (double)maxDimension / bestFrame.PixelHeight);
+        int targetW = Math.Max(1, (int)Math.Round(bestFrame.PixelWidth * scale));
+        int targetH = Math.Max(1, (int)Math.Round(bestFrame.PixelHeight * scale));
+
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using (var dc = visual.RenderOpen())
+            dc.DrawImage(bestFrame, new Rect(0, 0, targetW, targetH));
+
+        var resized = new RenderTargetBitmap(targetW, targetH, 96, 96, PixelFormats.Pbgra32);
+        resized.Render(visual);
+        resized.Freeze();
+        return resized;
     }
 
     private string SaveBitmapAsPng(BitmapSource bitmap)

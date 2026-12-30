@@ -54,6 +54,10 @@ public sealed class DataPaths
         Directory.CreateDirectory(DataDirectory);
         Directory.CreateDirectory(IconsDirectory);
     }
+
+    public static string GetCustomIconFileName(long gameId) => $"custom-{gameId}.png";
+
+    public string GetCustomIconPath(long gameId) => Path.Combine(IconsDirectory, GetCustomIconFileName(gameId));
 }
 
 public static class PathNormalizer
@@ -64,6 +68,39 @@ public static class PathNormalizer
             return null;
 
         return Path.GetFullPath(exePath.Trim()).ToLowerInvariant();
+    }
+
+    public static string? NormalizeFolderPath(string? folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+            return null;
+
+        var full = Path.GetFullPath(folderPath.Trim());
+        var root = Path.GetPathRoot(full);
+        if (!string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+            full = Path.TrimEndingDirectorySeparator(full);
+
+        return full.ToLowerInvariant();
+    }
+
+    public static string NormalizeFolderPrefix(string folderPath)
+    {
+        var normalized = NormalizeFolderPath(folderPath)
+            ?? throw new ArgumentException("Folder path cannot be empty.", nameof(folderPath));
+
+        return normalized.EndsWith(Path.DirectorySeparatorChar)
+            ? normalized
+            : normalized + Path.DirectorySeparatorChar;
+    }
+
+    public static string NormalizeFolderDisplayName(string folderPath)
+    {
+        var normalized = NormalizeFolderPath(folderPath)
+            ?? throw new ArgumentException("Folder path cannot be empty.", nameof(folderPath));
+
+        var trimmed = Path.TrimEndingDirectorySeparator(normalized);
+        var name = Path.GetFileName(trimmed);
+        return string.IsNullOrWhiteSpace(name) ? normalized : name;
     }
 
     public static string NormalizeExeName(string exeNameOrPath)

@@ -102,15 +102,15 @@ public sealed class BackupService
             }
 
             var gameIdsWithImportedRules = new HashSet<long>();
-            var gameDefaults = new Dictionary<long, (string? ExePath, string ExeName, string? TitleRegex)>();
+            var gameDefaults = new Dictionary<long, (string? ExePath, string ExeName, string? TitleRegex, RuleMatchMode MatchMode)>();
 
             foreach (var game in payload.Games)
             {
-                var normalizedPath = PathNormalizer.NormalizeExePath(game.ExePath);
-                var titleRegex = string.IsNullOrWhiteSpace(game.TitleRegex) ? null : game.TitleRegex;
-                var normalizedExeName = titleRegex is null && normalizedPath is not null
-                    ? PathNormalizer.NormalizeExeName(normalizedPath)
-                    : PathNormalizer.NormalizeExeName(game.ExeName);
+                var (normalizedPath, normalizedExeName, titleRegex, matchMode) = TactusDb.ValidateAndNormalizeRule(
+                    game.ExePath,
+                    game.ExeName,
+                    game.TitleRegex,
+                    game.MatchMode);
                 var iconCachePath = PathNormalizer.ValidateIconCachePath(game.IconCachePath);
                 var createdAt = game.CreatedAtUtc.ToUniversalTime();
 
@@ -120,41 +120,43 @@ public sealed class BackupService
                     INSERT INTO Games (
                         Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                         ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                        InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused
+                        InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
                     )
                     VALUES (
                         @id, @displayName, @exePath, @exeName, @titleRegex, @developer,
                         @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
-                        @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused
+                        @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode
                     );
                     """;
                 insertGame.Parameters.AddWithValue("@id", game.Id);
-                TactusDb.BindGameParameters(insertGame, game, normalizedPath, normalizedExeName, titleRegex, iconCachePath, createdAt);
+                TactusDb.BindGameParameters(insertGame, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAt);
                 insertGame.ExecuteNonQuery();
 
-                gameDefaults[game.Id] = (normalizedPath, normalizedExeName, titleRegex);
+                gameDefaults[game.Id] = (normalizedPath, normalizedExeName, titleRegex, matchMode);
             }
 
             if (payload.GameRules is { Count: > 0 })
             {
                 foreach (var rule in payload.GameRules)
                 {
-                    var (normalizedPath, normalizedExeName, normalizedRegex) = TactusDb.ValidateAndNormalizeRule(
+                    var (normalizedPath, normalizedExeName, normalizedRegex, matchMode) = TactusDb.ValidateAndNormalizeRule(
                         rule.ExePath,
                         rule.ExeName,
-                        rule.TitleRegex);
+                        rule.TitleRegex,
+                        rule.MatchMode);
 
                     using var insertRule = conn.CreateCommand();
                     insertRule.Transaction = tx;
                     insertRule.CommandText = """
-                        INSERT INTO GameRules (Id, GameId, ExePath, ExeName, TitleRegex)
-                        VALUES (@id, @gameId, @exePath, @exeName, @titleRegex);
+                        INSERT INTO GameRules (Id, GameId, ExePath, ExeName, TitleRegex, MatchMode)
+                        VALUES (@id, @gameId, @exePath, @exeName, @titleRegex, @matchMode);
                         """;
                     insertRule.Parameters.AddWithValue("@id", rule.Id);
                     insertRule.Parameters.AddWithValue("@gameId", rule.GameId);
                     insertRule.Parameters.AddWithValue("@exePath", (object?)normalizedPath ?? DBNull.Value);
                     insertRule.Parameters.AddWithValue("@exeName", normalizedExeName);
                     insertRule.Parameters.AddWithValue("@titleRegex", (object?)normalizedRegex ?? DBNull.Value);
+                    insertRule.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
                     insertRule.ExecuteNonQuery();
 
                     gameIdsWithImportedRules.Add(rule.GameId);
@@ -172,43 +174,18 @@ public sealed class BackupService
                 using var insertFallbackRule = conn.CreateCommand();
                 insertFallbackRule.Transaction = tx;
                 insertFallbackRule.CommandText = """
-                    INSERT INTO GameRules (GameId, ExePath, ExeName, TitleRegex)
-                    VALUES (@gameId, @exePath, @exeName, @titleRegex);
+                    INSERT INTO GameRules (GameId, ExePath, ExeName, TitleRegex, MatchMode)
+                    VALUES (@gameId, @exePath, @exeName, @titleRegex, @matchMode);
                     """;
                 insertFallbackRule.Parameters.AddWithValue("@gameId", gameId);
                 insertFallbackRule.Parameters.AddWithValue("@exePath", (object?)def.ExePath ?? DBNull.Value);
                 insertFallbackRule.Parameters.AddWithValue("@exeName", def.ExeName);
                 insertFallbackRule.Parameters.AddWithValue("@titleRegex", (object?)def.TitleRegex ?? DBNull.Value);
+                insertFallbackRule.Parameters.AddWithValue("@matchMode", def.MatchMode.ToDbString());
                 insertFallbackRule.ExecuteNonQuery();
             }
 
-            if (payload.GameRules is not null)
-        {
-            foreach (var rule in payload.GameRules)
-            {
-                if (rule.Id <= 0)
-                    throw new InvalidDataException($"Invalid rule ID {rule.Id}.");
-                if (rule.GameId <= 0)
-                    throw new InvalidDataException($"Rule {rule.Id} has invalid GameId {rule.GameId}.");
-                if (string.IsNullOrWhiteSpace(rule.ExeName))
-                    throw new InvalidDataException($"Rule {rule.Id} has empty ExeName.");
-                if (string.IsNullOrWhiteSpace(rule.ExePath) && string.IsNullOrWhiteSpace(rule.TitleRegex))
-                    throw new InvalidDataException($"Rule {rule.Id} must specify either ExePath or TitleRegex.");
-                if (!string.IsNullOrWhiteSpace(rule.TitleRegex))
-                {
-                    try
-                    {
-                        RegexValidator.Validate(rule.TitleRegex);
-                    }
-                    catch (ArgumentException ex)
-                    {
-                        throw new InvalidDataException($"Rule {rule.Id} has invalid TitleRegex.", ex);
-                    }
-                }
-            }
-        }
-
-        foreach (var session in payload.Sessions)
+            foreach (var session in payload.Sessions)
             {
                 var normalizedEndReason = session.IsOpen
                     ? session.EndReason ?? SessionEndReason.CrashRecovery
@@ -271,10 +248,18 @@ public sealed class BackupService
                 throw new InvalidDataException($"Invalid game ID {game.Id}.");
             if (string.IsNullOrWhiteSpace(game.DisplayName))
                 throw new InvalidDataException($"Game {game.Id} has empty DisplayName.");
-            if (string.IsNullOrWhiteSpace(game.ExeName))
-                throw new InvalidDataException($"Game {game.Id} has empty ExeName.");
-            if (string.IsNullOrWhiteSpace(game.ExePath) && string.IsNullOrWhiteSpace(game.TitleRegex))
-                throw new InvalidDataException($"Game {game.Id} must specify either ExePath or TitleRegex.");
+            if (game.MatchMode == RuleMatchMode.Folder)
+            {
+                if (string.IsNullOrWhiteSpace(game.ExePath))
+                    throw new InvalidDataException($"Game {game.Id} folder rule requires ExePath.");
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(game.ExeName))
+                    throw new InvalidDataException($"Game {game.Id} has empty ExeName.");
+                if (string.IsNullOrWhiteSpace(game.ExePath) && string.IsNullOrWhiteSpace(game.TitleRegex))
+                    throw new InvalidDataException($"Game {game.Id} must specify either ExePath or TitleRegex.");
+            }
             if (game.ManualOffsetSeconds < 0)
                 throw new InvalidDataException($"Game {game.Id} has negative ManualOffsetSeconds.");
             if (game.InstallSizeBytes is < 0)
@@ -305,6 +290,7 @@ public sealed class BackupService
             }
 
             _ = game.Status.ToDbString();
+            _ = game.MatchMode.ToDbString();
         }
 
         if (payload.GameRules is not null)
@@ -315,19 +301,28 @@ public sealed class BackupService
                     throw new InvalidDataException($"Invalid rule ID {rule.Id}.");
                 if (rule.GameId <= 0)
                     throw new InvalidDataException($"Rule {rule.Id} has invalid GameId {rule.GameId}.");
-                if (string.IsNullOrWhiteSpace(rule.ExeName))
-                    throw new InvalidDataException($"Rule {rule.Id} has empty ExeName.");
-                if (string.IsNullOrWhiteSpace(rule.ExePath) && string.IsNullOrWhiteSpace(rule.TitleRegex))
-                    throw new InvalidDataException($"Rule {rule.Id} must specify either ExePath or TitleRegex.");
-                if (!string.IsNullOrWhiteSpace(rule.TitleRegex))
+                _ = rule.MatchMode.ToDbString();
+                if (rule.MatchMode == RuleMatchMode.Folder)
                 {
-                    try
+                    if (string.IsNullOrWhiteSpace(rule.ExePath))
+                        throw new InvalidDataException($"Rule {rule.Id} folder rule requires ExePath.");
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(rule.ExeName))
+                        throw new InvalidDataException($"Rule {rule.Id} has empty ExeName.");
+                    if (string.IsNullOrWhiteSpace(rule.ExePath) && string.IsNullOrWhiteSpace(rule.TitleRegex))
+                        throw new InvalidDataException($"Rule {rule.Id} must specify either ExePath or TitleRegex.");
+                    if (!string.IsNullOrWhiteSpace(rule.TitleRegex))
                     {
-                        RegexValidator.Validate(rule.TitleRegex);
-                    }
-                    catch (ArgumentException ex)
-                    {
-                        throw new InvalidDataException($"Rule {rule.Id} has invalid TitleRegex.", ex);
+                        try
+                        {
+                            RegexValidator.Validate(rule.TitleRegex);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            throw new InvalidDataException($"Rule {rule.Id} has invalid TitleRegex.", ex);
+                        }
                     }
                 }
             }

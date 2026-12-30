@@ -1,0 +1,69 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Tactus.UI.ViewModels;
+
+namespace Tactus.UI.Views.Controls;
+
+public partial class GameDossierView : UserControl
+{
+    public GameDossierView()
+    {
+        InitializeComponent();
+    }
+
+    public UIElement DossierPanel => GameDossierPanel;
+
+    public event RoutedEventHandler? SetCustomIconRequested;
+    public event RoutedEventHandler? EditRuleRequested;
+    public event RoutedEventHandler? RelocateFolderRequested;
+    public event RoutedEventHandler? MergeIntoRequested;
+    public event RoutedEventHandler? DeleteGameRequested;
+    public event RoutedEventHandler? LogManualSessionRequested;
+    public event EventHandler<SessionItemViewModel>? EditSessionRequested;
+    public event EventHandler<SessionItemViewModel>? DeleteSessionRequested;
+    public event RoutedEventHandler? CopyPathRequested;
+
+    private void OverflowMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (OverflowMenuButton.ContextMenu is not null)
+        {
+            OverflowMenuButton.ContextMenu.DataContext = DataContext;
+            OverflowMenuButton.ContextMenu.PlacementTarget = OverflowMenuButton;
+            OverflowMenuButton.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private void SetCustomIcon_Click(object sender, RoutedEventArgs e) =>
+        SetCustomIconRequested?.Invoke(this, e);
+
+    private void EditRuleButton_Click(object sender, RoutedEventArgs e) =>
+        EditRuleRequested?.Invoke(this, e);
+
+    private void RelocateFolder_Click(object sender, RoutedEventArgs e) =>
+        RelocateFolderRequested?.Invoke(this, e);
+
+    private void MergeIntoButton_Click(object sender, RoutedEventArgs e) =>
+        MergeIntoRequested?.Invoke(this, e);
+
+    private void DeleteGameButton_Click(object sender, RoutedEventArgs e) =>
+        DeleteGameRequested?.Invoke(this, e);
+
+    private void LogManualSession_Click(object sender, RoutedEventArgs e) =>
+        LogManualSessionRequested?.Invoke(this, e);
+
+    private void EditSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SessionItemViewModel session } && !session.IsOpen)
+            EditSessionRequested?.Invoke(this, session);
+    }
+
+    private void DeleteSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SessionItemViewModel session } && !session.IsOpen)
+            DeleteSessionRequested?.Invoke(this, session);
+    }
+
+    private void CopyExePath_Click(object sender, MouseButtonEventArgs e) =>
+        CopyPathRequested?.Invoke(this, e);
+}

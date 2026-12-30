@@ -116,13 +116,15 @@ public static class HeatmapBuilder
     }
 }
 
-public sealed class TopGameItemViewModel
+public sealed class TopGameItemViewModel : ObservableObject
 {
+    private BitmapSource? _icon;
+
     public TopGameItemViewModel(TopGameEntry entry, BitmapSource? icon)
     {
         GameId = entry.GameId;
         DisplayName = entry.DisplayName;
-        Icon = icon;
+        _icon = icon;
         DurationText = Formatters.FormatDuration(entry.DurationSeconds);
         ShareRatio = entry.ShareRatio > 0 ? Math.Clamp(entry.ShareRatio, 0.03, 1.0) : 0.0;
         SharePercentText = entry.ShareRatio <= 0
@@ -137,7 +139,11 @@ public sealed class TopGameItemViewModel
 
     public long GameId { get; }
     public string DisplayName { get; }
-    public BitmapSource? Icon { get; }
+    public BitmapSource? Icon
+    {
+        get => _icon;
+        set => SetProperty(ref _icon, value);
+    }
     public string DurationText { get; }
     public string SharePercentText { get; }
     public double ShareRatio { get; }

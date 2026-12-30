@@ -349,7 +349,7 @@ public sealed class MultiRuleAndRelocateTests
             db.Initialize();
             db.Initialize();
 
-            Assert.Equal(4, db.GetSchemaVersion());
+            Assert.Equal(TactusDb.CurrentSchemaVersion, db.GetSchemaVersion());
             var rule = Assert.Single(db.GetRulesForGame(1));
             Assert.Equal(@"c:\games\v3\g.exe", rule.ExePath);
             Assert.Equal("g.exe", rule.ExeName);

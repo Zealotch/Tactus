@@ -224,7 +224,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _ruleExeName = string.Empty;
     private string _ruleTitleRegex = string.Empty;
     private bool _isEmulatorRule;
+    private bool _isFolderRule;
     private bool _hasExePath;
+    private bool _hasSelectedCustomIcon;
     private IReadOnlyList<GameRule> _selectedGameRules = [];
     private string _additionalRulesBadgeText = string.Empty;
     private string? _allRulesTooltip;
@@ -280,7 +282,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ClearFilterCommand = new RelayCommand(ClearFilter);
         OpenFolderCommand = new RelayCommand(OpenFolder, () => HasSelectedGame && HasExePath);
         CalculateFolderSizeCommand = new AsyncRelayCommand(CalculateFolderSizeAsync, () => HasSelectedGame && HasExePath && !IsCalculatingFolderSize);
-        ReExtractIconCommand = new AsyncRelayCommand(ReExtractIconAsync, () => HasSelectedGame && HasExePath);
+        ReExtractIconCommand = new AsyncRelayCommand(ReExtractIconAsync, () => HasSelectedGame && HasExePath && !IsFolderRule);
+        ResetCustomIconCommand = new AsyncRelayCommand(ResetCustomIconAsync, () => HasSelectedGame && HasSelectedCustomIcon);
         ToggleTrackingPausedCommand = new AsyncRelayCommand(ToggleTrackingPausedAsync, () => HasSelectedGame);
         LoadMoreSessionsCommand = new AsyncRelayCommand(LoadMoreSessionsAsync, () => HasSelectedGame && HasMoreSessions);
         SelectOverviewCommand = new RelayCommand(SelectOverview);
@@ -327,6 +330,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand OpenFolderCommand { get; }
     public AsyncRelayCommand CalculateFolderSizeCommand { get; }
     public AsyncRelayCommand ReExtractIconCommand { get; }
+    public AsyncRelayCommand ResetCustomIconCommand { get; }
     public AsyncRelayCommand ToggleTrackingPausedCommand { get; }
     public AsyncRelayCommand LoadMoreSessionsCommand { get; }
     public RelayCommand SelectOverviewCommand { get; }
@@ -361,6 +365,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OpenFolderCommand.RaiseCanExecuteChanged();
                 CalculateFolderSizeCommand.RaiseCanExecuteChanged();
                 ReExtractIconCommand.RaiseCanExecuteChanged();
+                ResetCustomIconCommand.RaiseCanExecuteChanged();
                 ToggleTrackingPausedCommand.RaiseCanExecuteChanged();
                 LoadMoreSessionsCommand.RaiseCanExecuteChanged();
 
@@ -738,7 +743,42 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string RuleExePath { get => _ruleExePath; private set => SetProperty(ref _ruleExePath, value); }
     public string RuleExeName { get => _ruleExeName; private set => SetProperty(ref _ruleExeName, value); }
     public string RuleTitleRegex { get => _ruleTitleRegex; private set => SetProperty(ref _ruleTitleRegex, value); }
-    public bool IsEmulatorRule { get => _isEmulatorRule; private set => SetProperty(ref _isEmulatorRule, value); }
+    public bool IsEmulatorRule
+    {
+        get => _isEmulatorRule;
+        private set
+        {
+            if (SetProperty(ref _isEmulatorRule, value))
+            {
+                OnPropertyChanged(nameof(HasPrimaryRuleBadge));
+                OnPropertyChanged(nameof(PrimaryRuleBadgeText));
+            }
+        }
+    }
+    public bool IsFolderRule
+    {
+        get => _isFolderRule;
+        private set
+        {
+            if (SetProperty(ref _isFolderRule, value))
+            {
+                OnPropertyChanged(nameof(HasPrimaryRuleBadge));
+                OnPropertyChanged(nameof(PrimaryRuleBadgeText));
+                ReExtractIconCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    public bool HasPrimaryRuleBadge => IsFolderRule || IsEmulatorRule;
+    public string PrimaryRuleBadgeText => IsFolderRule ? "[FOLDER]" : IsEmulatorRule ? "[TITLE]" : string.Empty;
+    public bool HasSelectedCustomIcon
+    {
+        get => _hasSelectedCustomIcon;
+        private set
+        {
+            if (SetProperty(ref _hasSelectedCustomIcon, value))
+                ResetCustomIconCommand.RaiseCanExecuteChanged();
+        }
+    }
     public bool HasAdditionalRules => _selectedGameRules.Count > 1;
     public string AdditionalRulesBadgeText { get => _additionalRulesBadgeText; private set => SetProperty(ref _additionalRulesBadgeText, value); }
     public string? AllRulesTooltip { get => _allRulesTooltip; private set => SetProperty(ref _allRulesTooltip, value); }
@@ -827,7 +867,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 var list = new List<GameListItemViewModel>(summaries.Count);
                 foreach (var summary in summaries)
                 {
-                    var icon = _iconCacheService.LoadCachedIcon(summary.Game.IconCachePath);
+                    var icon = _iconCacheService.LoadGameIcon(summary.Game.Id, summary.Game.IconCachePath);
                     list.Add(new GameListItemViewModel(summary, icon));
                 }
 
@@ -1358,8 +1398,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RuleExePath = game.ExePath ?? string.Empty;
             RuleExeName = game.ExeName;
             RuleTitleRegex = game.TitleRegex ?? string.Empty;
-            IsEmulatorRule = !string.IsNullOrWhiteSpace(game.TitleRegex);
+            IsFolderRule = game.MatchMode == RuleMatchMode.Folder;
+            IsEmulatorRule = game.MatchMode == RuleMatchMode.TitleRegex || !string.IsNullOrWhiteSpace(game.TitleRegex);
             HasExePath = !string.IsNullOrWhiteSpace(game.ExePath);
+            HasSelectedCustomIcon = _iconCacheService.HasCustomGameIcon(game.Id);
             IsSelectedTrackingPaused = game.IsTrackingPaused;
             ApplyPersistedFolderSize(game);
             PopulateSelectedGameTags(game.TagsCsv);
@@ -1651,8 +1693,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RuleExePath = string.Empty;
             RuleExeName = string.Empty;
             RuleTitleRegex = string.Empty;
+            IsFolderRule = false;
             IsEmulatorRule = false;
             HasExePath = false;
+            HasSelectedCustomIcon = false;
             ApplySelectedGameRules([]);
             FolderSizeText = "Not calculated";
             CalculateFolderSizeButtonText = "Calculate";
@@ -1908,9 +1952,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             sb.AppendLine($"Tracking {rules.Count} rules:");
             foreach (var r in rules)
             {
-                var detail = !string.IsNullOrWhiteSpace(r.TitleRegex)
-                    ? $"{r.ExeName}  /{r.TitleRegex}/"
-                    : r.ExePath ?? r.ExeName;
+                var detail = r.MatchMode == RuleMatchMode.Folder
+                    ? $"[FOLDER] {r.ExePath}"
+                    : !string.IsNullOrWhiteSpace(r.TitleRegex)
+                        ? $"[TITLE] {r.ExeName}  /{r.TitleRegex}/"
+                        : r.ExePath ?? r.ExeName;
                 sb.Append("• ").AppendLine(detail);
             }
 
@@ -1919,6 +1965,87 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         else
         {
             AllRulesTooltip = null;
+        }
+    }
+
+    public async Task SetCustomIconAsync(string sourceImagePath)
+    {
+        if (SelectedGameItem is null || string.IsNullOrWhiteSpace(sourceImagePath))
+            return;
+
+        var game = SelectedGameItem.Game;
+        IsBusy = true;
+        try
+        {
+            var saved = await _iconCacheService.SaveCustomGameIconAsync(game.Id, sourceImagePath);
+            if (!saved)
+            {
+                StatusMessage = "Could not decode image file for custom icon.";
+                return;
+            }
+
+            await RefreshGameIconInMemoryAsync(game.Id, game.IconCachePath);
+            StatusMessage = "Custom icon updated.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Custom icon update failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ResetCustomIconAsync()
+    {
+        if (SelectedGameItem is null || !HasSelectedCustomIcon)
+            return;
+
+        var game = SelectedGameItem.Game;
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => _iconCacheService.DeleteCustomGameIcon(game.Id));
+            await RefreshGameIconInMemoryAsync(game.Id, game.IconCachePath);
+            StatusMessage = "Custom icon reset.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not reset custom icon: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task RefreshGameIconInMemoryAsync(long gameId, string? iconCachePath)
+    {
+        var (icon, hasCustom) = await Task.Run(() => (
+            _iconCacheService.LoadGameIcon(gameId, iconCachePath),
+            _iconCacheService.HasCustomGameIcon(gameId)));
+
+        var item = _allGames.FirstOrDefault(g => g.Id == gameId);
+        if (item is not null)
+            item.Icon = icon;
+
+        if (SelectedGameItem?.Id == gameId)
+        {
+            DetailIcon = icon;
+            HasSelectedCustomIcon = hasCustom;
+        }
+
+        foreach (var top in OverviewTopGames)
+        {
+            if (top.GameId == gameId)
+                top.Icon = icon;
+        }
+
+        foreach (var top in RecapTopGames)
+        {
+            if (top.GameId == gameId)
+                top.Icon = icon;
         }
     }
 
@@ -1968,7 +2095,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task ReExtractIconAsync()
     {
-        if (SelectedGameItem?.Game.ExePath is not { Length: > 0 } exePath)
+        if (SelectedGameItem?.Game.ExePath is not { Length: > 0 } exePath || IsFolderRule)
             return;
 
         await ChangeIconAsync(exePath);
@@ -1987,6 +2114,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 _db.MergeGame(source.Id, targetGameId);
                 _iconCacheService.TryDeleteIcon(source.IconCachePath);
+                _iconCacheService.TransferCustomGameIconOnMerge(source.Id, targetGameId);
             });
 
             _daemonBridge.SignalConfigReload();
@@ -2016,6 +2144,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 _db.DeleteGame(target.Id);
                 _iconCacheService.TryDeleteIcon(target.IconCachePath);
+                _iconCacheService.DeleteCustomGameIcon(target.Id);
             });
 
             _daemonBridge.SignalConfigReload();
@@ -2150,7 +2279,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            if (File.Exists(exePath))
+            if (Directory.Exists(exePath))
+            {
+                using var _ = Process.Start(new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    UseShellExecute = true
+                });
+            }
+            else if (File.Exists(exePath))
             {
                 using var _ = Process.Start(new ProcessStartInfo
                 {

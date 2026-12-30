@@ -87,8 +87,11 @@ public sealed class FolderScanService
         if (string.IsNullOrWhiteSpace(exePath))
             return null;
 
-        var fullExePath = Path.GetFullPath(exePath.Trim());
-        var current = Path.GetDirectoryName(fullExePath);
+        var fullPath = Path.GetFullPath(exePath.Trim());
+        if (Directory.Exists(fullPath))
+            return Path.TrimEndingDirectorySeparator(fullPath);
+
+        var current = Path.GetDirectoryName(fullPath);
         if (string.IsNullOrWhiteSpace(current))
             return null;
 

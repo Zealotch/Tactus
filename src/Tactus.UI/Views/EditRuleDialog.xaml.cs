@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -10,6 +11,13 @@ namespace Tactus.UI.Views;
 
 public partial class EditRuleDialog : Window
 {
+    private sealed class PresetChoice(string label, string? exeName)
+    {
+        public string Label { get; } = label;
+        public string? ExeName { get; } = exeName;
+        public override string ToString() => Label;
+    }
+
     private sealed class RuleRowItem
     {
         public required GameRule Rule { get; init; }
@@ -17,20 +25,34 @@ public partial class EditRuleDialog : Window
         public required bool CanDelete { get; init; }
 
         public long Id => Rule.Id;
-        public string ExeName => Rule.ExeName;
-        public string DetailText => !string.IsNullOrWhiteSpace(Rule.TitleRegex)
-            ? $"/{Rule.TitleRegex}/"
-            : Rule.ExePath ?? Rule.ExeName;
+        public string HeaderLabel => Rule.MatchMode == RuleMatchMode.Folder
+            ? Rule.ExeName
+            : Rule.ExeName;
+        public string DetailText => Rule.MatchMode switch
+        {
+            RuleMatchMode.Folder => Rule.ExePath ?? Rule.ExeName,
+            RuleMatchMode.TitleRegex => $"/{Rule.TitleRegex}/",
+            _ => !string.IsNullOrWhiteSpace(Rule.TitleRegex)
+                ? $"/{Rule.TitleRegex}/"
+                : Rule.ExePath ?? Rule.ExeName
+        };
         public Visibility PrimaryBadgeVisibility => IsPrimary ? Visibility.Visible : Visibility.Collapsed;
-        public Visibility RegexBadgeVisibility => !string.IsNullOrWhiteSpace(Rule.TitleRegex) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility ModeBadgeVisibility => Rule.MatchMode is RuleMatchMode.Folder or RuleMatchMode.TitleRegex || !string.IsNullOrWhiteSpace(Rule.TitleRegex)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        public string ModeBadgeText => Rule.MatchMode == RuleMatchMode.Folder ? "FOLDER" : "TITLE";
         public string DeleteToolTip => CanDelete ? "Remove this rule" : "At least one rule is required";
     }
 
     private readonly TactusDb _db;
     private readonly long _gameId;
     private readonly ObservableCollection<RuleRowItem> _rules = [];
+    private RuleMatchMode _editorMode = RuleMatchMode.Executable;
+    private string? _lastPickedWindowTitle;
+    private string? _preservedTitleExePath;
     private bool _isAddingNew;
     private bool _suppressSelectionChange;
+    private bool _suppressPresetChange;
 
     public EditRuleDialog(TactusDb db, long gameId, string gameDisplayName)
     {
@@ -39,10 +61,20 @@ public partial class EditRuleDialog : Window
         _gameId = gameId;
         HeaderTitleText.Text = $"TRACKING RULES — {gameDisplayName.ToUpperInvariant()}";
         RulesListBox.ItemsSource = _rules;
+        PopulatePresets();
         ReloadRules(selectRuleId: null);
     }
 
     public bool HasChanges { get; private set; }
+
+    private void PopulatePresets()
+    {
+        PresetComboBox.Items.Clear();
+        PresetComboBox.Items.Add(new PresetChoice("Custom emulator / process...", null));
+        foreach (var preset in EmulatorPresets.All)
+            PresetComboBox.Items.Add(new PresetChoice($"{preset.Name} ({preset.ExeName})", preset.ExeName));
+        PresetComboBox.SelectedIndex = 0;
+    }
 
     private void ReloadRules(long? selectRuleId)
     {
@@ -84,19 +116,110 @@ public partial class EditRuleDialog : Window
         EditorModeHeader.Text = _isAddingNew ? "ADD NEW RULE" : "EDIT SELECTED RULE";
         SaveRuleButton.Content = _isAddingNew ? "Add Rule" : "Save Rule";
         CancelNewButton.Visibility = _isAddingNew ? Visibility.Visible : Visibility.Collapsed;
+        _lastPickedWindowTitle = null;
+        _preservedTitleExePath = null;
 
         if (_isAddingNew || rule is null)
         {
             ExePathBox.Text = string.Empty;
             ExeNameBox.Text = string.Empty;
+            FolderPathBox.Text = string.Empty;
+            TitleExeNameBox.Text = string.Empty;
             TitleRegexBox.Text = string.Empty;
+            SelectPresetForExe(null);
+            SetEditorMode(RuleMatchMode.Executable);
+            UpdateRegexValidationPreview();
+            return;
+        }
+
+        var mode = rule.MatchMode == RuleMatchMode.Folder
+            ? RuleMatchMode.Folder
+            : rule.MatchMode == RuleMatchMode.TitleRegex || !string.IsNullOrWhiteSpace(rule.TitleRegex)
+                ? RuleMatchMode.TitleRegex
+                : RuleMatchMode.Executable;
+
+        ExePathBox.Text = mode == RuleMatchMode.Executable ? rule.ExePath ?? string.Empty : string.Empty;
+        ExeNameBox.Text = mode == RuleMatchMode.Executable ? rule.ExeName : string.Empty;
+        FolderPathBox.Text = mode == RuleMatchMode.Folder ? rule.ExePath ?? string.Empty : string.Empty;
+        TitleExeNameBox.Text = mode == RuleMatchMode.TitleRegex ? rule.ExeName : string.Empty;
+        TitleRegexBox.Text = mode == RuleMatchMode.TitleRegex ? rule.TitleRegex ?? string.Empty : string.Empty;
+        _preservedTitleExePath = mode == RuleMatchMode.TitleRegex ? rule.ExePath : null;
+        SelectPresetForExe(mode == RuleMatchMode.TitleRegex ? rule.ExeName : null);
+        SetEditorMode(mode);
+        UpdateRegexValidationPreview();
+    }
+
+    private void SelectPresetForExe(string? exeName)
+    {
+        _suppressPresetChange = true;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(exeName))
+            {
+                for (int i = 1; i < PresetComboBox.Items.Count; i++)
+                {
+                    if (PresetComboBox.Items[i] is PresetChoice choice &&
+                        string.Equals(choice.ExeName, exeName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        PresetComboBox.SelectedIndex = i;
+                        return;
+                    }
+                }
+            }
+
+            PresetComboBox.SelectedIndex = 0;
+        }
+        finally
+        {
+            _suppressPresetChange = false;
+        }
+    }
+
+    private void SetEditorMode(RuleMatchMode mode)
+    {
+        _editorMode = mode;
+        ExecutablePanel.Visibility = mode == RuleMatchMode.Executable ? Visibility.Visible : Visibility.Collapsed;
+        FolderPanel.Visibility = mode == RuleMatchMode.Folder ? Visibility.Visible : Visibility.Collapsed;
+        TitlePanel.Visibility = mode == RuleMatchMode.TitleRegex ? Visibility.Visible : Visibility.Collapsed;
+
+        ApplyModeTabStyle(ModeExecutableButton, mode == RuleMatchMode.Executable);
+        ApplyModeTabStyle(ModeFolderButton, mode == RuleMatchMode.Folder);
+        ApplyModeTabStyle(ModeTitleButton, mode == RuleMatchMode.TitleRegex);
+    }
+
+    private void ApplyModeTabStyle(Button button, bool isActive)
+    {
+        if (isActive)
+        {
+            button.Background = (Brush)FindResource("AccentSoftBgBrush");
+            button.Foreground = (Brush)FindResource("AccentPrimaryBrush");
+            button.FontWeight = FontWeights.SemiBold;
         }
         else
         {
-            ExePathBox.Text = rule.ExePath ?? string.Empty;
-            ExeNameBox.Text = rule.ExeName;
-            TitleRegexBox.Text = rule.TitleRegex ?? string.Empty;
+            button.ClearValue(BackgroundProperty);
+            button.Foreground = (Brush)FindResource("TextSecondaryBrush");
+            button.FontWeight = FontWeights.Normal;
         }
+    }
+
+    private void ModeExecutable_Click(object sender, RoutedEventArgs e)
+    {
+        ClearFeedback();
+        SetEditorMode(RuleMatchMode.Executable);
+    }
+
+    private void ModeFolder_Click(object sender, RoutedEventArgs e)
+    {
+        ClearFeedback();
+        SetEditorMode(RuleMatchMode.Folder);
+    }
+
+    private void ModeTitle_Click(object sender, RoutedEventArgs e)
+    {
+        ClearFeedback();
+        SetEditorMode(RuleMatchMode.TitleRegex);
+        UpdateRegexValidationPreview();
     }
 
     private void RulesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -136,7 +259,7 @@ public partial class EditRuleDialog : Window
         ReloadRules(selectRuleId: null);
     }
 
-    private void Browse_Click(object sender, RoutedEventArgs e)
+    private void BrowseExe_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
@@ -148,6 +271,45 @@ public partial class EditRuleDialog : Window
             ExePathBox.Text = dialog.FileName;
     }
 
+    private void BrowseFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Select Game Folder to Track"
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+            FolderPathBox.Text = dialog.FolderName;
+    }
+
+    private void PresetComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressPresetChange)
+            return;
+
+        if (PresetComboBox.SelectedItem is PresetChoice { ExeName: { Length: > 0 } exeName })
+            TitleExeNameBox.Text = exeName.ToLowerInvariant();
+    }
+
+    private void PickWindow_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new LiveWindowPickerDialog
+        {
+            Owner = this
+        };
+
+        if (picker.ShowDialog() == true && picker.SelectedWindow is { } chosen)
+        {
+            TitleExeNameBox.Text = chosen.ProcessName;
+            _preservedTitleExePath = chosen.ExecutablePath;
+            _lastPickedWindowTitle = chosen.WindowTitle;
+            SelectPresetForExe(chosen.ProcessName);
+            TitleRegexBox.Text = EmulatorPresets.BuildSafeTitleRegex(chosen.WindowTitle, chosen.ProcessName);
+            UpdateRegexValidationPreview();
+            ClearFeedback();
+        }
+    }
+
     private void ExePathBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         var path = ExePathBox.Text.Trim();
@@ -157,25 +319,88 @@ public partial class EditRuleDialog : Window
             if (!string.IsNullOrWhiteSpace(fileName))
                 ExeNameBox.Text = fileName.ToLowerInvariant();
         }
+        else
+        {
+            ExeNameBox.Text = string.Empty;
+        }
+    }
+
+    private void TitleRegexBox_TextChanged(object sender, TextChangedEventArgs e) =>
+        UpdateRegexValidationPreview();
+
+    private void UpdateRegexValidationPreview()
+    {
+        var pattern = TitleRegexBox.Text;
+        if (string.IsNullOrWhiteSpace(pattern))
+        {
+            RegexValidationText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        try
+        {
+            var regex = new Regex(pattern, RegexValidator.RuleOptions, RegexValidator.DefaultTimeout);
+            if (!string.IsNullOrWhiteSpace(_lastPickedWindowTitle))
+            {
+                var matched = regex.IsMatch(_lastPickedWindowTitle);
+                RegexValidationText.Foreground = matched
+                    ? (Brush)FindResource("SignalLiveBrush")
+                    : (Brush)FindResource("SignalWarnBrush");
+                RegexValidationText.Text = matched
+                    ? $"Valid regex • Matches \"{_lastPickedWindowTitle}\""
+                    : $"Valid regex • Does not match picked title \"{_lastPickedWindowTitle}\"";
+            }
+            else
+            {
+                RegexValidationText.Foreground = (Brush)FindResource("SignalLiveBrush");
+                RegexValidationText.Text = "Valid regex pattern.";
+            }
+
+            RegexValidationText.Visibility = Visibility.Visible;
+        }
+        catch (ArgumentException ex)
+        {
+            RegexValidationText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F38B8B"));
+            RegexValidationText.Text = $"Invalid regex: {ex.Message}";
+            RegexValidationText.Visibility = Visibility.Visible;
+        }
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        var exePath = string.IsNullOrWhiteSpace(ExePathBox.Text) ? null : ExePathBox.Text.Trim();
-        var exeName = ExeNameBox.Text.Trim();
-        var titleRegex = string.IsNullOrWhiteSpace(TitleRegexBox.Text) ? null : TitleRegexBox.Text;
+        string? exePath;
+        string exeName;
+        string? titleRegex;
+        var mode = _editorMode;
 
-        if (exePath is null && titleRegex is null)
+        if (mode == RuleMatchMode.Folder)
         {
-            ShowError("Specify either an Executable Path or a Title Regex.");
-            return;
+            var folderPath = FolderPathBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(folderPath))
+            {
+                ShowError("Select or enter a game folder path.");
+                return;
+            }
+
+            exePath = folderPath;
+            exeName = PathNormalizer.NormalizeFolderDisplayName(folderPath);
+            titleRegex = null;
         }
-
-        if (titleRegex is not null)
+        else if (mode == RuleMatchMode.TitleRegex)
         {
+            exeName = TitleExeNameBox.Text.Trim();
+            titleRegex = string.IsNullOrWhiteSpace(TitleRegexBox.Text) ? null : TitleRegexBox.Text;
+            exePath = _preservedTitleExePath;
+
             if (string.IsNullOrWhiteSpace(exeName))
             {
-                ShowError("Executable Name is required when using Title Regex.");
+                ShowError("Emulator Executable Name is required.");
+                return;
+            }
+
+            if (titleRegex is null)
+            {
+                ShowError("Window Title Regex is required.");
                 return;
             }
 
@@ -189,16 +414,30 @@ public partial class EditRuleDialog : Window
                 return;
             }
         }
-        else if (string.IsNullOrWhiteSpace(exeName) && exePath is not null)
+        else
         {
+            exePath = string.IsNullOrWhiteSpace(ExePathBox.Text) ? null : ExePathBox.Text.Trim();
+            titleRegex = null;
+
+            if (exePath is null)
+            {
+                ShowError("Select or enter an Executable Path (.exe).");
+                return;
+            }
+
             exeName = Path.GetFileName(exePath);
+            if (string.IsNullOrWhiteSpace(exeName))
+            {
+                ShowError("Invalid executable path.");
+                return;
+            }
         }
 
         try
         {
             if (_isAddingNew)
             {
-                var newRuleId = _db.AddRuleForGame(_gameId, exePath, exeName, titleRegex);
+                var newRuleId = _db.AddRuleForGame(_gameId, exePath, exeName, titleRegex, mode);
                 HasChanges = true;
                 ReloadRules(selectRuleId: newRuleId);
                 ShowSuccess("Rule added.");
@@ -209,7 +448,8 @@ public partial class EditRuleDialog : Window
                 {
                     ExePath = exePath,
                     ExeName = exeName,
-                    TitleRegex = titleRegex
+                    TitleRegex = titleRegex,
+                    MatchMode = mode
                 };
                 if (_db.UpdateRule(updated))
                 {
