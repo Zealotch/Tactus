@@ -235,6 +235,32 @@ public partial class EditRuleDialog : Window
         }
     }
 
+    private void QuickAddExecutable_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Add Executable Rule",
+            Filter = "Executables (*.exe)|*.exe|All Files (*.*)|*.*"
+        };
+
+        if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FileName))
+            return;
+
+        try
+        {
+            var exePath = dialog.FileName.Trim();
+            var exeName = Path.GetFileName(exePath);
+            var newRuleId = _db.AddRuleForGame(_gameId, exePath, exeName, null, RuleMatchMode.Executable);
+            HasChanges = true;
+            ReloadRules(selectRuleId: newRuleId);
+            ShowSuccess($"Added executable rule: {exeName.ToLowerInvariant()}");
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex.Message);
+        }
+    }
+
     private void StartAddRule_Click(object sender, RoutedEventArgs e)
     {
         _isAddingNew = true;

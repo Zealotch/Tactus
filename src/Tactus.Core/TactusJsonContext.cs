@@ -21,11 +21,30 @@ internal sealed class GogGameManifest
     public string? Developer { get; init; }
 }
 
+public sealed record CompleteBackupManifest
+{
+    public int FormatVersion { get; init; } = 1;
+    public required string AppVersion { get; init; }
+    public int SchemaVersion { get; init; }
+    public DateTimeOffset CreatedAtUtc { get; init; }
+    public int IconCount { get; init; }
+}
+
+public sealed record CompleteBackupRestoreResult
+{
+    public int GamesCount { get; init; }
+    public int SessionsCount { get; init; }
+    public int RestoredIconCount { get; init; }
+    public bool RestoredUiState { get; init; }
+    public string? SafetyBackupPath { get; init; }
+}
+
 [JsonSourceGenerationOptions(
     WriteIndented = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(TactusBackupPayload))]
+[JsonSerializable(typeof(CompleteBackupManifest))]
 [JsonSerializable(typeof(GogGameManifest))]
 internal partial class TactusJsonContext : JsonSerializerContext
 {

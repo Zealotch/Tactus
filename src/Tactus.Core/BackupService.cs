@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
@@ -355,12 +357,354 @@ public sealed class BackupService
         }
     }
 
+    public void ExportCompleteBackupZip(string destinationZipPath, string dataDirectory, string appVersion = "0.6.0-dev")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationZipPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+
+        var fullDestPath = Path.GetFullPath(destinationZipPath);
+        var fullDataDir = Path.GetFullPath(dataDirectory);
+        var parentDir = Path.GetDirectoryName(fullDestPath);
+        if (!string.IsNullOrEmpty(parentDir))
+            Directory.CreateDirectory(parentDir);
+
+        var stagingDir = Path.Combine(Path.GetTempPath(), $"tactus-zip-export-{Guid.NewGuid():N}");
+        var tempZipPath = $"{fullDestPath}.{Guid.NewGuid():N}.tmp";
+
+        try
+        {
+            Directory.CreateDirectory(stagingDir);
+            var snapshotDbPath = Path.Combine(stagingDir, DataPaths.DatabaseFileName);
+            CreateConsistentSqliteSnapshot(snapshotDbPath);
+
+            int iconCount = 0;
+            using (var zip = ZipFile.Open(tempZipPath, ZipArchiveMode.Create))
+            {
+                zip.CreateEntryFromFile(snapshotDbPath, DataPaths.DatabaseFileName, CompressionLevel.Optimal);
+
+                var iconsDir = Path.Combine(fullDataDir, DataPaths.IconsFolderName);
+                if (Directory.Exists(iconsDir))
+                {
+                    foreach (var iconFile in Directory.EnumerateFiles(iconsDir, "*", SearchOption.AllDirectories))
+                    {
+                        var rel = Path.GetRelativePath(iconsDir, iconFile).Replace('\\', '/');
+                        if (string.IsNullOrWhiteSpace(rel) || rel.StartsWith("..", StringComparison.Ordinal))
+                            continue;
+
+                        zip.CreateEntryFromFile(iconFile, $"{DataPaths.IconsFolderName}/{rel}", CompressionLevel.Optimal);
+                        iconCount++;
+                    }
+                }
+
+                var uiStatePath = Path.Combine(fullDataDir, "ui-state.json");
+                if (File.Exists(uiStatePath))
+                    zip.CreateEntryFromFile(uiStatePath, "ui-state.json", CompressionLevel.Optimal);
+
+                var manifest = new CompleteBackupManifest
+                {
+                    FormatVersion = 1,
+                    AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.0.0" : appVersion.Trim(),
+                    SchemaVersion = TactusDb.CurrentSchemaVersion,
+                    CreatedAtUtc = _systemClock.UtcNow.ToUniversalTime(),
+                    IconCount = iconCount
+                };
+
+                var manifestEntry = zip.CreateEntry("bundle-manifest.json", CompressionLevel.Optimal);
+                using var manifestStream = manifestEntry.Open();
+                var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, TactusJsonContext.Default.CompleteBackupManifest);
+                manifestStream.Write(manifestBytes, 0, manifestBytes.Length);
+            }
+
+            if (File.Exists(fullDestPath))
+                File.Replace(tempZipPath, fullDestPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            else
+                File.Move(tempZipPath, fullDestPath);
+        }
+        catch
+        {
+            TryDeleteTempFile(tempZipPath);
+            throw;
+        }
+        finally
+        {
+            TryDeleteDirectory(stagingDir);
+        }
+    }
+
+    public CompleteBackupRestoreResult RestoreCompleteBackupZip(string sourceZipPath, string dataDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceZipPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+
+        var fullSourcePath = Path.GetFullPath(sourceZipPath);
+        if (!File.Exists(fullSourcePath))
+            throw new FileNotFoundException("Backup archive not found.", fullSourcePath);
+
+        var fullDataDir = Path.GetFullPath(dataDirectory);
+        var stagingDir = Path.Combine(Path.GetTempPath(), $"tactus-zip-restore-{Guid.NewGuid():N}");
+
+        try
+        {
+            Directory.CreateDirectory(stagingDir);
+            var normalizedStagingRoot = Path.GetFullPath(stagingDir);
+            if (!normalizedStagingRoot.EndsWith(Path.DirectorySeparatorChar))
+                normalizedStagingRoot += Path.DirectorySeparatorChar;
+
+            using (var zip = ZipFile.OpenRead(fullSourcePath))
+            {
+                foreach (var entry in zip.Entries)
+                    ValidateZipEntryPath(entry.FullName, normalizedStagingRoot);
+
+                foreach (var entry in zip.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name) &&
+                        (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\')))
+                    {
+                        continue;
+                    }
+
+                    var destPath = ValidateZipEntryPath(entry.FullName, normalizedStagingRoot);
+                    var destParent = Path.GetDirectoryName(destPath);
+                    if (!string.IsNullOrEmpty(destParent))
+                        Directory.CreateDirectory(destParent);
+
+                    entry.ExtractToFile(destPath, overwrite: true);
+                }
+            }
+
+            var stagedDbPath = Path.Combine(stagingDir, DataPaths.DatabaseFileName);
+            if (!File.Exists(stagedDbPath))
+                throw new InvalidDataException("Backup archive does not contain tactus.db.");
+
+            ValidateSqliteDatabaseFile(stagedDbPath);
+
+            var safetyBackupPath = CreatePreRestoreSafetyBackup(fullDataDir);
+            ReplaceLiveDatabaseFromFile(stagedDbPath);
+
+            int restoredIcons = 0;
+            var stagedIconsDir = Path.Combine(stagingDir, DataPaths.IconsFolderName);
+            if (Directory.Exists(stagedIconsDir))
+            {
+                var liveIconsDir = Path.Combine(fullDataDir, DataPaths.IconsFolderName);
+                Directory.CreateDirectory(liveIconsDir);
+                var normalizedIconsRoot = Path.GetFullPath(liveIconsDir);
+                if (!normalizedIconsRoot.EndsWith(Path.DirectorySeparatorChar))
+                    normalizedIconsRoot += Path.DirectorySeparatorChar;
+
+                foreach (var existing in Directory.EnumerateFiles(liveIconsDir, "*", SearchOption.AllDirectories))
+                    TryDeleteTempFile(existing);
+
+                foreach (var stagedIcon in Directory.EnumerateFiles(stagedIconsDir, "*", SearchOption.AllDirectories))
+                {
+                    var rel = Path.GetRelativePath(stagedIconsDir, stagedIcon);
+                    var targetIconPath = ValidateZipEntryPath(rel, normalizedIconsRoot);
+                    var targetParent = Path.GetDirectoryName(targetIconPath);
+                    if (!string.IsNullOrEmpty(targetParent))
+                        Directory.CreateDirectory(targetParent);
+
+                    File.Copy(stagedIcon, targetIconPath, overwrite: true);
+                    restoredIcons++;
+                }
+            }
+
+            bool restoredUiState = false;
+            var stagedUiState = Path.Combine(stagingDir, "ui-state.json");
+            if (File.Exists(stagedUiState))
+            {
+                File.Copy(stagedUiState, Path.Combine(fullDataDir, "ui-state.json"), overwrite: true);
+                restoredUiState = true;
+            }
+
+            var diag = _db.GetDatabaseDiagnostics();
+            return new CompleteBackupRestoreResult
+            {
+                GamesCount = diag.TotalGames,
+                SessionsCount = diag.TotalSessions,
+                RestoredIconCount = restoredIcons,
+                RestoredUiState = restoredUiState,
+                SafetyBackupPath = safetyBackupPath
+            };
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not FileNotFoundException)
+        {
+            throw new InvalidDataException($"Failed to restore backup archive: {ex.Message}", ex);
+        }
+        finally
+        {
+            TryDeleteDirectory(stagingDir);
+        }
+    }
+
+    public CompleteBackupRestoreResult RestoreRawDatabaseFile(string sourceDbPath, string dataDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceDbPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+
+        var fullSourcePath = Path.GetFullPath(sourceDbPath);
+        if (!File.Exists(fullSourcePath))
+            throw new FileNotFoundException("Database backup file not found.", fullSourcePath);
+
+        ValidateSqliteDatabaseFile(fullSourcePath);
+
+        var fullDataDir = Path.GetFullPath(dataDirectory);
+        var safetyBackupPath = CreatePreRestoreSafetyBackup(fullDataDir);
+        ReplaceLiveDatabaseFromFile(fullSourcePath);
+
+        var diag = _db.GetDatabaseDiagnostics();
+        return new CompleteBackupRestoreResult
+        {
+            GamesCount = diag.TotalGames,
+            SessionsCount = diag.TotalSessions,
+            RestoredIconCount = 0,
+            RestoredUiState = false,
+            SafetyBackupPath = safetyBackupPath
+        };
+    }
+
+    private void CreateConsistentSqliteSnapshot(string destinationDbPath)
+    {
+        using var sourceConn = _db.OpenConnection();
+        var destConnStr = new SqliteConnectionStringBuilder
+        {
+            DataSource = destinationDbPath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false
+        }.ToString();
+
+        using var destConn = new SqliteConnection(destConnStr);
+        destConn.Open();
+        sourceConn.BackupDatabase(destConn);
+    }
+
+    private string? CreatePreRestoreSafetyBackup(string fullDataDir)
+    {
+        if (!File.Exists(_db.DatabasePath))
+            return null;
+
+        try
+        {
+            var backupsDir = Path.Combine(fullDataDir, DataPaths.BackupsFolderName);
+            Directory.CreateDirectory(backupsDir);
+            var stamp = _systemClock.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            var safetyPath = Path.Combine(backupsDir, $"pre-restore-{stamp}.db");
+            CreateConsistentSqliteSnapshot(safetyPath);
+            return safetyPath;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void ReplaceLiveDatabaseFromFile(string sourceDbPath)
+    {
+        SqliteConnection.ClearAllPools();
+        TryDeleteTempFile($"{_db.DatabasePath}-wal");
+        TryDeleteTempFile($"{_db.DatabasePath}-shm");
+
+        var targetDir = Path.GetDirectoryName(_db.DatabasePath);
+        if (!string.IsNullOrEmpty(targetDir))
+            Directory.CreateDirectory(targetDir);
+
+        File.Copy(sourceDbPath, _db.DatabasePath, overwrite: true);
+        _db.Initialize();
+    }
+
+    private static string ValidateZipEntryPath(string entryFullName, string normalizedRootWithSep)
+    {
+        if (string.IsNullOrWhiteSpace(entryFullName))
+            throw new InvalidDataException("Backup archive contains an empty entry path.");
+
+        var normalizedRelative = entryFullName.Replace('/', Path.DirectorySeparatorChar);
+        if (Path.IsPathRooted(normalizedRelative) || normalizedRelative.Contains(':'))
+            throw new InvalidDataException($"Backup archive contains an unsafe rooted path: '{entryFullName}'.");
+
+        var segments = normalizedRelative.Split(
+            [Path.DirectorySeparatorChar, '/'],
+            StringSplitOptions.RemoveEmptyEntries);
+        foreach (var seg in segments)
+        {
+            if (seg == "..")
+                throw new InvalidDataException($"Backup archive contains a path traversal entry: '{entryFullName}'.");
+        }
+
+        var fullDestPath = Path.GetFullPath(Path.Combine(normalizedRootWithSep, normalizedRelative));
+        if (!fullDestPath.StartsWith(normalizedRootWithSep, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Backup archive entry escapes target directory: '{entryFullName}'.");
+
+        return fullDestPath;
+    }
+
+    private static void ValidateSqliteDatabaseFile(string dbFilePath)
+    {
+        try
+        {
+            var connStr = new SqliteConnectionStringBuilder
+            {
+                DataSource = dbFilePath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString();
+
+            using var conn = new SqliteConnection(connStr);
+            conn.Open();
+
+            using (var checkCmd = conn.CreateCommand())
+            {
+                checkCmd.CommandText = "PRAGMA quick_check;";
+                var result = Convert.ToString(checkCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+                if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"SQLite integrity check failed: {result}");
+            }
+
+            using (var verCmd = conn.CreateCommand())
+            {
+                verCmd.CommandText = "PRAGMA user_version;";
+                var version = Convert.ToInt32(verCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+                if (version < 1 || version > TactusDb.CurrentSchemaVersion)
+                    throw new InvalidDataException($"Unsupported backup database schema version {version}.");
+            }
+
+            using (var tableCmd = conn.CreateCommand())
+            {
+                tableCmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('Games', 'Sessions');";
+                var tableCount = Convert.ToInt32(tableCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+                if (tableCount < 2)
+                    throw new InvalidDataException("Backup database is missing required Tactus tables.");
+            }
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidDataException($"Invalid SQLite database file: {ex.Message}", ex);
+        }
+    }
+
     private static void TryDeleteTempFile(string tempFilePath)
     {
         try
         {
             if (File.Exists(tempFilePath))
                 File.Delete(tempFilePath);
+        }
+        catch
+        {
+        }
+    }
+
+    private static void TryDeleteDirectory(string dirPath)
+    {
+        try
+        {
+            if (Directory.Exists(dirPath))
+                Directory.Delete(dirPath, recursive: true);
         }
         catch
         {

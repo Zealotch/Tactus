@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Windows.Media.Imaging;
 using Tactus.Core;
@@ -360,6 +361,61 @@ public sealed partial class MainViewModel
         }
     }
 
+    public async Task ExportCompleteBackupZipAsync(string targetPath)
+    {
+        IsBusy = true;
+        try
+        {
+            var appVersion = GetAppVersionString();
+            await Task.Run(() => _backupService.ExportCompleteBackupZip(targetPath, _dataDirectory, appVersion));
+            var msg = $"Complete backup saved to {Path.GetFileName(targetPath)}.";
+            StatusMessage = msg;
+            ShowToast(msg);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<CompleteBackupRestoreResult> RestoreCompleteBackupZipAsync(string sourcePath)
+    {
+        IsBusy = true;
+        try
+        {
+            var result = await Task.Run(() => _backupService.RestoreCompleteBackupZip(sourcePath, _dataDirectory));
+            _daemonBridge.SignalConfigReload();
+            var msg = $"Restored {result.GamesCount} games & {result.RestoredIconCount} icons from {Path.GetFileName(sourcePath)}.";
+            StatusMessage = msg;
+            ShowToast(msg);
+            await RefreshAsync();
+            return result;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<CompleteBackupRestoreResult> RestoreRawDatabaseAsync(string sourcePath)
+    {
+        IsBusy = true;
+        try
+        {
+            var result = await Task.Run(() => _backupService.RestoreRawDatabaseFile(sourcePath, _dataDirectory));
+            _daemonBridge.SignalConfigReload();
+            var msg = $"Restored database ({result.GamesCount} games) from {Path.GetFileName(sourcePath)}.";
+            StatusMessage = msg;
+            ShowToast(msg);
+            await RefreshAsync();
+            return result;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     public async Task ExportBackupAsync(string targetPath)
     {
         IsBusy = true;
@@ -388,6 +444,19 @@ public sealed partial class MainViewModel
         {
             IsBusy = false;
         }
+    }
+
+    private static string GetAppVersionString()
+    {
+        var asm = typeof(MainViewModel).Assembly;
+        var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info))
+        {
+            var plusIdx = info.IndexOf('+');
+            return plusIdx > 0 ? info[..plusIdx] : info;
+        }
+
+        return asm.GetName().Version?.ToString(3) ?? "0.6.0";
     }
 
 }

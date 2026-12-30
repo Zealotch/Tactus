@@ -15,19 +15,23 @@ internal enum OverlayPillKind
 internal sealed unsafe class TrackingOverlayHost : IDisposable
 {
     private const string WindowClassName = "TactusOverlayPillClass";
+    private const nuint TIMER_ID_FADE_IN = 9;
     private const nuint TIMER_ID_HOLD = 10;
-    private const nuint TIMER_ID_FADE = 11;
-    private const uint HoldDurationMs = 3500;
-    private const uint FadeTickMs = 25;
-    private const byte InitialAlpha = 238;
-    private const int FadeStepAlpha = 24;
+    private const nuint TIMER_ID_FADE_OUT = 11;
 
-    private const uint ColorBackground = 0x00131414;
-    private const uint ColorBorder = 0x002B2E2E;
+    private const uint FadeInTickMs = 20;
+    private const int FadeInStepAlpha = 42;
+    private const uint HoldDurationMs = 3500;
+    private const uint FadeOutTickMs = 20;
+    private const int FadeOutStepAlpha = 21;
+    private const byte PeakAlpha = 248;
+
+    private const uint ColorBackground = 0x00121313;
+    private const uint ColorBorder = 0x00303434;
     private const uint ColorAmber = 0x003E9FE0;
-    private const uint ColorSavedDot = 0x00B0C94E;
-    private const uint ColorMutedLabel = 0x00808A8E;
-    private const uint ColorPrimaryText = 0x00EBF0F2;
+    private const uint ColorSavedAccent = 0x00B0C94E;
+    private const uint ColorMutedLabel = 0x00888E8E;
+    private const uint ColorPrimaryText = 0x00EEF2F2;
 
     private static TrackingOverlayHost? _activeInstance;
 
@@ -38,13 +42,14 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
     private nint _hwnd;
     private string _headerText = "TACTUS";
     private string _subtitleText = string.Empty;
-    private uint _dotColor = ColorAmber;
+    private uint _accentColor = ColorAmber;
     private int _width;
     private int _height;
     private double _dpiScale = 1.0;
     private int _currentAlpha;
+    private bool _fadeInTimerActive;
     private bool _holdTimerActive;
-    private bool _fadeTimerActive;
+    private bool _fadeOutTimerActive;
     private bool _disposed;
 
     public TrackingOverlayHost(Action<string, Exception?> logError)
@@ -133,7 +138,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
 
         _headerText = headerLabel;
         _subtitleText = subtitleText;
-        _dotColor = kind == OverlayPillKind.SessionSaved ? ColorSavedDot : ColorAmber;
+        _accentColor = kind == OverlayPillKind.SessionSaved ? ColorSavedAccent : ColorAmber;
 
         uint exStyle = NativeMethods.WS_EX_TOPMOST
             | NativeMethods.WS_EX_NOACTIVATE
@@ -148,8 +153,8 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             NativeMethods.WS_POPUP,
             0,
             0,
-            290,
-            44,
+            260,
+            54,
             0,
             0,
             _hInstance,
@@ -158,12 +163,14 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         if (_hwnd == 0)
             return;
 
-        uint resolvedDpi = monitorContext is { Dpi: > 0 } ctx ? ctx.Dpi : NativeMethods.GetDpiForWindow(_hwnd);
+        uint resolvedDpi = monitorContext is { Dpi: > 0 } ctx
+            ? ctx.Dpi
+            : ResolveEffectiveDpiForHwnd(_hwnd);
         _dpiScale = resolvedDpi > 0 ? resolvedDpi / 96.0 : 1.0;
 
-        _height = Scale(44);
+        _height = Scale(54);
         int maxPillWidth96 = kind == OverlayPillKind.SessionSaved ? 430 : 370;
-        _width = MeasurePillWidth(_hwnd, _subtitleText, maxPillWidth96);
+        _width = MeasurePillWidth(_hwnd, _headerText, _subtitleText, maxPillWidth96);
 
         var workArea = monitorContext?.WorkArea ?? GetPrimaryWorkArea();
         int margin = Scale(20);
@@ -177,7 +184,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             margin,
             corner);
 
-        int cornerDiameter = Scale(14);
+        int cornerDiameter = Scale(12);
         nint region = NativeMethods.CreateRoundRectRgn(0, 0, _width + 1, _height + 1, cornerDiameter, cornerDiameter);
         if (region != 0)
         {
@@ -194,13 +201,22 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             _height,
             NativeMethods.SWP_NOACTIVATE);
 
-        _currentAlpha = InitialAlpha;
-        NativeMethods.SetLayeredWindowAttributes(_hwnd, 0, InitialAlpha, NativeMethods.LWA_ALPHA);
+        _currentAlpha = 0;
+        NativeMethods.SetLayeredWindowAttributes(_hwnd, 0, 0, NativeMethods.LWA_ALPHA);
         NativeMethods.ShowWindow(_hwnd, NativeMethods.SW_SHOWNOACTIVATE);
         NativeMethods.InvalidateRect(_hwnd, 0, false);
 
-        if (NativeMethods.SetTimer(_hwnd, TIMER_ID_HOLD, HoldDurationMs, 0) != 0)
-            _holdTimerActive = true;
+        if (NativeMethods.SetTimer(_hwnd, TIMER_ID_FADE_IN, FadeInTickMs, 0) != 0)
+        {
+            _fadeInTimerActive = true;
+        }
+        else
+        {
+            _currentAlpha = PeakAlpha;
+            NativeMethods.SetLayeredWindowAttributes(_hwnd, 0, PeakAlpha, NativeMethods.LWA_ALPHA);
+            if (NativeMethods.SetTimer(_hwnd, TIMER_ID_HOLD, HoldDurationMs, 0) != 0)
+                _holdTimerActive = true;
+        }
     }
 
     public void HideImmediate()
@@ -212,6 +228,36 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         nint hwndToClose = _hwnd;
         _hwnd = 0;
         NativeMethods.DestroyWindow(hwndToClose);
+    }
+
+    private static uint ResolveEffectiveDpiForMonitor(nint hMonitor, nint fallbackHwnd)
+    {
+        if (hMonitor != 0)
+        {
+            try
+            {
+                if (NativeMethods.GetDpiForMonitor(hMonitor, NativeMethods.MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 && dpiX > 0)
+                    return dpiX;
+            }
+            catch
+            {
+            }
+        }
+
+        if (fallbackHwnd != 0)
+        {
+            uint winDpi = NativeMethods.GetDpiForWindow(fallbackHwnd);
+            if (winDpi > 0)
+                return winDpi;
+        }
+
+        return 96;
+    }
+
+    private static uint ResolveEffectiveDpiForHwnd(nint hwnd)
+    {
+        nint hMonitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        return ResolveEffectiveDpiForMonitor(hMonitor, hwnd);
     }
 
     private static OverlayMonitorContext? TryResolveMonitorForHwnd(nint hwnd)
@@ -228,10 +274,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         if (info.rcWork.Right <= info.rcWork.Left || info.rcWork.Bottom <= info.rcWork.Top)
             return null;
 
-        uint dpi = NativeMethods.GetDpiForWindow(hwnd);
-        if (dpi == 0)
-            dpi = 96;
-
+        uint dpi = ResolveEffectiveDpiForMonitor(hMonitor, hwnd);
         return new OverlayMonitorContext(info.rcWork, dpi);
     }
 
@@ -289,38 +332,72 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         }
     }
 
-    private int MeasurePillWidth(nint hwnd, string text, int maxWidth96)
+    private int MeasurePillWidth(nint hwnd, string eyebrowText, string headlineText, int maxWidth96)
     {
-        int minWidth = Scale(260);
+        int minWidth = Scale(215);
         int maxWidth = Scale(maxWidth96);
-        int defaultWidth = Scale(300);
+        int leftOffset = Scale(24);
+        int rightPadding = Scale(18);
+        int defaultWidth = Scale(280);
 
         nint hdc = NativeMethods.GetDC(hwnd);
         if (hdc == 0)
             return defaultWidth;
 
-        nint font = 0;
+        nint eyebrowFont = 0;
+        nint headlineFont = 0;
         nint oldFont = 0;
         try
         {
-            font = CreateUiFont(13, NativeMethods.FW_SEMIBOLD);
-            if (font != 0)
-                oldFont = NativeMethods.SelectObject(hdc, font);
+            eyebrowFont = CreateUiFont(11, NativeMethods.FW_SEMIBOLD);
+            headlineFont = CreateUiFont(14, NativeMethods.FW_SEMIBOLD);
 
-            if (NativeMethods.GetTextExtentPoint32W(hdc, text, text.Length, out var size))
+            int eyebrowWidth = 0;
+            if (eyebrowFont != 0)
             {
-                int desired = Scale(46) + size.cx + Scale(18);
-                return Math.Clamp(desired, minWidth, maxWidth);
+                oldFont = NativeMethods.SelectObject(hdc, eyebrowFont);
+                NativeMethods.RECT rcHeader = default;
+                NativeMethods.DrawTextW(
+                    hdc,
+                    eyebrowText,
+                    eyebrowText.Length,
+                    ref rcHeader,
+                    NativeMethods.DT_CALCRECT | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
+                eyebrowWidth = rcHeader.Right - rcHeader.Left;
             }
 
-            return defaultWidth;
+            int headlineWidth = 0;
+            if (headlineFont != 0)
+            {
+                nint prev = NativeMethods.SelectObject(hdc, headlineFont);
+                if (oldFont == 0)
+                    oldFont = prev;
+                NativeMethods.RECT rcHeadline = default;
+                NativeMethods.DrawTextW(
+                    hdc,
+                    headlineText,
+                    headlineText.Length,
+                    ref rcHeadline,
+                    NativeMethods.DT_CALCRECT | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
+                headlineWidth = rcHeadline.Right - rcHeadline.Left;
+            }
+
+            int maxTextWidth = Math.Max(eyebrowWidth, headlineWidth);
+            return OverlayPositionCalculator.ComputeDynamicWidth(
+                maxTextWidth,
+                leftOffset,
+                rightPadding,
+                minWidth,
+                maxWidth);
         }
         finally
         {
             if (oldFont != 0)
                 NativeMethods.SelectObject(hdc, oldFont);
-            if (font != 0)
-                NativeMethods.DeleteObject(font);
+            if (headlineFont != 0)
+                NativeMethods.DeleteObject(headlineFont);
+            if (eyebrowFont != 0)
+                NativeMethods.DeleteObject(eyebrowFont);
             NativeMethods.ReleaseDC(hwnd, hdc);
         }
     }
@@ -360,7 +437,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             NativeMethods.OUT_DEFAULT_PRECIS,
             NativeMethods.CLIP_DEFAULT_PRECIS,
             NativeMethods.CLEARTYPE_QUALITY,
-            NativeMethods.DEFAULT_PITCH | NativeMethods.FF_SWISS,
+            NativeMethods.DEFAULT_PITCH,
             "Segoe UI");
 
     private void KillTimers(nint hwnd)
@@ -368,16 +445,22 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         if (hwnd == 0)
             return;
 
+        if (_fadeInTimerActive)
+        {
+            NativeMethods.KillTimer(hwnd, TIMER_ID_FADE_IN);
+            _fadeInTimerActive = false;
+        }
+
         if (_holdTimerActive)
         {
             NativeMethods.KillTimer(hwnd, TIMER_ID_HOLD);
             _holdTimerActive = false;
         }
 
-        if (_fadeTimerActive)
+        if (_fadeOutTimerActive)
         {
-            NativeMethods.KillTimer(hwnd, TIMER_ID_FADE);
-            _fadeTimerActive = false;
+            NativeMethods.KillTimer(hwnd, TIMER_ID_FADE_OUT);
+            _fadeOutTimerActive = false;
         }
     }
 
@@ -389,8 +472,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
 
         nint bgBrush = 0;
         nint borderPen = 0;
-        nint dotBrush = 0;
-        nint dotPen = 0;
+        nint accentBrush = 0;
         nint headerFont = 0;
         nint titleFont = 0;
         nint oldBrush = 0;
@@ -400,38 +482,44 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         try
         {
             bgBrush = NativeMethods.CreateSolidBrush(ColorBackground);
-            borderPen = NativeMethods.CreatePen(NativeMethods.PS_SOLID, Math.Max(1, Scale(1)), ColorBorder);
+            borderPen = NativeMethods.CreatePen(NativeMethods.PS_SOLID, 1, ColorBorder);
             oldBrush = NativeMethods.SelectObject(hdc, bgBrush);
             oldPen = NativeMethods.SelectObject(hdc, borderPen);
 
-            int cornerDiameter = Scale(14);
+            int cornerDiameter = Scale(12);
             NativeMethods.RoundRect(hdc, 0, 0, _width, _height, cornerDiameter, cornerDiameter);
 
-            dotBrush = NativeMethods.CreateSolidBrush(_dotColor);
-            dotPen = NativeMethods.CreatePen(NativeMethods.PS_SOLID, 1, _dotColor);
-            NativeMethods.SelectObject(hdc, dotBrush);
-            NativeMethods.SelectObject(hdc, dotPen);
-
-            int dotSize = Scale(8);
-            int dotLeft = Scale(15);
-            int dotTop = (_height - dotSize) / 2;
-            NativeMethods.Ellipse(hdc, dotLeft, dotTop, dotLeft + dotSize, dotTop + dotSize);
+            accentBrush = NativeMethods.CreateSolidBrush(_accentColor);
+            var barLeft = Scale(12);
+            var barWidth = Scale(3);
+            var barTop = Scale(11);
+            var barBottom = Math.Max(barTop + 4, _height - Scale(11));
+            var barRect = new NativeMethods.RECT
+            {
+                Left = barLeft,
+                Top = barTop,
+                Right = barLeft + barWidth,
+                Bottom = barBottom
+            };
+            NativeMethods.FillRect(hdc, in barRect, accentBrush);
 
             NativeMethods.SetBkMode(hdc, NativeMethods.TRANSPARENT);
 
-            int textLeft = Scale(34);
-            int textRight = Math.Max(textLeft + 10, _width - Scale(14));
+            int textLeft = Scale(24);
+            int textRight = Math.Max(textLeft + 16, _width - Scale(18));
 
-            headerFont = CreateUiFont(9, NativeMethods.FW_BOLD);
+            headerFont = CreateUiFont(11, NativeMethods.FW_SEMIBOLD);
             oldFont = NativeMethods.SelectObject(hdc, headerFont);
             NativeMethods.SetTextColor(hdc, ColorMutedLabel);
 
+            int topPad = Scale(10);
+            int eyebrowBottom = topPad + Scale(14);
             var headerRect = new NativeMethods.RECT
             {
                 Left = textLeft,
-                Top = Scale(6),
+                Top = topPad,
                 Right = textRight,
-                Bottom = Scale(18)
+                Bottom = eyebrowBottom
             };
             NativeMethods.DrawTextW(
                 hdc,
@@ -440,16 +528,18 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
                 ref headerRect,
                 NativeMethods.DT_LEFT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
 
-            titleFont = CreateUiFont(13, NativeMethods.FW_SEMIBOLD);
+            titleFont = CreateUiFont(14, NativeMethods.FW_SEMIBOLD);
             NativeMethods.SelectObject(hdc, titleFont);
             NativeMethods.SetTextColor(hdc, ColorPrimaryText);
 
+            int headlineTop = eyebrowBottom + Scale(2);
+            int headlineBottom = Math.Max(headlineTop + Scale(16), _height - Scale(10));
             var titleRect = new NativeMethods.RECT
             {
                 Left = textLeft,
-                Top = Scale(19),
+                Top = headlineTop,
                 Right = textRight,
-                Bottom = _height - Scale(5)
+                Bottom = headlineBottom
             };
             NativeMethods.DrawTextW(
                 hdc,
@@ -471,10 +561,8 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
                 NativeMethods.DeleteObject(titleFont);
             if (headerFont != 0)
                 NativeMethods.DeleteObject(headerFont);
-            if (dotPen != 0)
-                NativeMethods.DeleteObject(dotPen);
-            if (dotBrush != 0)
-                NativeMethods.DeleteObject(dotBrush);
+            if (accentBrush != 0)
+                NativeMethods.DeleteObject(accentBrush);
             if (borderPen != 0)
                 NativeMethods.DeleteObject(borderPen);
             if (bgBrush != 0)
@@ -495,6 +583,28 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
                 return 0;
             case NativeMethods.WM_TIMER:
             {
+                if (wParam == TIMER_ID_FADE_IN)
+                {
+                    _currentAlpha = Math.Min((int)PeakAlpha, _currentAlpha + FadeInStepAlpha);
+                    NativeMethods.SetLayeredWindowAttributes(hwnd, 0, (byte)_currentAlpha, NativeMethods.LWA_ALPHA);
+
+                    if (_currentAlpha >= PeakAlpha)
+                    {
+                        if (_fadeInTimerActive)
+                        {
+                            NativeMethods.KillTimer(hwnd, TIMER_ID_FADE_IN);
+                            _fadeInTimerActive = false;
+                        }
+
+                        if (NativeMethods.SetTimer(hwnd, TIMER_ID_HOLD, HoldDurationMs, 0) != 0)
+                            _holdTimerActive = true;
+                        else
+                            NativeMethods.DestroyWindow(hwnd);
+                    }
+
+                    return 0;
+                }
+
                 if (wParam == TIMER_ID_HOLD)
                 {
                     if (_holdTimerActive)
@@ -503,21 +613,17 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
                         _holdTimerActive = false;
                     }
 
-                    if (NativeMethods.SetTimer(hwnd, TIMER_ID_FADE, FadeTickMs, 0) != 0)
-                    {
-                        _fadeTimerActive = true;
-                    }
+                    if (NativeMethods.SetTimer(hwnd, TIMER_ID_FADE_OUT, FadeOutTickMs, 0) != 0)
+                        _fadeOutTimerActive = true;
                     else
-                    {
                         NativeMethods.DestroyWindow(hwnd);
-                    }
 
                     return 0;
                 }
 
-                if (wParam == TIMER_ID_FADE)
+                if (wParam == TIMER_ID_FADE_OUT)
                 {
-                    _currentAlpha -= FadeStepAlpha;
+                    _currentAlpha -= FadeOutStepAlpha;
                     if (_currentAlpha <= 0)
                     {
                         KillTimers(hwnd);

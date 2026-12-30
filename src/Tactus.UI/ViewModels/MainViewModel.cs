@@ -311,6 +311,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private IReadOnlyList<GameRule> _selectedGameRules = [];
     private string _additionalRulesBadgeText = string.Empty;
     private string? _allRulesTooltip;
+    private RuleHealthReport _selectedRuleHealth = RuleHealthReport.EmptyHealthy;
+    private string _brokenRuleWarningText = string.Empty;
+    private string? _brokenRuleTooltip;
 
     private string _folderSizeText = "Not calculated";
     private string _calculateFolderSizeButtonText = "Calculate";

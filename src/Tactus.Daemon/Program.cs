@@ -10,6 +10,14 @@ internal static unsafe class Program
 
     private static int Main()
     {
+        try
+        {
+            NativeMethods.SetProcessDpiAwarenessContext(NativeMethods.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        catch
+        {
+        }
+
         using var mutex = new Mutex(initiallyOwned: true, DataPaths.DaemonMutexName, out bool createdNew);
         if (!createdNew)
             return 0;

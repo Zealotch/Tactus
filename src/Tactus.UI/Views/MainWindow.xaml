@@ -67,9 +67,10 @@
                                     Margin="0,0,6,0">
                                 <Button.ContextMenu>
                                     <ContextMenu>
-                                        <MenuItem Header="Export JSON..." Click="ExportBackup_Click" />
-                                        <MenuItem Header="Import JSON..." Click="ImportBackup_Click" />
+                                        <MenuItem Header="Export Complete Backup (.zip)..." Click="ExportCompleteBackup_Click" />
+                                        <MenuItem Header="Restore Backup..." Click="RestoreBackup_Click" />
                                         <Separator />
+                                        <MenuItem Header="Export JSON..." Click="ExportBackup_Click" />
                                         <MenuItem Header="Export Sessions (CSV)..." Click="ExportSessionsCsv_Click" />
                                         <MenuItem Header="Export Summary (Markdown)..." Click="ExportSummaryMarkdown_Click" />
                                     </ContextMenu>
@@ -190,7 +191,7 @@
                                     </MenuItem>
                                     <Separator />
                                     <MenuItem Header="Start Daemon" Command="{Binding StartDaemonCommand}" />
-                                    <MenuItem Header="Run Daemon on Windows Startup"
+                                    <MenuItem Header="Start with Windows"
                                               IsCheckable="True"
                                               IsChecked="{Binding IsStartupEnabled, Mode=OneWay}"
                                               Command="{Binding ToggleStartupCommand}" />

@@ -145,6 +145,7 @@ public sealed partial class MainViewModel
             {
                 OnPropertyChanged(nameof(TrackingStateText));
                 OnPropertyChanged(nameof(ToggleTrackingButtonText));
+                OnPropertyChanged(nameof(IsSelectedRulePathBroken));
             }
         }
     }
@@ -199,6 +200,9 @@ public sealed partial class MainViewModel
     public bool HasAdditionalRules => _selectedGameRules.Count > 1;
     public string AdditionalRulesBadgeText { get => _additionalRulesBadgeText; private set => SetProperty(ref _additionalRulesBadgeText, value); }
     public string? AllRulesTooltip { get => _allRulesTooltip; private set => SetProperty(ref _allRulesTooltip, value); }
+    public bool IsSelectedRulePathBroken => !IsSelectedTrackingPaused && _selectedRuleHealth.IsBroken;
+    public string BrokenRuleWarningText { get => _brokenRuleWarningText; private set => SetProperty(ref _brokenRuleWarningText, value); }
+    public string? BrokenRuleTooltip { get => _brokenRuleTooltip; private set => SetProperty(ref _brokenRuleTooltip, value); }
     public bool HasExePath
     {
         get => _hasExePath;
@@ -292,7 +296,7 @@ public sealed partial class MainViewModel
 
         try
         {
-            var (stats, sessions, weeklyActivity, rules, openSessions, snapshotUtc) = await Task.Run(() =>
+            var (stats, sessions, weeklyActivity, rules, ruleHealth, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var nowUtc = DateTimeOffset.UtcNow;
@@ -300,14 +304,15 @@ public sealed partial class MainViewModel
                 var recent = _db.GetSessionsForGame(game.Id, limit: fetchLimit, offset: 0);
                 var weekly = _db.GetGameWeeklyActivity(game.Id, weeks: 12, utcNow: nowUtc);
                 var gameRules = _db.GetRulesForGame(game.Id);
+                var health = RuleHealthChecker.EvaluateGameRuleHealth(gameRules);
                 var open = _db.GetOpenSessions().ToList();
-                return (detailStats, recent, weekly, gameRules, open, nowUtc);
+                return (detailStats, recent, weekly, gameRules, health, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
                 return;
 
-            ApplySelectedGameRules(rules);
+            ApplySelectedGameRules(rules, ruleHealth);
 
             _activeOpenSessions = openSessions;
             long detailOpenAtSnapshot = 0;
@@ -644,7 +649,7 @@ public sealed partial class MainViewModel
             IsEmulatorRule = false;
             HasExePath = false;
             HasSelectedCustomIcon = false;
-            ApplySelectedGameRules([]);
+            ApplySelectedGameRules([], RuleHealthReport.EmptyHealthy);
             FolderSizeText = "Not calculated";
             CalculateFolderSizeButtonText = "Calculate";
             FolderSizeTooltip = null;
@@ -833,11 +838,13 @@ public sealed partial class MainViewModel
         }
     }
 
-    private void ApplySelectedGameRules(IReadOnlyList<GameRule> rules)
+    private void ApplySelectedGameRules(IReadOnlyList<GameRule> rules, RuleHealthReport ruleHealth)
     {
         _selectedGameRules = rules;
         OnPropertyChanged(nameof(HasAdditionalRules));
-        AdditionalRulesBadgeText = rules.Count > 1 ? $"+{rules.Count - 1} more" : string.Empty;
+        AdditionalRulesBadgeText = rules.Count > 1
+            ? (rules.Count == 2 ? "+1 more rule" : $"+{rules.Count - 1} more rules")
+            : string.Empty;
 
         if (rules.Count > 1)
         {
@@ -859,6 +866,33 @@ public sealed partial class MainViewModel
         {
             AllRulesTooltip = null;
         }
+
+        _selectedRuleHealth = ruleHealth;
+        if (ruleHealth.IsBroken)
+        {
+            if (ruleHealth.CheckedPathCount == 1)
+            {
+                BrokenRuleWarningText = IsFolderRule
+                    ? "Tracked folder not found on disk"
+                    : "Executable not found on disk";
+            }
+            else
+            {
+                BrokenRuleWarningText = $"{ruleHealth.MissingPathCount} of {ruleHealth.CheckedPathCount} linked paths missing";
+            }
+
+            var missingSb = new StringBuilder("Missing path(s):");
+            foreach (var p in ruleHealth.MissingPaths)
+                missingSb.AppendLine().Append("• ").Append(p);
+            BrokenRuleTooltip = missingSb.ToString();
+        }
+        else
+        {
+            BrokenRuleWarningText = string.Empty;
+            BrokenRuleTooltip = null;
+        }
+
+        OnPropertyChanged(nameof(IsSelectedRulePathBroken));
     }
 
     public async Task SetCustomIconAsync(string sourceImagePath)

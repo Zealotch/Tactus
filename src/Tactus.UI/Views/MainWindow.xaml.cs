@@ -474,6 +474,95 @@ public partial class MainWindow : Window
             await _viewModel.DeleteSelectedGameAsync();
     }
 
+    private async void ExportCompleteBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Complete Tactus Backup (.zip)",
+            Filter = "Tactus Complete Backup (*.zip)|*.zip",
+            FileName = $"tactus-complete-backup-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.zip"
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                await _viewModel.ExportCompleteBackupZipAsync(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Export Complete Backup", $"Export failed:\n{ex.Message}");
+            }
+        }
+    }
+
+    private async void RestoreBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Restore Tactus Backup",
+            Filter = "Tactus Backups (*.zip;*.db;*.json)|*.zip;*.db;*.json|Complete Backup (*.zip)|*.zip|Database Backup (*.db)|*.db|JSON Backup (*.json)|*.json|All Files (*.*)|*.*"
+        };
+
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var ext = Path.GetExtension(dialog.FileName).ToLowerInvariant();
+        var scopeLabel = ext switch
+        {
+            ".zip" => "your database, custom icons, and UI layout state",
+            ".db" => "your SQLite database",
+            _ => "all games and sessions in your database"
+        };
+
+        var confirmed = TactusMessageDialog.ShowConfirm(
+            this,
+            "Confirm Backup Restore",
+            $"Restoring '{Path.GetFileName(dialog.FileName)}' will REPLACE {scopeLabel}.\n\nA safety backup of your current database will be saved automatically first. Continue?",
+            confirmText: "Restore Backup",
+            cancelText: "Cancel",
+            isDestructive: true);
+
+        if (!confirmed)
+            return;
+
+        try
+        {
+            if (ext == ".zip")
+            {
+                var result = await _viewModel.RestoreCompleteBackupZipAsync(dialog.FileName);
+                TactusMessageDialog.ShowInfo(
+                    this,
+                    "Restore Complete",
+                    $"Restored {result.GamesCount} games, {result.SessionsCount} sessions, and {result.RestoredIconCount} icon files.");
+            }
+            else if (ext == ".db")
+            {
+                var result = await _viewModel.RestoreRawDatabaseAsync(dialog.FileName);
+                TactusMessageDialog.ShowInfo(
+                    this,
+                    "Restore Complete",
+                    $"Restored database with {result.GamesCount} games and {result.SessionsCount} sessions.");
+            }
+            else
+            {
+                await _viewModel.ImportBackupAsync(dialog.FileName);
+                TactusMessageDialog.ShowInfo(this, "Restore Complete", "JSON backup imported successfully.");
+            }
+        }
+        catch (InvalidDataException ex)
+        {
+            TactusMessageDialog.ShowError(
+                this,
+                "Restore Failed",
+                $"Invalid backup file (current database was left untouched):\n{ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Restore Failed", $"Restore failed:\n{ex.Message}");
+        }
+    }
+
     private async void ExportBackup_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new SaveFileDialog
@@ -560,46 +649,6 @@ public partial class MainWindow : Window
             {
                 TactusMessageDialog.ShowError(this, "Export Period Recap", $"Recap export failed:\n{ex.Message}");
             }
-        }
-    }
-
-    private async void ImportBackup_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog
-        {
-            Title = "Import Tactus Backup",
-            Filter = "JSON Files (*.json)|*.json|All Files (*.*)|*.*"
-        };
-
-        if (dialog.ShowDialog(this) != true)
-            return;
-
-        var confirmed = TactusMessageDialog.ShowConfirm(
-            this,
-            "Confirm Backup Import",
-            "Importing this backup will REPLACE all current games and sessions in your database.\n\nDo you want to continue?",
-            confirmText: "Replace & Import",
-            cancelText: "Cancel",
-            isDestructive: true);
-
-        if (!confirmed)
-            return;
-
-        try
-        {
-            await _viewModel.ImportBackupAsync(dialog.FileName);
-            TactusMessageDialog.ShowInfo(this, "Import Backup", "Backup imported successfully.");
-        }
-        catch (InvalidDataException ex)
-        {
-            TactusMessageDialog.ShowError(
-                this,
-                "Import Failed",
-                $"Invalid backup file (database was left untouched):\n{ex.Message}");
-        }
-        catch (Exception ex)
-        {
-            TactusMessageDialog.ShowError(this, "Import Failed", $"Import failed:\n{ex.Message}");
         }
     }
 }

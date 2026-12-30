@@ -53,6 +53,8 @@ internal static unsafe partial class NativeMethods
     public const nuint PBT_APMRESUMEAUTOMATIC = 0x0012;
 
     public const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
+    public const uint MDT_EFFECTIVE_DPI = 0;
+    public static readonly nint DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4;
 
     public const uint PM_REMOVE = 0x0001;
     public const uint QS_ALLINPUT = 0x04FF;
@@ -91,6 +93,7 @@ internal static unsafe partial class NativeMethods
     public const uint DT_LEFT = 0x00000000;
     public const uint DT_VCENTER = 0x00000004;
     public const uint DT_SINGLELINE = 0x00000020;
+    public const uint DT_CALCRECT = 0x00000400;
     public const uint DT_NOPREFIX = 0x00000800;
     public const uint DT_END_ELLIPSIS = 0x00008000;
 
@@ -382,6 +385,16 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     public static partial uint GetDpiForWindow(nint hwnd);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetProcessDpiAwarenessContext(nint value);
+
+    [LibraryImport("shcore.dll")]
+    public static partial int GetDpiForMonitor(nint hmonitor, uint dpiType, out uint dpiX, out uint dpiY);
+
+    [LibraryImport("user32.dll")]
+    public static partial int FillRect(nint hDC, in RECT lprc, nint hbr);
 
     [LibraryImport("user32.dll")]
     public static partial nint GetForegroundWindow();

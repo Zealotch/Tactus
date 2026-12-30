@@ -77,6 +77,19 @@ public static class OverlayPositionCalculator
         int y = Math.Clamp(rawY, workTop, maxY);
         return (x, y);
     }
+
+    public static int ComputeDynamicWidth(
+        int maxTextWidth,
+        int leftOffset,
+        int rightPadding,
+        int minWidth,
+        int maxWidth)
+    {
+        var safeMin = Math.Max(1, minWidth);
+        var safeMax = Math.Max(safeMin, maxWidth);
+        var desired = Math.Max(0, leftOffset) + Math.Max(0, maxTextWidth) + Math.Max(0, rightPadding);
+        return Math.Clamp(desired, safeMin, safeMax);
+    }
 }
 
 public static class OverlayTextFormatter

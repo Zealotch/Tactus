@@ -59,12 +59,19 @@
 
             <StackPanel Margin="20,16,20,18">
                 <DockPanel Margin="0,0,0,8">
-                    <Button DockPanel.Dock="Right"
-                            Content="+ Add Rule"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Padding="10,4"
-                            FontSize="11.5"
-                            Click="StartAddRule_Click" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="+ Add Executable..."
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="10,4"
+                                FontSize="11.5"
+                                Margin="0,0,6,0"
+                                Click="QuickAddExecutable_Click" />
+                        <Button Content="+ Add Rule"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="10,4"
+                                FontSize="11.5"
+                                Click="StartAddRule_Click" />
+                    </StackPanel>
                     <TextBlock x:Name="RulesCountHeader"
                                Text="CONFIGURED RULES (1)"
                                Style="{StaticResource MicroHeaderStyle}"
