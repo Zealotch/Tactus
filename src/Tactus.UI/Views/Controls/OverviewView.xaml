@@ -847,11 +847,83 @@
                 <Grid Grid.Row="2" Margin="26,20,26,24" MinHeight="260" VerticalAlignment="Stretch">
                     <Grid Visibility="{Binding RecapHasSessions, Converter={StaticResource BoolToVis}}"
                           VerticalAlignment="Stretch">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.0*" />
-                            <ColumnDefinition Width="20" />
-                            <ColumnDefinition Width="1.0*" />
-                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- TIME OF DAY (24H RHYTHM) -->
+                        <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock DockPanel.Dock="Right"
+                                           Text="{Binding RecapPeakHourSummaryText}"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource AccentPrimaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="TIME OF DAY (24H RHYTHM)"
+                                           Style="{StaticResource MicroHeaderStyle}"
+                                           VerticalAlignment="Center" />
+                            </DockPanel>
+
+                            <Border Background="{StaticResource BgSurfaceBrush}"
+                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="12,12,12,8">
+                                <ItemsControl ItemsSource="{Binding RecapHours}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Rows="1" Columns="24" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="2,0" ToolTip="{Binding ToolTipText}" Background="Transparent">
+                                                <Grid Height="58" VerticalAlignment="Bottom">
+                                                    <Border Height="2"
+                                                            VerticalAlignment="Bottom"
+                                                            CornerRadius="1"
+                                                            Background="#22221F" />
+                                                    <Border VerticalAlignment="Bottom"
+                                                            CornerRadius="2,2,0,0"
+                                                            Height="{Binding RelativeBarRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=58}">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#A8772E" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPeak}" Value="True">
+                                                                        <Setter Property="Background" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding HasActivity}" Value="False">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                    </Border>
+                                                </Grid>
+                                                <TextBlock Text="{Binding AxisLabel}"
+                                                           FontFamily="{StaticResource FontMono}"
+                                                           FontSize="9.5"
+                                                           Foreground="{StaticResource TextMutedBrush}"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,5,0,0"
+                                                           Height="13" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+
+                        <Grid Grid.Row="1" VerticalAlignment="Stretch">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.0*" />
+                                <ColumnDefinition Width="20" />
+                                <ColumnDefinition Width="1.0*" />
+                            </Grid.ColumnDefinitions>
 
                         <Grid Grid.Column="0" VerticalAlignment="Stretch">
                             <Grid.RowDefinitions>
@@ -1104,6 +1176,7 @@
                                 </Grid>
                             </Border>
                         </Grid>
+                        </Grid>
                     </Grid>
 
                     <Border Background="{StaticResource BgSurfaceBrush}"
@@ -1118,7 +1191,7 @@
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource TextSecondaryBrush}"
                                        HorizontalAlignment="Center" />
-                            <TextBlock Text="Use ‹ to step back to an earlier month or year."
+                            <TextBlock Text="Use ‹ or › to navigate between months or years."
                                        FontSize="12"
                                        Foreground="{StaticResource TextMutedBrush}"
                                        HorizontalAlignment="Center"

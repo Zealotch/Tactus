@@ -6,8 +6,9 @@ namespace Tactus.Core;
 
 public sealed class TactusDb : IDisposable
 {
-    public const int CurrentSchemaVersion = 5;
+    public const int CurrentSchemaVersion = 6;
     public const long MaxManualSessionDurationSeconds = 86400;
+    public const int MaxSessionNoteLength = 240;
     public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
 
     private readonly string _connectionString;
@@ -215,6 +216,32 @@ public sealed class TactusDb : IDisposable
             backfillCmd.ExecuteNonQuery();
         }
 
+        if (version < 6)
+        {
+            var sessionCols = GetTableColumnNames(conn, tx, "Sessions");
+            if (!sessionCols.Contains("Note"))
+            {
+                using var alterSessions = conn.CreateCommand();
+                alterSessions.Transaction = tx;
+                alterSessions.CommandText = "ALTER TABLE Sessions ADD COLUMN Note TEXT NULL;";
+                alterSessions.ExecuteNonQuery();
+            }
+
+            var gameCols = GetTableColumnNames(conn, tx, "Games");
+            if (!gameCols.Contains("CompletedAtUtc"))
+            {
+                using var alterGames = conn.CreateCommand();
+                alterGames.Transaction = tx;
+                alterGames.CommandText = "ALTER TABLE Games ADD COLUMN CompletedAtUtc TEXT NULL;";
+                alterGames.ExecuteNonQuery();
+            }
+
+            using var bumpCmd = conn.CreateCommand();
+            bumpCmd.Transaction = tx;
+            bumpCmd.CommandText = "PRAGMA user_version = 6;";
+            bumpCmd.ExecuteNonQuery();
+        }
+
         tx.Commit();
     }
 
@@ -248,6 +275,9 @@ public sealed class TactusDb : IDisposable
     {
         var (normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath) = ValidateAndNormalizeGame(game);
         var createdAt = game.CreatedAtUtc == default ? DateTimeOffset.UtcNow : game.CreatedAtUtc.ToUniversalTime();
+        var completedAt = game.Status == GameStatus.Completed
+            ? (game.CompletedAtUtc?.ToUniversalTime() ?? DateTimeOffset.UtcNow)
+            : (DateTimeOffset?)null;
 
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction(deferred: false);
@@ -260,16 +290,16 @@ public sealed class TactusDb : IDisposable
                 INSERT INTO Games (
                     DisplayName, ExePath, ExeName, TitleRegex, Developer,
                     ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                    InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
+                    InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
                 )
                 VALUES (
                     @displayName, @exePath, @exeName, @titleRegex, @developer,
                     @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
-                    @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode
+                    @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode, @completedAt
                 );
                 SELECT last_insert_rowid();
                 """;
-            BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAt);
+            BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAt, completedAt);
             gameId = (long)cmd.ExecuteScalar()!;
         }
 
@@ -299,6 +329,21 @@ public sealed class TactusDb : IDisposable
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction(deferred: false);
 
+        DateTimeOffset? existingCompletedAt = null;
+        using (var prevCmd = conn.CreateCommand())
+        {
+            prevCmd.Transaction = tx;
+            prevCmd.CommandText = "SELECT CompletedAtUtc FROM Games WHERE Id = @id;";
+            prevCmd.Parameters.AddWithValue("@id", game.Id);
+            var scalar = prevCmd.ExecuteScalar();
+            if (scalar is string prevStr && !string.IsNullOrWhiteSpace(prevStr))
+                existingCompletedAt = ParseUtc(prevStr);
+        }
+
+        var effectiveCompletedAt = game.Status == GameStatus.Completed
+            ? (game.CompletedAtUtc?.ToUniversalTime() ?? existingCompletedAt ?? DateTimeOffset.UtcNow)
+            : (DateTimeOffset?)null;
+
         int updated;
         using (var cmd = conn.CreateCommand())
         {
@@ -319,11 +364,12 @@ public sealed class TactusDb : IDisposable
                     InstallSizeBytes = @installSizeBytes,
                     InstallSizeUpdatedAtUtc = @installSizeUpdatedAt,
                     IsTrackingPaused = @isTrackingPaused,
-                    MatchMode = @matchMode
+                    MatchMode = @matchMode,
+                    CompletedAtUtc = @completedAt
                 WHERE Id = @id;
                 """;
             cmd.Parameters.AddWithValue("@id", game.Id);
-            BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAtUtc: null);
+            BindGameParameters(cmd, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAtUtc: null, completedAtUtc: effectiveCompletedAt);
             updated = cmd.ExecuteNonQuery();
         }
 
@@ -1174,7 +1220,7 @@ public sealed class TactusDb : IDisposable
         cmd.CommandText = """
             SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                    ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                   InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
+                   InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
             FROM Games
             WHERE Id = @id;
             """;
@@ -1197,14 +1243,14 @@ public sealed class TactusDb : IDisposable
             ? """
               SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                      ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
+                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
               FROM Games
               ORDER BY Id ASC;
               """
             : """
               SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                      ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
+                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
               FROM Games
               WHERE IsHidden = 0
               ORDER BY Id ASC;
@@ -1314,7 +1360,7 @@ public sealed class TactusDb : IDisposable
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
             FROM Sessions
             WHERE Id = @id;
             """;
@@ -1328,7 +1374,7 @@ public sealed class TactusDb : IDisposable
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
             FROM Sessions
             WHERE GameId = @gameId
             ORDER BY Id ASC;
@@ -1401,10 +1447,63 @@ public sealed class TactusDb : IDisposable
         return updated > 0;
     }
 
-    public long AddManualSession(long gameId, DateTimeOffset startedAt, long durationSeconds, DateTimeOffset? utcNow = null)
+    public bool UpdateClosedSession(long sessionId, long newDurationSeconds, string? note)
+    {
+        if (newDurationSeconds <= 0 || newDurationSeconds > MaxManualSessionDurationSeconds)
+            throw new ArgumentOutOfRangeException(nameof(newDurationSeconds), "Duration must be between 1 second and 24 hours.");
+
+        var normalizedNote = NormalizeSessionNote(note);
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        DateTimeOffset startedAtUtc;
+        using (var selectCmd = conn.CreateCommand())
+        {
+            selectCmd.Transaction = tx;
+            selectCmd.CommandText = "SELECT StartedAtUtc, IsOpen FROM Sessions WHERE Id = @id;";
+            selectCmd.Parameters.AddWithValue("@id", sessionId);
+
+            using var reader = selectCmd.ExecuteReader();
+            if (!reader.Read())
+                return false;
+
+            if (reader.GetInt64(1) != 0)
+                return false;
+
+            startedAtUtc = ParseUtc(reader.GetString(0));
+        }
+
+        var endedAtUtc = startedAtUtc.AddSeconds(newDurationSeconds);
+
+        int updated;
+        using (var updateCmd = conn.CreateCommand())
+        {
+            updateCmd.Transaction = tx;
+            updateCmd.CommandText = """
+                UPDATE Sessions
+                SET DurationSeconds = @duration,
+                    EndedAtUtc = @endedAt,
+                    Note = @note
+                WHERE Id = @id AND IsOpen = 0;
+                """;
+            updateCmd.Parameters.AddWithValue("@id", sessionId);
+            updateCmd.Parameters.AddWithValue("@duration", newDurationSeconds);
+            updateCmd.Parameters.AddWithValue("@endedAt", FormatUtc(endedAtUtc));
+            updateCmd.Parameters.AddWithValue("@note", (object?)normalizedNote ?? DBNull.Value);
+            updated = updateCmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return updated > 0;
+    }
+
+    public long AddManualSession(long gameId, DateTimeOffset startedAt, long durationSeconds, DateTimeOffset? utcNow = null, string? note = null)
     {
         if (durationSeconds <= 0 || durationSeconds > MaxManualSessionDurationSeconds)
             throw new ArgumentOutOfRangeException(nameof(durationSeconds), "Duration must be between 1 second and 24 hours.");
+
+        var normalizedNote = NormalizeSessionNote(note);
 
         var startedAtUtc = startedAt.ToUniversalTime();
         var referenceUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
@@ -1431,8 +1530,8 @@ public sealed class TactusDb : IDisposable
         {
             insertCmd.Transaction = tx;
             insertCmd.CommandText = """
-                INSERT INTO Sessions (GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason)
-                VALUES (@gameId, @startedAt, @endedAt, @duration, 0, @endReason);
+                INSERT INTO Sessions (GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note)
+                VALUES (@gameId, @startedAt, @endedAt, @duration, 0, @endReason, @note);
                 SELECT last_insert_rowid();
                 """;
             insertCmd.Parameters.AddWithValue("@gameId", gameId);
@@ -1440,12 +1539,25 @@ public sealed class TactusDb : IDisposable
             insertCmd.Parameters.AddWithValue("@endedAt", FormatUtc(endedAtUtc));
             insertCmd.Parameters.AddWithValue("@duration", durationSeconds);
             insertCmd.Parameters.AddWithValue("@endReason", SessionEndReason.Manual.ToDbString());
+            insertCmd.Parameters.AddWithValue("@note", (object?)normalizedNote ?? DBNull.Value);
             sessionId = (long)insertCmd.ExecuteScalar()!;
         }
 
         PromoteNoneStatusToPlaying(conn, tx, gameId);
         tx.Commit();
         return sessionId;
+    }
+
+    internal static string? NormalizeSessionNote(string? note)
+    {
+        if (string.IsNullOrWhiteSpace(note))
+            return null;
+
+        var trimmed = note.Trim();
+        if (trimmed.Length > MaxSessionNoteLength)
+            throw new ArgumentException($"Session note cannot exceed {MaxSessionNoteLength} characters.", nameof(note));
+
+        return trimmed;
     }
 
     public IReadOnlyList<Session> GetSessionsForGame(long gameId, int limit = 20, int offset = 0)
@@ -1458,7 +1570,7 @@ public sealed class TactusDb : IDisposable
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
             FROM Sessions
             WHERE GameId = @gameId
             ORDER BY StartedAtUtc DESC, Id DESC
@@ -1485,7 +1597,7 @@ public sealed class TactusDb : IDisposable
             ? """
               SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
                      g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
-                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode,
+                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc,
                      COALESCE(SUM(s.DurationSeconds), 0),
                      MAX(s.EndedAtUtc),
                      COALESCE(MAX(s.IsOpen), 0)
@@ -1497,7 +1609,7 @@ public sealed class TactusDb : IDisposable
             : """
               SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
                      g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
-                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode,
+                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc,
                      COALESCE(SUM(s.DurationSeconds), 0),
                      MAX(s.EndedAtUtc),
                      COALESCE(MAX(s.IsOpen), 0)
@@ -1515,9 +1627,9 @@ public sealed class TactusDb : IDisposable
             list.Add(new GameSummary
             {
                 Game = ReadGame(reader),
-                RecordedSeconds = reader.GetInt64(17),
-                LastPlayedUtc = reader.IsDBNull(18) ? null : ParseUtc(reader.GetString(18)),
-                IsCurrentlyPlaying = reader.GetInt64(19) != 0
+                RecordedSeconds = reader.GetInt64(18),
+                LastPlayedUtc = reader.IsDBNull(19) ? null : ParseUtc(reader.GetString(19)),
+                IsCurrentlyPlaying = reader.GetInt64(20) != 0
             });
         }
 
@@ -2010,6 +2122,7 @@ public sealed class TactusDb : IDisposable
         foreach (var dow in OrderedWeekdays)
             weekdayTotals[dow] = (0, 0);
 
+        var hourlyTotals = new (long Seconds, int Count)[24];
         var gameTotals = new Dictionary<long, (string DisplayName, string? IconCachePath, long Seconds, int Count)>();
 
         using var conn = OpenConnection();
@@ -2036,7 +2149,8 @@ public sealed class TactusDb : IDisposable
             var startedUtc = ParseUtc(reader.GetString(3));
             var duration = reader.GetInt64(4);
 
-            var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(startedUtc, tz).DateTime);
+            var localDt = TimeZoneInfo.ConvertTime(startedUtc, tz).DateTime;
+            var localDate = DateOnly.FromDateTime(localDt);
             if (localDate < startDateLocal || localDate > endDateLocal)
                 continue;
 
@@ -2059,6 +2173,10 @@ public sealed class TactusDb : IDisposable
             var dow = localDate.DayOfWeek;
             var wd = weekdayTotals[dow];
             weekdayTotals[dow] = (wd.Seconds + duration, wd.Count + 1);
+
+            var hour = localDt.Hour;
+            var ht = hourlyTotals[hour];
+            hourlyTotals[hour] = (ht.Seconds + duration, ht.Count + 1);
 
             if (gameTotals.TryGetValue(gameId, out var gt))
                 gameTotals[gameId] = (gt.DisplayName, gt.IconCachePath, gt.Seconds + duration, gt.Count + 1);
@@ -2117,6 +2235,30 @@ public sealed class TactusDb : IDisposable
             });
         }
 
+        long maxHourlySeconds = 0;
+        int? peakHour = null;
+        for (int h = 0; h < 24; h++)
+        {
+            if (hourlyTotals[h].Seconds > maxHourlySeconds)
+            {
+                maxHourlySeconds = hourlyTotals[h].Seconds;
+                peakHour = h;
+            }
+        }
+
+        var hourlyBreakdown = new List<HourlyActivityEntry>(24);
+        for (int h = 0; h < 24; h++)
+        {
+            var (sec, cnt) = hourlyTotals[h];
+            hourlyBreakdown.Add(new HourlyActivityEntry
+            {
+                Hour = h,
+                TotalSeconds = sec,
+                SessionCount = cnt,
+                RelativeBarRatio = maxHourlySeconds > 0 ? (double)sec / maxHourlySeconds : 0.0
+            });
+        }
+
         var topGames = gameTotals
             .Where(static kvp => kvp.Value.Seconds > 0)
             .OrderByDescending(static kvp => kvp.Value.Seconds)
@@ -2150,6 +2292,8 @@ public sealed class TactusDb : IDisposable
             PeakDayDateLocal = peakDayDateLocal,
             PeakDaySeconds = peakDaySeconds,
             DayOfWeekBreakdown = breakdown,
+            HourlyBreakdown = hourlyBreakdown,
+            PeakHour = peakHour,
             TopGames = topGames
         };
     }
@@ -2159,7 +2303,7 @@ public sealed class TactusDb : IDisposable
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
             FROM Sessions
             WHERE IsOpen = 1
             ORDER BY Id ASC;
@@ -2182,7 +2326,7 @@ public sealed class TactusDb : IDisposable
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+            SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
             FROM Sessions
             ORDER BY Id ASC;
             """;
@@ -2328,6 +2472,92 @@ public sealed class TactusDb : IDisposable
         };
     }
 
+    public DatabaseOptimizationResult OptimizeDatabase()
+    {
+        var bytesBefore = GetTotalDatabaseBytes();
+        try
+        {
+            using (var conn = OpenConnection())
+            {
+                using (var checkpointCmd = conn.CreateCommand())
+                {
+                    checkpointCmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+                    checkpointCmd.ExecuteNonQuery();
+                }
+
+                using (var vacuumCmd = conn.CreateCommand())
+                {
+                    vacuumCmd.CommandText = "VACUUM;";
+                    vacuumCmd.ExecuteNonQuery();
+                }
+
+                using (var postCheckpointCmd = conn.CreateCommand())
+                {
+                    postCheckpointCmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+                    postCheckpointCmd.ExecuteNonQuery();
+                }
+            }
+
+            var bytesAfter = GetTotalDatabaseBytes();
+            var saved = Math.Max(0L, bytesBefore - bytesAfter);
+            return new DatabaseOptimizationResult
+            {
+                Success = true,
+                Message = saved > 0
+                    ? $"Optimized (saved {FormatCompactBytes(saved)})."
+                    : "Database optimized (already compact).",
+                BytesBefore = bytesBefore,
+                BytesAfter = bytesAfter,
+                SavedBytes = saved
+            };
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6)
+        {
+            var bytesAfter = GetTotalDatabaseBytes();
+            return new DatabaseOptimizationResult
+            {
+                Success = false,
+                Message = "Database is currently busy (background checkpoint). Try again shortly.",
+                BytesBefore = bytesBefore,
+                BytesAfter = bytesAfter,
+                SavedBytes = 0
+            };
+        }
+        catch (SqliteException ex)
+        {
+            var bytesAfter = GetTotalDatabaseBytes();
+            return new DatabaseOptimizationResult
+            {
+                Success = false,
+                Message = $"Optimization failed: {ex.Message}",
+                BytesBefore = bytesBefore,
+                BytesAfter = bytesAfter,
+                SavedBytes = 0
+            };
+        }
+    }
+
+    private long GetTotalDatabaseBytes() =>
+        TryGetFileLength(DatabasePath) +
+        TryGetFileLength(DatabasePath + "-wal") +
+        TryGetFileLength(DatabasePath + "-shm");
+
+    private static string FormatCompactBytes(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB"];
+        double value = Math.Max(0, bytes);
+        int unitIndex = 0;
+        while (value >= 1024 && unitIndex < units.Length - 1)
+        {
+            value /= 1024;
+            unitIndex++;
+        }
+
+        return unitIndex == 0
+            ? $"{(long)value} B"
+            : $"{value.ToString("0.#", CultureInfo.InvariantCulture)} {units[unitIndex]}";
+    }
+
     private static long TryGetFileLength(string path)
     {
         try
@@ -2348,7 +2578,8 @@ public sealed class TactusDb : IDisposable
         string? titleRegex,
         RuleMatchMode matchMode,
         string? iconCachePath,
-        DateTimeOffset? createdAtUtc)
+        DateTimeOffset? createdAtUtc,
+        DateTimeOffset? completedAtUtc)
     {
         cmd.Parameters.AddWithValue("@displayName", game.DisplayName);
         cmd.Parameters.AddWithValue("@exePath", (object?)normalizedPath ?? DBNull.Value);
@@ -2365,6 +2596,7 @@ public sealed class TactusDb : IDisposable
         cmd.Parameters.AddWithValue("@installSizeUpdatedAt", game.InstallSizeUpdatedAtUtc.HasValue ? FormatUtc(game.InstallSizeUpdatedAtUtc.Value) : DBNull.Value);
         cmd.Parameters.AddWithValue("@isTrackingPaused", game.IsTrackingPaused ? 1L : 0L);
         cmd.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
+        cmd.Parameters.AddWithValue("@completedAt", completedAtUtc.HasValue ? FormatUtc(completedAtUtc.Value) : DBNull.Value);
         if (createdAtUtc.HasValue)
             cmd.Parameters.AddWithValue("@createdAt", FormatUtc(createdAtUtc.Value));
     }
@@ -2393,7 +2625,8 @@ public sealed class TactusDb : IDisposable
         InstallSizeBytes = reader.IsDBNull(13) ? null : reader.GetInt64(13),
         InstallSizeUpdatedAtUtc = reader.IsDBNull(14) ? null : ParseUtc(reader.GetString(14)),
         IsTrackingPaused = reader.GetInt64(15) != 0,
-        MatchMode = EnumStorage.ParseRuleMatchMode(reader.GetString(16))
+        MatchMode = EnumStorage.ParseRuleMatchMode(reader.GetString(16)),
+        CompletedAtUtc = reader.IsDBNull(17) ? null : ParseUtc(reader.GetString(17))
     };
 
     private static GameRule ReadGameRule(SqliteDataReader reader) => new()
@@ -2414,7 +2647,8 @@ public sealed class TactusDb : IDisposable
         EndedAtUtc = ParseUtc(reader.GetString(3)),
         DurationSeconds = reader.GetInt64(4),
         IsOpen = reader.GetInt64(5) != 0,
-        EndReason = reader.IsDBNull(6) ? null : EnumStorage.ParseSessionEndReason(reader.GetString(6))
+        EndReason = reader.IsDBNull(6) ? null : EnumStorage.ParseSessionEndReason(reader.GetString(6)),
+        Note = reader.IsDBNull(7) ? null : reader.GetString(7)
     };
 
     public void Dispose()

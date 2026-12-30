@@ -114,6 +114,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Database (tactus.db)" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
@@ -128,8 +129,11 @@
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Journal Mode" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
                         <TextBlock x:Name="JournalModeValue" Grid.Row="3" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
 
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Data Directory" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
-                        <TextBlock x:Name="DataDirValue" Grid.Row="4" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2" />
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Auto-Backups" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
+                        <TextBlock x:Name="AutoBackupsValue" Grid.Row="4" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Data Directory" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
+                        <TextBlock x:Name="DataDirValue" Grid.Row="5" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2" />
                     </Grid>
                 </Border>
 
@@ -202,17 +206,31 @@
                 </Border>
 
                 <DockPanel>
-                    <Button x:Name="CopyReportButton"
-                            DockPanel.Dock="Left"
-                            Content="Copy Report"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Click="CopyReport_Click" />
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="CopyReportButton"
+                                Content="Copy Report"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Click="CopyReport_Click" />
+                        <Button x:Name="OptimizeDbButton"
+                                Content="Optimize DB"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Foreground="{StaticResource AccentPrimaryBrush}"
+                                Margin="8,0,0,0"
+                                Click="OptimizeDb_Click" />
+                    </StackPanel>
                     <Button DockPanel.Dock="Right"
                             Content="Close"
                             Style="{StaticResource PrimaryButtonStyle}"
                             IsDefault="True"
                             IsCancel="True"
                             HorizontalAlignment="Right" />
+                    <TextBlock x:Name="OptimizeFeedbackText"
+                               FontFamily="{StaticResource FontMono}"
+                               FontSize="10.5"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="10,0,10,0"
+                               Visibility="Collapsed" />
                 </DockPanel>
             </StackPanel>
         </StackPanel>

@@ -19,14 +19,14 @@ public sealed class ExportService
     public string ExportSessionsCsv(bool includeHidden = false)
     {
         var sb = new StringBuilder();
-        sb.Append("GameName,Developer,Status,StartedAtLocal,EndedAtLocal,DurationSeconds,DurationFormatted,SessionStatus,EndReason\r\n");
+        sb.Append("GameName,Developer,Status,StartedAtLocal,EndedAtLocal,DurationSeconds,DurationFormatted,SessionStatus,EndReason,Note\r\n");
 
         var includeHiddenParam = includeHidden ? 1L : 0L;
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT g.DisplayName, g.Developer, g.Status,
-                   s.StartedAtUtc, s.EndedAtUtc, s.DurationSeconds, s.IsOpen, s.EndReason
+                   s.StartedAtUtc, s.EndedAtUtc, s.DurationSeconds, s.IsOpen, s.EndReason, s.Note
             FROM Sessions s
             INNER JOIN Games g ON g.Id = s.GameId
             WHERE (@includeHidden = 1 OR g.IsHidden = 0)
@@ -45,6 +45,7 @@ public sealed class ExportService
             var durationSeconds = reader.GetInt64(5);
             var isOpen = reader.GetInt64(6) != 0;
             var endReason = reader.IsDBNull(7) ? string.Empty : reader.GetString(7);
+            var note = reader.IsDBNull(8) ? string.Empty : reader.GetString(8);
 
             var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, _localTimeZone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             var endedLocal = TimeZoneInfo.ConvertTime(endedUtc, _localTimeZone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
@@ -57,7 +58,8 @@ public sealed class ExportService
             sb.Append(durationSeconds.ToString(CultureInfo.InvariantCulture)).Append(',');
             sb.Append(EscapeCsv(FormatDuration(durationSeconds))).Append(',');
             sb.Append(isOpen ? "Open" : "Closed").Append(',');
-            sb.Append(EscapeCsv(endReason)).Append("\r\n");
+            sb.Append(EscapeCsv(endReason)).Append(',');
+            sb.Append(EscapeCsv(note)).Append("\r\n");
         }
 
         return sb.ToString();
@@ -144,6 +146,11 @@ public sealed class ExportService
             ? $"{recap.PeakDayDateLocal.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} ({FormatDuration(recap.PeakDaySeconds)})"
             : "—";
         sb.AppendLine($"- **Peak Day:** {peakDayText}");
+
+        var peakHourText = recap.PeakHour.HasValue
+            ? $"{recap.PeakHour.Value:D2}:00–{recap.PeakHour.Value:D2}:59"
+            : "—";
+        sb.AppendLine($"- **Peak Hour:** {peakHourText}");
         sb.AppendLine();
         sb.AppendLine("## Weekly Rhythm (Mon–Sun)");
         sb.AppendLine();
@@ -157,6 +164,41 @@ public sealed class ExportService
             sb.Append(FormatDuration(day.TotalSeconds)).Append(" | ");
             sb.Append(day.SessionCount.ToString(CultureInfo.InvariantCulture)).Append(" | ");
             sb.Append(FormatSharePercent(day.ShareRatio)).AppendLine(" |");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("## Time of Day");
+        sb.AppendLine();
+        sb.AppendLine("| Block | Playtime | Sessions | Share |");
+        sb.AppendLine("| --- | ---: | ---: | ---: |");
+
+        (string Label, int StartHour, int EndHour)[] timeBlocks =
+        [
+            ("Night (00–05)", 0, 5),
+            ("Morning (06–11)", 6, 11),
+            ("Afternoon (12–17)", 12, 17),
+            ("Evening (18–23)", 18, 23)
+        ];
+
+        foreach (var block in timeBlocks)
+        {
+            long blockSeconds = 0;
+            int blockSessions = 0;
+            foreach (var h in recap.HourlyBreakdown)
+            {
+                if (h.Hour >= block.StartHour && h.Hour <= block.EndHour)
+                {
+                    blockSeconds += h.TotalSeconds;
+                    blockSessions += h.SessionCount;
+                }
+            }
+
+            var blockShare = recap.TotalSeconds > 0 ? (double)blockSeconds / recap.TotalSeconds : 0.0;
+            sb.Append("| ");
+            sb.Append(block.Label).Append(" | ");
+            sb.Append(FormatDuration(blockSeconds)).Append(" | ");
+            sb.Append(blockSessions.ToString(CultureInfo.InvariantCulture)).Append(" | ");
+            sb.Append(FormatSharePercent(blockShare)).AppendLine(" |");
         }
 
         sb.AppendLine();

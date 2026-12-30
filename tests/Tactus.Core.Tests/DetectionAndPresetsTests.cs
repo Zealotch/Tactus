@@ -260,7 +260,7 @@ public sealed class DetectionAndPresetsTests
             db.Initialize();
             db.Initialize();
 
-            Assert.Equal(5, db.GetSchemaVersion());
+            Assert.Equal(TactusDb.CurrentSchemaVersion, db.GetSchemaVersion());
             var g1 = db.GetGameById(1)!;
             var g2 = db.GetGameById(2)!;
             Assert.Equal(RuleMatchMode.Executable, g1.MatchMode);

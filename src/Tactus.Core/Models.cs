@@ -108,6 +108,7 @@ public sealed record Game
     public DateTimeOffset CreatedAtUtc { get; init; }
     public long? InstallSizeBytes { get; init; }
     public DateTimeOffset? InstallSizeUpdatedAtUtc { get; init; }
+    public DateTimeOffset? CompletedAtUtc { get; init; }
 }
 
 public sealed record Session
@@ -119,6 +120,7 @@ public sealed record Session
     public long DurationSeconds { get; init; }
     public bool IsOpen { get; init; } = true;
     public SessionEndReason? EndReason { get; init; }
+    public string? Note { get; init; }
 }
 
 public sealed record GameSummary
@@ -247,6 +249,14 @@ public sealed record WeekdayActivityEntry
     public double RelativeBarRatio { get; init; }
 }
 
+public sealed record HourlyActivityEntry
+{
+    public int Hour { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public double RelativeBarRatio { get; init; }
+}
+
 public sealed record PeriodRecap
 {
     public DateOnly StartDateLocal { get; init; }
@@ -264,5 +274,24 @@ public sealed record PeriodRecap
     public DateOnly? PeakDayDateLocal { get; init; }
     public long PeakDaySeconds { get; init; }
     public IReadOnlyList<WeekdayActivityEntry> DayOfWeekBreakdown { get; init; } = [];
+    public IReadOnlyList<HourlyActivityEntry> HourlyBreakdown { get; init; } = [];
+    public int? PeakHour { get; init; }
     public IReadOnlyList<TopGameEntry> TopGames { get; init; } = [];
+}
+
+public sealed record AutoBackupResult
+{
+    public bool CreatedNew { get; init; }
+    public int SnapshotCount { get; init; }
+    public string? LatestBackupPath { get; init; }
+    public DateTimeOffset? LatestBackupAtUtc { get; init; }
+}
+
+public sealed record DatabaseOptimizationResult
+{
+    public bool Success { get; init; }
+    public required string Message { get; init; }
+    public long BytesBefore { get; init; }
+    public long BytesAfter { get; init; }
+    public long SavedBytes { get; init; }
 }

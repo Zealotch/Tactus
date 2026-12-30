@@ -305,7 +305,10 @@
                                     <RadioButton Content="Standard .exe"
                                                  Style="{StaticResource SegmentedRadioButtonStyle}"
                                                  IsChecked="{Binding IsStandardMode}" />
-                                    <RadioButton Content="Emulator Regex"
+                                    <RadioButton Content="Folder"
+                                                 Style="{StaticResource SegmentedRadioButtonStyle}"
+                                                 IsChecked="{Binding IsFolderMode}" />
+                                    <RadioButton Content="Emulator / Title"
                                                  Style="{StaticResource SegmentedRadioButtonStyle}"
                                                  IsChecked="{Binding IsEmulatorMode}" />
                                 </StackPanel>
@@ -329,25 +332,96 @@
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock Text="Executable Path (.exe)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
-                            <DockPanel Margin="0,0,0,12">
-                                <Button DockPanel.Dock="Right"
-                                        Content="Browse..."
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Click="BrowseExe_Click"
-                                        Margin="8,0,0,0" />
-                                <TextBox Text="{Binding ManualExePath, UpdateSourceTrigger=PropertyChanged}"
+                            <!-- MODE 1: STANDARD .EXE -->
+                            <StackPanel Visibility="{Binding IsStandardMode, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Executable Path (.exe) *" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                <DockPanel Margin="0,0,0,12">
+                                    <Button DockPanel.Dock="Right"
+                                            Content="Browse..."
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Click="BrowseExe_Click"
+                                            Margin="8,0,0,0" />
+                                    <TextBox Text="{Binding ManualExePath, UpdateSourceTrigger=PropertyChanged}"
+                                             FontFamily="{StaticResource FontMono}"
+                                             FontSize="12" />
+                                </DockPanel>
+
+                                <TextBlock Text="Executable Name (derived automatically)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                <TextBox Text="{Binding ManualExeName, UpdateSourceTrigger=PropertyChanged}"
                                          FontFamily="{StaticResource FontMono}"
-                                         FontSize="12" />
-                            </DockPanel>
+                                         FontSize="12"
+                                         Margin="0,0,0,14" />
+                            </StackPanel>
 
-                            <TextBlock Text="Executable Name (e.g. rpcs3.exe)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
-                            <TextBox Text="{Binding ManualExeName, UpdateSourceTrigger=PropertyChanged}"
-                                     FontFamily="{StaticResource FontMono}"
-                                     FontSize="12"
-                                     Margin="0,0,0,14" />
+                            <!-- MODE 2: FOLDER -->
+                            <StackPanel Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Game Folder Path *" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                <DockPanel Margin="0,0,0,12">
+                                    <Button DockPanel.Dock="Right"
+                                            Content="Browse Folder..."
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Click="BrowseManualFolder_Click"
+                                            Margin="8,0,0,0" />
+                                    <TextBox Text="{Binding ManualFolderPath, UpdateSourceTrigger=PropertyChanged}"
+                                             FontFamily="{StaticResource FontMono}"
+                                             FontSize="12" />
+                                </DockPanel>
 
+                                <Border Background="{StaticResource BgSurfaceBrush}"
+                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="12,9"
+                                        Margin="0,0,0,16">
+                                    <TextBlock Text="Tracks any valid game executable inside this folder and its subfolders. Crash reporters, uninstallers, redists, WebView helpers, and updaters are excluded automatically."
+                                               FontSize="11.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" />
+                                </Border>
+                            </StackPanel>
+
+                            <!-- MODE 3: EMULATOR / TITLE -->
                             <StackPanel Visibility="{Binding IsEmulatorMode, Converter={StaticResource BoolToVis}}">
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Emulator Preset (offline)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                        <ComboBox ItemsSource="{Binding EmulatorPresetOptions}"
+                                                  SelectedItem="{Binding SelectedEmulatorPreset}"
+                                                  FontSize="12" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
+                                        <Button Content="Pick Running Window..."
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="PickWindow_Click"
+                                                Padding="12,6" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock Text="Executable Path (optional)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                <DockPanel Margin="0,0,0,12">
+                                    <Button DockPanel.Dock="Right"
+                                            Content="Browse..."
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Click="BrowseExe_Click"
+                                            Margin="8,0,0,0" />
+                                    <TextBox Text="{Binding ManualExePath, UpdateSourceTrigger=PropertyChanged}"
+                                             FontFamily="{StaticResource FontMono}"
+                                             FontSize="12" />
+                                </DockPanel>
+
+                                <TextBlock Text="Emulator Executable Name * (e.g. rpcs3.exe, pcsx2-qt.exe)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                <TextBox Text="{Binding ManualExeName, UpdateSourceTrigger=PropertyChanged}"
+                                         FontFamily="{StaticResource FontMono}"
+                                         FontSize="12"
+                                         Margin="0,0,0,12" />
+
                                 <TextBlock Text="Title Regex Pattern *" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
                                 <TextBox Text="{Binding ManualTitleRegex, UpdateSourceTrigger=PropertyChanged}"
                                          FontFamily="{StaticResource FontMono}"

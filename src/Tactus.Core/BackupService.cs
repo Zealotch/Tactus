@@ -113,6 +113,7 @@ public sealed class BackupService
                     game.MatchMode);
                 var iconCachePath = PathNormalizer.ValidateIconCachePath(game.IconCachePath);
                 var createdAt = game.CreatedAtUtc.ToUniversalTime();
+                var completedAt = game.CompletedAtUtc?.ToUniversalTime();
 
                 using var insertGame = conn.CreateCommand();
                 insertGame.Transaction = tx;
@@ -120,16 +121,16 @@ public sealed class BackupService
                     INSERT INTO Games (
                         Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                         ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                        InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode
+                        InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
                     )
                     VALUES (
                         @id, @displayName, @exePath, @exeName, @titleRegex, @developer,
                         @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
-                        @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode
+                        @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode, @completedAt
                     );
                     """;
                 insertGame.Parameters.AddWithValue("@id", game.Id);
-                TactusDb.BindGameParameters(insertGame, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAt);
+                TactusDb.BindGameParameters(insertGame, game, normalizedPath, normalizedExeName, titleRegex, matchMode, iconCachePath, createdAt, completedAt);
                 insertGame.ExecuteNonQuery();
 
                 gameDefaults[game.Id] = (normalizedPath, normalizedExeName, titleRegex, matchMode);
@@ -190,15 +191,16 @@ public sealed class BackupService
                 var normalizedEndReason = session.IsOpen
                     ? session.EndReason ?? SessionEndReason.CrashRecovery
                     : session.EndReason;
+                var normalizedNote = TactusDb.NormalizeSessionNote(session.Note);
 
                 using var insertSession = conn.CreateCommand();
                 insertSession.Transaction = tx;
                 insertSession.CommandText = """
                     INSERT INTO Sessions (
-                        Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason
+                        Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
                     )
                     VALUES (
-                        @id, @gameId, @startedAt, @endedAt, @duration, @isOpen, @endReason
+                        @id, @gameId, @startedAt, @endedAt, @duration, @isOpen, @endReason, @note
                     );
                     """;
                 insertSession.Parameters.AddWithValue("@id", session.Id);
@@ -208,6 +210,7 @@ public sealed class BackupService
                 insertSession.Parameters.AddWithValue("@duration", session.DurationSeconds);
                 insertSession.Parameters.AddWithValue("@isOpen", 0L);
                 insertSession.Parameters.AddWithValue("@endReason", (object?)normalizedEndReason?.ToDbString() ?? DBNull.Value);
+                insertSession.Parameters.AddWithValue("@note", (object?)normalizedNote ?? DBNull.Value);
                 insertSession.ExecuteNonQuery();
             }
 
@@ -336,6 +339,15 @@ public sealed class BackupService
                 throw new InvalidDataException($"Session {session.Id} has negative duration.");
             if (session.EndReason.HasValue)
                 _ = session.EndReason.Value.ToDbString();
+
+            try
+            {
+                _ = TactusDb.NormalizeSessionNote(session.Note);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new InvalidDataException($"Session {session.Id} has invalid Note.", ex);
+            }
         }
     }
 

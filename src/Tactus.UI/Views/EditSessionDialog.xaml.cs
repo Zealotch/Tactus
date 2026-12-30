@@ -10,18 +10,20 @@ public partial class EditSessionDialog : Window
 {
     private bool _updatingBoxes;
 
-    public EditSessionDialog(string gameDisplayName, string startedText, long originalDurationSeconds)
+    public EditSessionDialog(string gameDisplayName, string startedText, long originalDurationSeconds, string? originalNote = null)
     {
         InitializeComponent();
         GameNameText.Text = gameDisplayName;
         StartedText.Text = startedText;
         OriginalDurationText.Text = Formatters.FormatLiveSessionDuration(originalDurationSeconds);
+        NoteBox.Text = originalNote ?? string.Empty;
 
         SetBoxesFromSeconds(originalDurationSeconds);
         UpdateQuickTrimButtons();
     }
 
     public long ResultDurationSeconds { get; private set; }
+    public string? ResultNote { get; private set; }
 
     private void SetBoxesFromSeconds(long totalSeconds)
     {
@@ -121,7 +123,9 @@ public partial class EditSessionDialog : Window
             return;
         }
 
+        var trimmedNote = NoteBox.Text.Trim();
         ResultDurationSeconds = totalSeconds;
+        ResultNote = string.IsNullOrWhiteSpace(trimmedNote) ? null : trimmedNote;
         DialogResult = true;
     }
 }

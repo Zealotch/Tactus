@@ -324,7 +324,7 @@ public partial class MainWindow : Window
         };
 
         if (dialog.ShowDialog() == true)
-            await _viewModel.AddManualSessionAsync(dialog.ResultStartedAt, dialog.ResultDurationSeconds);
+            await _viewModel.AddManualSessionAsync(dialog.ResultStartedAt, dialog.ResultDurationSeconds, dialog.ResultNote);
     }
 
     private async void EditSession_Requested(object? sender, SessionItemViewModel session)
@@ -335,13 +335,14 @@ public partial class MainWindow : Window
         var dialog = new EditSessionDialog(
             _viewModel.SelectedGameItem.DisplayName,
             session.StartedText,
-            session.DurationSeconds)
+            session.DurationSeconds,
+            session.Note)
         {
             Owner = this
         };
 
         if (dialog.ShowDialog() == true)
-            await _viewModel.EditSessionDurationAsync(session, dialog.ResultDurationSeconds);
+            await _viewModel.EditSessionAsync(session, dialog.ResultDurationSeconds, dialog.ResultNote);
     }
 
     private async void DeleteSession_Requested(object? sender, SessionItemViewModel session)

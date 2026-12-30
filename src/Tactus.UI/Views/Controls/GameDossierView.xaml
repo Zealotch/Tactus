@@ -341,13 +341,14 @@
                                                                 </Style.Triggers>
                                                             </Style>
                                                         </Border.Style>
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="134" />
-                                                                <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="100" />
-                                                                <ColumnDefinition Width="46" />
-                                                            </Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="134" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="100" />
+                                                                    <ColumnDefinition Width="46" />
+                                                                </Grid.ColumnDefinitions>
 
                                                             <TextBlock Grid.Column="0"
                                                                        Text="{Binding StartedText}"
@@ -505,7 +506,16 @@
                                                                     </Button.Foreground>
                                                                 </Button>
                                                             </StackPanel>
-                                                        </Grid>
+                                                            </Grid>
+
+                                                            <TextBlock Text="{Binding Note}"
+                                                                       ToolTip="{Binding Note}"
+                                                                       FontSize="11"
+                                                                       Foreground="{StaticResource TextMutedBrush}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       Margin="0,4,10,0"
+                                                                       Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
+                                                        </StackPanel>
                                                     </Border>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -725,6 +735,12 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Status" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
                                 <ComboBox ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding EditStatus}" HorizontalAlignment="Stretch" />
+                                <TextBlock Text="{Binding CompletedAtBadgeText}"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="10.5"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           Margin="2,4,0,0"
+                                           Visibility="{Binding HasCompletedAt, Converter={StaticResource BoolToVis}}" />
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">

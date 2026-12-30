@@ -230,7 +230,7 @@ public sealed class FoundationV02Tests
         var csvVisible = exporter.ExportSessionsCsv(includeHidden: false);
         var lines = csvVisible.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, lines.Length);
-        Assert.Equal("GameName,Developer,Status,StartedAtLocal,EndedAtLocal,DurationSeconds,DurationFormatted,SessionStatus,EndReason", lines[0]);
+        Assert.Equal("GameName,Developer,Status,StartedAtLocal,EndedAtLocal,DurationSeconds,DurationFormatted,SessionStatus,EndReason,Note", lines[0]);
         Assert.Contains("\"Game, \"\"Special\"\" Edition\"", lines[1]);
         Assert.Contains("\"Studio, Inc.\"", lines[1]);
         Assert.Contains(",3660,1h 1m,Closed,Manual", lines[1]);

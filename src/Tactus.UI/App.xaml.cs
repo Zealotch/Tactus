@@ -41,7 +41,8 @@ public partial class App : Application
             daemonBridge,
             iconCacheService,
             folderScanService,
-            runningProcessService);
+            runningProcessService,
+            paths.DataDirectory);
 
         var noAutoDaemon = e.Args.Any(arg =>
             string.Equals(arg, "--no-auto-daemon", StringComparison.OrdinalIgnoreCase));

@@ -49,6 +49,28 @@ public partial class AddGamesWindow : Window
             await _viewModel.ApplyBrowsedExeAsync(dialog.FileName);
     }
 
+    private void BrowseManualFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Select Game Folder to Track"
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+            _viewModel.ApplyBrowsedFolder(dialog.FolderName);
+    }
+
+    private void PickWindow_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new LiveWindowPickerDialog
+        {
+            Owner = this
+        };
+
+        if (picker.ShowDialog() == true && picker.SelectedWindow is { } chosen)
+            _viewModel.ApplyPickedWindow(chosen.ProcessName, chosen.ExecutablePath, chosen.WindowTitle);
+    }
+
     private void ActiveTitleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (sender is ComboBox combo && combo.SelectedItem is string title)

@@ -107,6 +107,12 @@
                     <TextBlock Grid.Column="3" Text="minutes" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
                 </Grid>
 
+                <TextBlock Text="Note (optional)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,5" />
+                <TextBox x:Name="NoteBox"
+                         MaxLength="240"
+                         FontSize="12"
+                         Margin="0,0,0,10" />
+
                 <TextBlock x:Name="ErrorText"
                            Foreground="#F38B8B"
                            FontSize="12"

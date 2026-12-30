@@ -66,6 +66,13 @@ public sealed class ProcessCandidateItem : ObservableObject
     }
 }
 
+public sealed class EmulatorPresetChoice(string label, string? exeName)
+{
+    public string Label { get; } = label;
+    public string? ExeName { get; } = exeName;
+    public override string ToString() => Label;
+}
+
 public sealed class AddGamesViewModel : ObservableObject, IDisposable
 {
     private readonly TactusDb _db;
@@ -95,11 +102,13 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     private bool _isLoadingProcesses;
     private ProcessCandidateItem? _selectedProcessItem;
 
-    private bool _isEmulatorMode;
+    private RuleMatchMode _manualRuleMode = RuleMatchMode.Executable;
+    private EmulatorPresetChoice? _selectedEmulatorPreset;
     private string _manualDisplayName = string.Empty;
     private string _manualDeveloper = string.Empty;
     private string _manualExePath = string.Empty;
     private string _manualExeName = string.Empty;
+    private string _manualFolderPath = string.Empty;
     private string _manualTitleRegex = string.Empty;
     private string _sampleWindowTitle = string.Empty;
     private string _regexTestResultText = string.Empty;
@@ -118,6 +127,15 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         _folderScanService = folderScanService;
         _runningProcessService = runningProcessService;
 
+        var presets = new List<EmulatorPresetChoice>
+        {
+            new("Custom emulator / process...", null)
+        };
+        foreach (var preset in EmulatorPresets.All)
+            presets.Add(new($"{preset.Name} ({preset.ExeName})", preset.ExeName));
+        EmulatorPresetOptions = presets;
+        _selectedEmulatorPreset = presets[0];
+
         SelectAllVisibleFolderCommand = new RelayCommand(SelectAllVisibleFolder, () => FilteredFolderCandidates.Count > 0);
         ClearFolderSelectionCommand = new RelayCommand(ClearFolderSelection, () => SelectedFolderCount > 0);
         AddSelectedFolderCommand = new AsyncRelayCommand(AddSelectedFolderAsync, () => SelectedFolderCount > 0 && !IsBusy);
@@ -134,6 +152,7 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public ObservableCollection<ScanCandidateItem> FilteredFolderCandidates { get; } = [];
     public ObservableCollection<ProcessCandidateItem> FilteredProcesses { get; } = [];
     public ObservableCollection<string> ActiveTitlesForExe { get; } = [];
+    public IReadOnlyList<EmulatorPresetChoice> EmulatorPresetOptions { get; }
     public bool HasActiveTitlesForExe => ActiveTitlesForExe.Count > 0;
 
     public RelayCommand SelectAllVisibleFolderCommand { get; }
@@ -250,14 +269,16 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public int SelectedProcessCount => _allProcessCandidates.Count(p => p.IsSelected);
     public string AddSelectedProcessesLabel => $"Add Selected ({SelectedProcessCount})";
 
-    public bool IsEmulatorMode
+    public RuleMatchMode ManualRuleMode
     {
-        get => _isEmulatorMode;
+        get => _manualRuleMode;
         set
         {
-            if (SetProperty(ref _isEmulatorMode, value))
+            if (SetProperty(ref _manualRuleMode, value))
             {
                 OnPropertyChanged(nameof(IsStandardMode));
+                OnPropertyChanged(nameof(IsFolderMode));
+                OnPropertyChanged(nameof(IsEmulatorMode));
                 EvaluateRegexTest();
             }
         }
@@ -265,8 +286,50 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
 
     public bool IsStandardMode
     {
-        get => !_isEmulatorMode;
-        set => IsEmulatorMode = !value;
+        get => _manualRuleMode == RuleMatchMode.Executable;
+        set
+        {
+            if (value)
+                ManualRuleMode = RuleMatchMode.Executable;
+        }
+    }
+
+    public bool IsFolderMode
+    {
+        get => _manualRuleMode == RuleMatchMode.Folder;
+        set
+        {
+            if (value)
+                ManualRuleMode = RuleMatchMode.Folder;
+        }
+    }
+
+    public bool IsEmulatorMode
+    {
+        get => _manualRuleMode == RuleMatchMode.TitleRegex;
+        set
+        {
+            if (value)
+                ManualRuleMode = RuleMatchMode.TitleRegex;
+            else if (_manualRuleMode == RuleMatchMode.TitleRegex)
+                ManualRuleMode = RuleMatchMode.Executable;
+        }
+    }
+
+    public EmulatorPresetChoice? SelectedEmulatorPreset
+    {
+        get => _selectedEmulatorPreset;
+        set
+        {
+            if (SetProperty(ref _selectedEmulatorPreset, value) && value?.ExeName is { Length: > 0 } exeName)
+                ManualExeName = exeName.ToLowerInvariant();
+        }
+    }
+
+    public string ManualFolderPath
+    {
+        get => _manualFolderPath;
+        set => SetProperty(ref _manualFolderPath, value);
     }
 
     public string ManualDisplayName
@@ -428,6 +491,57 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
             ManualDisplayName = metadata.DisplayName;
         if (string.IsNullOrWhiteSpace(ManualDeveloper) && !string.IsNullOrWhiteSpace(metadata.Developer))
             ManualDeveloper = metadata.Developer;
+    }
+
+    public void ApplyBrowsedFolder(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+            return;
+
+        ManualFolderPath = folderPath.Trim();
+        if (string.IsNullOrWhiteSpace(ManualDisplayName))
+        {
+            var trimmed = Path.TrimEndingDirectorySeparator(ManualFolderPath);
+            var folderName = Path.GetFileName(trimmed);
+            if (!string.IsNullOrWhiteSpace(folderName))
+                ManualDisplayName = folderName;
+        }
+    }
+
+    public void ApplyPickedWindow(string processName, string? executablePath, string windowTitle)
+    {
+        ManualRuleMode = RuleMatchMode.TitleRegex;
+        ManualExeName = processName;
+        if (!string.IsNullOrWhiteSpace(executablePath))
+            ManualExePath = executablePath;
+        SampleWindowTitle = windowTitle;
+
+        var safeRegex = EmulatorPresets.BuildSafeTitleRegex(windowTitle, processName);
+        ManualTitleRegex = safeRegex;
+
+        var matchingPreset = EmulatorPresetOptions.FirstOrDefault(p =>
+            p.ExeName is not null && string.Equals(p.ExeName, processName, StringComparison.OrdinalIgnoreCase));
+        _selectedEmulatorPreset = matchingPreset ?? EmulatorPresetOptions[0];
+        OnPropertyChanged(nameof(SelectedEmulatorPreset));
+
+        if (string.IsNullOrWhiteSpace(ManualDisplayName))
+        {
+            string suggestedName;
+            try
+            {
+                suggestedName = Regex.Unescape(safeRegex).Trim();
+            }
+            catch (ArgumentException)
+            {
+                suggestedName = windowTitle.Trim();
+            }
+
+            ManualDisplayName = string.IsNullOrWhiteSpace(suggestedName) ? windowTitle.Trim() : suggestedName;
+        }
+
+        RefreshActiveTitlesForExe();
+        EvaluateRegexTest();
+        StatusMessage = $"Picked window from {processName}.";
     }
 
     private void ApplyFolderFilter()
@@ -674,9 +788,7 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     {
         var displayName = ManualDisplayName.Trim();
         var developer = string.IsNullOrWhiteSpace(ManualDeveloper) ? null : ManualDeveloper.Trim();
-        var exePath = string.IsNullOrWhiteSpace(ManualExePath) ? null : ManualExePath.Trim();
-        var exeName = ManualExeName.Trim();
-        var titleRegex = IsEmulatorMode ? ManualTitleRegex : null;
+        var mode = ManualRuleMode;
 
         if (string.IsNullOrWhiteSpace(displayName))
         {
@@ -684,24 +796,55 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (IsEmulatorMode)
+        string? exePath;
+        string exeName;
+        string? titleRegex;
+
+        if (mode == RuleMatchMode.Folder)
         {
+            var folderPath = ManualFolderPath.Trim();
+            if (string.IsNullOrWhiteSpace(folderPath))
+            {
+                StatusMessage = "Game folder path is required for Folder mode.";
+                return;
+            }
+
+            exePath = folderPath;
+            exeName = PathNormalizer.NormalizeFolderDisplayName(folderPath);
+            titleRegex = null;
+        }
+        else if (mode == RuleMatchMode.TitleRegex)
+        {
+            exePath = string.IsNullOrWhiteSpace(ManualExePath) ? null : ManualExePath.Trim();
+            exeName = ManualExeName.Trim();
+            titleRegex = ManualTitleRegex;
+
             if (string.IsNullOrWhiteSpace(exeName))
             {
-                StatusMessage = "Executable name (e.g. rpcs3.exe) is required for Emulator mode.";
+                StatusMessage = "Executable name (e.g. rpcs3.exe) is required for Emulator / Title mode.";
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(titleRegex))
             {
-                StatusMessage = "TitleRegex is required for Emulator mode.";
+                StatusMessage = "TitleRegex is required for Emulator / Title mode.";
                 return;
             }
         }
-        else if (string.IsNullOrWhiteSpace(exePath))
+        else
         {
-            StatusMessage = "Executable path is required for Standard mode.";
-            return;
+            exePath = string.IsNullOrWhiteSpace(ManualExePath) ? null : ManualExePath.Trim();
+            exeName = ManualExeName.Trim();
+            titleRegex = null;
+
+            if (string.IsNullOrWhiteSpace(exePath))
+            {
+                StatusMessage = "Executable path is required for Standard mode.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(exeName))
+                exeName = Path.GetFileName(exePath);
         }
 
         IsBusy = true;
@@ -712,16 +855,15 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
                 DisplayName = displayName,
                 Developer = developer,
                 ExePath = exePath,
-                ExeName = string.IsNullOrWhiteSpace(exeName) && exePath is not null
-                    ? Path.GetFileName(exePath)
-                    : exeName,
+                ExeName = exeName,
                 TitleRegex = titleRegex,
+                MatchMode = mode,
                 CreatedAtUtc = DateTimeOffset.UtcNow
             };
 
             var gameId = await Task.Run(() => _db.InsertGame(game));
 
-            if (!string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
+            if (mode != RuleMatchMode.Folder && !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
             {
                 var iconFile = await _iconCacheService.ExtractAndCacheIconAsync(exePath);
                 if (iconFile is not null)
@@ -741,8 +883,14 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
 
             ManualDisplayName = string.Empty;
             ManualDeveloper = string.Empty;
-            if (IsEmulatorMode)
+            if (mode == RuleMatchMode.TitleRegex)
+            {
                 ManualTitleRegex = string.Empty;
+            }
+            else if (mode == RuleMatchMode.Folder)
+            {
+                ManualFolderPath = string.Empty;
+            }
             else
             {
                 ManualExePath = string.Empty;

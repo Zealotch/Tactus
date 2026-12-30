@@ -7,10 +7,12 @@ public sealed class DataPaths
     public const string PortableFlagFileName = "portable.flag";
     public const string DatabaseFileName = "tactus.db";
     public const string IconsFolderName = "icons";
+    public const string BackupsFolderName = "backups";
 
     public string DataDirectory { get; }
     public string DatabasePath { get; }
     public string IconsDirectory { get; }
+    public string BackupsDirectory { get; }
     public bool IsPortable { get; }
 
     public DataPaths(string? overrideDirectory = null)
@@ -47,6 +49,7 @@ public sealed class DataPaths
 
         DatabasePath = Path.Combine(DataDirectory, DatabaseFileName);
         IconsDirectory = Path.Combine(DataDirectory, IconsFolderName);
+        BackupsDirectory = Path.Combine(DataDirectory, BackupsFolderName);
     }
 
     public void EnsureDirectoriesExist()

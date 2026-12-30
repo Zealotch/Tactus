@@ -32,6 +32,7 @@ public enum RecapPeriodMode
 public sealed class GameListItemViewModel : ObservableObject
 {
     private BitmapSource? _icon;
+    private long _liveExtraSeconds;
 
     public GameListItemViewModel(GameSummary summary, BitmapSource? icon)
     {
@@ -53,6 +54,18 @@ public sealed class GameListItemViewModel : ObservableObject
             }
         };
     }
+
+    public void SetLiveExtraSeconds(long extraSeconds)
+    {
+        var clamped = Math.Max(0L, extraSeconds);
+        if (_liveExtraSeconds == clamped)
+            return;
+
+        _liveExtraSeconds = clamped;
+        OnPropertyChanged(nameof(TotalSeconds));
+        OnPropertyChanged(nameof(TotalPlaytimeText));
+    }
+
     public long Id => Game.Id;
     public string DisplayName => Game.DisplayName;
     public string ExeName => Game.ExeName;
@@ -62,9 +75,9 @@ public sealed class GameListItemViewModel : ObservableObject
     public bool IsHidden => Game.IsHidden;
     public bool IsTrackingPaused => Game.IsTrackingPaused;
     public bool IsCurrentlyPlaying => Summary.IsCurrentlyPlaying;
-    public long TotalSeconds => Summary.TotalSeconds;
+    public long TotalSeconds => Summary.TotalSeconds + _liveExtraSeconds;
     public DateTimeOffset? LastPlayedUtc => Summary.LastPlayedUtc;
-    public string TotalPlaytimeText => Formatters.FormatDuration(Summary.TotalSeconds);
+    public string TotalPlaytimeText => Formatters.FormatDuration(TotalSeconds);
     public string LastPlayedText => Formatters.FormatLastPlayed(Summary.LastPlayedUtc);
 
     public BitmapSource? Icon
@@ -85,11 +98,12 @@ public sealed class SessionItemViewModel : ObservableObject
         StartedAtUtc = session.StartedAtUtc;
         DurationSeconds = session.DurationSeconds;
         StartedText = Formatters.FormatLocalDateTime(session.StartedAtUtc);
+        Note = session.Note;
         IsOpen = session.IsOpen;
         CanDelete = !session.IsOpen;
         CanEdit = !session.IsOpen;
         DeleteToolTip = session.IsOpen ? "Cannot delete active session" : "Delete session";
-        EditToolTip = session.IsOpen ? "Cannot edit active session" : "Edit / trim session duration";
+        EditToolTip = session.IsOpen ? "Cannot edit active session" : "Edit duration / note";
         StatusText = session.IsOpen
             ? "Open"
             : session.EndReason?.ToString() ?? "Closed";
@@ -119,6 +133,8 @@ public sealed class SessionItemViewModel : ObservableObject
     public DateTimeOffset StartedAtUtc { get; }
     public long DurationSeconds { get; }
     public string StartedText { get; }
+    public string? Note { get; }
+    public bool HasNote => !string.IsNullOrWhiteSpace(Note);
     public string DurationText
     {
         get => _durationText;
@@ -160,8 +176,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly IconCacheService _iconCacheService;
     private readonly FolderScanService _folderScanService;
     private readonly RunningProcessService _runningProcessService;
+    private readonly string _dataDirectory;
 
     private List<GameListItemViewModel> _allGames = [];
+    private List<Session> _activeOpenSessions = [];
     private readonly List<Session> _loadedSessions = [];
     private int _totalSessionCount;
     private GameListItemViewModel? _selectedGameItem;
@@ -182,6 +200,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isDisposed;
     private long _baseDetailRecordedSeconds;
     private long _baseDetailManualOffsetSeconds;
+    private long _baseDetailLast7DaysSeconds;
+    private long _baseDetailLast30DaysSeconds;
+    private bool _hasOverviewBase;
+    private long _baseOverviewRecordedSeconds;
+    private long _baseOverviewManualOffsetSeconds;
+    private long _baseOverviewLast7DaysSeconds;
+    private long _baseOverviewLast30DaysSeconds;
     private bool _isLoadingDetail;
     private bool _suppressDetailAutoLoad;
 
@@ -219,6 +244,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isSelectedPlaying;
     private bool _isSelectedTrackingPaused;
     private bool _isSelectedPossibleBootstrapper;
+    private string _completedAtBadgeText = string.Empty;
+    private bool _hasCompletedAt;
 
     private string _ruleExePath = string.Empty;
     private string _ruleExeName = string.Empty;
@@ -257,6 +284,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _recapLongestStreakText = "—";
     private string _recapPeakDayText = "—";
     private string _recapPeakDaySubText = string.Empty;
+    private string _recapPeakHourSummaryText = "—";
 
     public MainViewModel(
         TactusDb db,
@@ -264,7 +292,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DaemonBridge daemonBridge,
         IconCacheService iconCacheService,
         FolderScanService folderScanService,
-        RunningProcessService runningProcessService)
+        RunningProcessService runningProcessService,
+        string dataDirectory)
     {
         _db = db;
         _backupService = backupService;
@@ -272,6 +301,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _iconCacheService = iconCacheService;
         _folderScanService = folderScanService;
         _runningProcessService = runningProcessService;
+        _dataDirectory = dataDirectory;
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync());
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => !IsDaemonRunning);
@@ -315,6 +345,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<TopGameItemViewModel> OverviewTopGames { get; } = [];
     public ObservableCollection<RecentActivityItemViewModel> OverviewRecentActivity { get; } = [];
     public ObservableCollection<WeekdayBarItemViewModel> RecapWeekdays { get; } = [];
+    public ObservableCollection<HourlyBarItemViewModel> RecapHours { get; } = [];
     public ObservableCollection<TopGameItemViewModel> RecapTopGames { get; } = [];
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
@@ -485,6 +516,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string RecapLongestStreakText { get => _recapLongestStreakText; private set => SetProperty(ref _recapLongestStreakText, value); }
     public string RecapPeakDayText { get => _recapPeakDayText; private set => SetProperty(ref _recapPeakDayText, value); }
     public string RecapPeakDaySubText { get => _recapPeakDaySubText; private set => SetProperty(ref _recapPeakDaySubText, value); }
+    public string RecapPeakHourSummaryText { get => _recapPeakHourSummaryText; private set => SetProperty(ref _recapPeakHourSummaryText, value); }
     public bool HasRecapTopGames => RecapTopGames.Count > 0;
 
     public string OverviewSubtitleText => ShowHidden ? "Including Hidden" : "All Library Activity";
@@ -738,6 +770,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string TrackingStateText => IsSelectedTrackingPaused ? "Tracking: Paused" : "Tracking: Active";
     public string ToggleTrackingButtonText => IsSelectedTrackingPaused ? "Resume Tracking" : "Pause Tracking";
     public bool IsSelectedPossibleBootstrapper { get => _isSelectedPossibleBootstrapper; private set => SetProperty(ref _isSelectedPossibleBootstrapper, value); }
+    public string CompletedAtBadgeText { get => _completedAtBadgeText; private set => SetProperty(ref _completedAtBadgeText, value); }
+    public bool HasCompletedAt { get => _hasCompletedAt; private set => SetProperty(ref _hasCompletedAt, value); }
     public bool HasSelectedGameTags => SelectedGameTags.Count > 0;
 
     public string RuleExePath { get => _ruleExePath; private set => SetProperty(ref _ruleExePath, value); }
@@ -826,6 +860,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public async Task InitializeAsync(bool autoStartDaemon)
     {
         await RefreshAsync();
+        _ = RunAutoBackupInBackgroundAsync();
 
         if (!autoStartDaemon || _autoStartAttempted || IsDaemonRunning)
             return;
@@ -847,6 +882,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task RunAutoBackupInBackgroundAsync()
+    {
+        try
+        {
+            await Task.Run(() => AutoBackupService.EnsurePeriodicBackupIfDue(_db, _dataDirectory));
+        }
+        catch
+        {
+        }
+    }
+
     public void RefreshDaemonMenuState()
     {
         IsDaemonRunning = _daemonBridge.IsDaemonRunning();
@@ -861,9 +907,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var stayInOverview = IsOverviewSelected && !selectGameId.HasValue;
             var previousId = selectGameId ?? SelectedGameItem?.Id;
 
-            var (items, daemonRunning, startupEnabled) = await Task.Run(() =>
+            var (items, openSessions, daemonRunning, startupEnabled) = await Task.Run(() =>
             {
                 var summaries = _db.GetGameSummaries(includeHidden: true);
+                var open = _db.GetOpenSessions().ToList();
                 var list = new List<GameListItemViewModel>(summaries.Count);
                 foreach (var summary in summaries)
                 {
@@ -871,12 +918,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     list.Add(new GameListItemViewModel(summary, icon));
                 }
 
-                return (list, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled());
+                return (list, open, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled());
             });
 
             IsDaemonRunning = daemonRunning;
             IsStartupEnabled = startupEnabled;
             _allGames = items;
+            _activeOpenSessions = openSessions;
             OnPropertyChanged(nameof(HasGames));
             OnPropertyChanged(nameof(LibrarySummaryText));
 
@@ -920,6 +968,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     await LoadRecapAsync();
             }
 
+            ApplyLiveTickInMemory();
             UpdateLiveTimerState();
         }
         catch (Exception ex)
@@ -1138,6 +1187,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RecapPeakDaySubText = recap.PeakDayDateLocal.HasValue && recap.PeakDaySeconds > 0
                 ? Formatters.FormatDuration(recap.PeakDaySeconds)
                 : string.Empty;
+            RecapPeakHourSummaryText = recap.PeakHour.HasValue
+                ? $"Peak: {recap.PeakHour.Value:D2}:00–{recap.PeakHour.Value + 1:D2}:00"
+                : "—";
 
             long maxWeekdaySeconds = recap.DayOfWeekBreakdown.Count > 0
                 ? recap.DayOfWeekBreakdown.Max(static d => d.TotalSeconds)
@@ -1148,6 +1200,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 var isPeak = maxWeekdaySeconds > 0 && entry.TotalSeconds == maxWeekdaySeconds;
                 RecapWeekdays.Add(new WeekdayBarItemViewModel(entry, isPeak));
+            }
+
+            RecapHours.Clear();
+            foreach (var entry in recap.HourlyBreakdown)
+            {
+                var isPeakHour = recap.PeakHour.HasValue && entry.Hour == recap.PeakHour.Value && entry.TotalSeconds > 0;
+                RecapHours.Add(new HourlyBarItemViewModel(entry, isPeakHour));
             }
 
             var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
@@ -1269,6 +1328,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (token.IsCancellationRequested)
                 return;
 
+            _baseOverviewRecordedSeconds = stats.TotalRecordedSeconds;
+            _baseOverviewManualOffsetSeconds = stats.TotalManualOffsetSeconds;
+            _baseOverviewLast7DaysSeconds = stats.Last7DaysSeconds;
+            _baseOverviewLast30DaysSeconds = stats.Last30DaysSeconds;
+            _hasOverviewBase = true;
+
             OverviewTotalPlaytimeText = Formatters.FormatDuration(stats.TotalPlaytimeSeconds);
             OverviewHasPlaytime = stats.TotalPlaytimeSeconds > 0;
             OverviewRecordedText = Formatters.FormatDuration(stats.TotalRecordedSeconds);
@@ -1298,6 +1363,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             OnPropertyChanged(nameof(HasOverviewTopGames));
             OnPropertyChanged(nameof(HasOverviewRecentActivity));
+            ApplyLiveTickInMemory();
         }
         catch (OperationCanceledException)
         {
@@ -1403,6 +1469,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             HasExePath = !string.IsNullOrWhiteSpace(game.ExePath);
             HasSelectedCustomIcon = _iconCacheService.HasCustomGameIcon(game.Id);
             IsSelectedTrackingPaused = game.IsTrackingPaused;
+            if (game.Status == GameStatus.Completed && game.CompletedAtUtc.HasValue)
+            {
+                CompletedAtBadgeText = $"Completed {game.CompletedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+                HasCompletedAt = true;
+            }
+            else
+            {
+                CompletedAtBadgeText = string.Empty;
+                HasCompletedAt = false;
+            }
             ApplyPersistedFolderSize(game);
             PopulateSelectedGameTags(game.TagsCsv);
         }
@@ -1431,6 +1507,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             _baseDetailRecordedSeconds = stats.RecordedSeconds;
             _baseDetailManualOffsetSeconds = game.ManualOffsetSeconds;
+            _baseDetailLast7DaysSeconds = stats.Last7DaysSeconds;
+            _baseDetailLast30DaysSeconds = stats.Last30DaysSeconds;
             var totalSeconds = stats.RecordedSeconds + game.ManualOffsetSeconds;
             TotalPlaytimeText = Formatters.FormatDuration(totalSeconds);
             HasPlaytime = totalSeconds > 0;
@@ -1519,7 +1597,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task AddManualSessionAsync(DateTimeOffset startedAt, long durationSeconds)
+    public async Task AddManualSessionAsync(DateTimeOffset startedAt, long durationSeconds, string? note = null)
     {
         if (SelectedGameItem is null)
             return;
@@ -1529,7 +1607,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         try
         {
-            await Task.Run(() => _db.AddManualSession(gameId, startedAt, durationSeconds));
+            await Task.Run(() => _db.AddManualSession(gameId, startedAt, durationSeconds, note: note));
             await RefreshAsync(gameId, preserveSessionCount: keepLimit);
             StatusMessage = "Manual session logged.";
         }
@@ -1573,7 +1651,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task EditSessionDurationAsync(SessionItemViewModel sessionItem, long newDurationSeconds)
+    public async Task EditSessionAsync(SessionItemViewModel sessionItem, long newDurationSeconds, string? note)
     {
         if (SelectedGameItem is null || sessionItem.IsOpen)
             return;
@@ -1583,7 +1661,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         try
         {
-            var updated = await Task.Run(() => _db.UpdateClosedSessionDuration(sessionItem.SessionId, newDurationSeconds));
+            var updated = await Task.Run(() => _db.UpdateClosedSession(sessionItem.SessionId, newDurationSeconds, note));
             if (!updated)
             {
                 StatusMessage = "Cannot edit an active or missing session.";
@@ -1591,7 +1669,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             await RefreshAsync(gameId, preserveSessionCount: keepLimit);
-            StatusMessage = "Session duration updated.";
+            StatusMessage = "Session updated.";
         }
         catch (Exception ex)
         {
@@ -1687,8 +1765,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             IsSelectedPlaying = false;
             IsSelectedTrackingPaused = false;
             IsSelectedPossibleBootstrapper = false;
+            CompletedAtBadgeText = string.Empty;
+            HasCompletedAt = false;
             _baseDetailRecordedSeconds = 0;
             _baseDetailManualOffsetSeconds = 0;
+            _baseDetailLast7DaysSeconds = 0;
+            _baseDetailLast30DaysSeconds = 0;
 
             RuleExePath = string.Empty;
             RuleExeName = string.Empty;
@@ -2445,12 +2527,56 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void ApplyLiveTickInMemory()
     {
+        var nowUtc = DateTimeOffset.UtcNow;
+        var extraByGameId = new Dictionary<long, long>();
+        foreach (var open in _activeOpenSessions)
+        {
+            var elapsed = (long)Math.Max(0, (nowUtc - open.StartedAtUtc).TotalSeconds);
+            var liveSeconds = Math.Max(open.DurationSeconds, elapsed);
+            var extra = Math.Max(0L, liveSeconds - open.DurationSeconds);
+            if (extraByGameId.TryGetValue(open.GameId, out var prev))
+                extraByGameId[open.GameId] = prev + extra;
+            else
+                extraByGameId[open.GameId] = extra;
+        }
+
+        long visibleExtraSeconds = 0;
+        foreach (var gameItem in _allGames)
+        {
+            var extra = extraByGameId.TryGetValue(gameItem.Id, out var e) ? e : 0L;
+            gameItem.SetLiveExtraSeconds(extra);
+            if (ShowHidden || !gameItem.IsHidden)
+                visibleExtraSeconds += extra;
+        }
+
+        if (_activeOpenSessions.Count > 0 || visibleExtraSeconds > 0)
+            OnPropertyChanged(nameof(LibrarySummaryText));
+
+        if (_hasOverviewBase)
+        {
+            var liveOverviewRecorded = _baseOverviewRecordedSeconds + visibleExtraSeconds;
+            var liveOverviewTotal = liveOverviewRecorded + _baseOverviewManualOffsetSeconds;
+            OverviewRecordedText = Formatters.FormatDuration(liveOverviewRecorded);
+            OverviewTotalPlaytimeText = Formatters.FormatDuration(liveOverviewTotal);
+            OverviewHasPlaytime = liveOverviewTotal > 0;
+            OverviewLast7DaysText = Formatters.FormatDuration(_baseOverviewLast7DaysSeconds + visibleExtraSeconds);
+            OverviewLast30DaysText = Formatters.FormatDuration(_baseOverviewLast30DaysSeconds + visibleExtraSeconds);
+
+            foreach (var feedItem in OverviewRecentActivity)
+            {
+                if (!feedItem.IsOpen)
+                    continue;
+
+                var elapsed = (long)Math.Max(0, (nowUtc - feedItem.StartedAtUtc).TotalSeconds);
+                feedItem.UpdateLiveDuration(Math.Max(feedItem.BaseDurationSeconds, elapsed));
+            }
+        }
+
         if (SelectedGameItem is null || !IsSelectedPlaying)
             return;
 
-        long extraRecordedSeconds = 0;
+        long detailExtraSeconds = 0;
         long maxDuration = _loadedSessions.Count > 0 ? _loadedSessions.Max(s => s.DurationSeconds) : 0;
-        var nowUtc = DateTimeOffset.UtcNow;
 
         foreach (var item in RecentSessions)
         {
@@ -2460,17 +2586,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var elapsed = (long)Math.Max(0, (nowUtc - item.StartedAtUtc).TotalSeconds);
             var liveSeconds = Math.Max(item.DurationSeconds, elapsed);
             item.UpdateLiveDuration(liveSeconds, maxDuration);
-            extraRecordedSeconds += Math.Max(0, liveSeconds - item.DurationSeconds);
+            detailExtraSeconds += Math.Max(0L, liveSeconds - item.DurationSeconds);
         }
 
-        if (extraRecordedSeconds > 0)
-        {
-            var liveRecorded = _baseDetailRecordedSeconds + extraRecordedSeconds;
-            var liveTotal = liveRecorded + _baseDetailManualOffsetSeconds;
-            RecordedPlaytimeText = Formatters.FormatDuration(liveRecorded);
-            TotalPlaytimeText = Formatters.FormatDuration(liveTotal);
-            HasPlaytime = liveTotal > 0;
-        }
+        if (detailExtraSeconds == 0 && extraByGameId.TryGetValue(SelectedGameItem.Id, out var fallbackExtra))
+            detailExtraSeconds = fallbackExtra;
+
+        var liveRecorded = _baseDetailRecordedSeconds + detailExtraSeconds;
+        var liveTotal = liveRecorded + _baseDetailManualOffsetSeconds;
+        RecordedPlaytimeText = Formatters.FormatDuration(liveRecorded);
+        TotalPlaytimeText = Formatters.FormatDuration(liveTotal);
+        HasPlaytime = liveTotal > 0;
+        Last7DaysText = Formatters.FormatDuration(_baseDetailLast7DaysSeconds + detailExtraSeconds);
+        Last30DaysText = Formatters.FormatDuration(_baseDetailLast30DaysSeconds + detailExtraSeconds);
     }
 
     private void OnLiveTimerTick(object? sender, EventArgs e)

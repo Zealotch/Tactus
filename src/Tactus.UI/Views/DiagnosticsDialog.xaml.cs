@@ -9,17 +9,24 @@ namespace Tactus.UI.Views;
 
 public partial class DiagnosticsDialog : Window
 {
+    private readonly TactusDb _db;
     private readonly DaemonBridge _daemonBridge;
-    private readonly string _errorLogPath;
-    private readonly string _plainReport;
+    private string _errorLogPath = string.Empty;
+    private string _plainReport = string.Empty;
 
     public DiagnosticsDialog(TactusDb db, DaemonBridge daemonBridge)
     {
         InitializeComponent();
+        _db = db;
         _daemonBridge = daemonBridge;
+        RefreshMetrics();
+    }
 
-        var dbDiag = db.GetDatabaseDiagnostics();
-        var runtime = daemonBridge.GetDaemonRuntimeInfo();
+    private void RefreshMetrics()
+    {
+        var dbDiag = _db.GetDatabaseDiagnostics();
+        var runtime = _daemonBridge.GetDaemonRuntimeInfo();
+        var backupStatus = AutoBackupService.GetStatus(runtime.DataDirectory);
         _errorLogPath = runtime.ErrorLogPath;
 
         DaemonStatusValue.Text = runtime.IsRunning ? "Live" : "Stopped";
@@ -35,6 +42,7 @@ public partial class DiagnosticsDialog : Window
         WalShmValue.Text = $"{Formatters.FormatBytes(dbDiag.WalSizeBytes)} / {Formatters.FormatBytes(dbDiag.ShmSizeBytes)}";
         SchemaVersionValue.Text = $"v{dbDiag.SchemaVersion}";
         JournalModeValue.Text = dbDiag.JournalMode.ToUpperInvariant();
+        AutoBackupsValue.Text = FormatAutoBackupSummary(backupStatus);
         DataDirValue.Text = runtime.DataDirectory;
 
         TotalGamesValue.Text = dbDiag.TotalGames.ToString(CultureInfo.InvariantCulture);
@@ -57,10 +65,20 @@ public partial class DiagnosticsDialog : Window
             OpenLogButton.Visibility = Visibility.Collapsed;
         }
 
-        _plainReport = BuildPlainReport(dbDiag, runtime);
+        _plainReport = BuildPlainReport(dbDiag, runtime, backupStatus);
     }
 
-    private static string BuildPlainReport(DatabaseDiagnostics dbDiag, DaemonRuntimeInfo runtime)
+    private static string FormatAutoBackupSummary(AutoBackupResult status)
+    {
+        if (status.SnapshotCount == 0 || !status.LatestBackupAtUtc.HasValue)
+            return "None yet";
+
+        var label = status.SnapshotCount == 1 ? "snapshot" : "snapshots";
+        var latestDate = status.LatestBackupAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return $"{status.SnapshotCount} {label} • Latest: {latestDate}";
+    }
+
+    private static string BuildPlainReport(DatabaseDiagnostics dbDiag, DaemonRuntimeInfo runtime, AutoBackupResult backupStatus)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Tactus Diagnostics Report");
@@ -80,6 +98,7 @@ public partial class DiagnosticsDialog : Window
         sb.AppendLine($"SHM Size: {Formatters.FormatBytes(dbDiag.ShmSizeBytes)}");
         sb.AppendLine($"Schema Version: v{dbDiag.SchemaVersion}");
         sb.AppendLine($"Journal Mode: {dbDiag.JournalMode}");
+        sb.AppendLine($"Auto-Backups: {FormatAutoBackupSummary(backupStatus)}");
         sb.AppendLine();
         sb.AppendLine("[Library]");
         sb.AppendLine($"Total Games: {dbDiag.TotalGames}");
@@ -99,6 +118,42 @@ public partial class DiagnosticsDialog : Window
     private void OpenLog_Click(object sender, RoutedEventArgs e)
     {
         _daemonBridge.TryOpenErrorLog(_errorLogPath);
+    }
+
+    private async void OptimizeDb_Click(object sender, RoutedEventArgs e)
+    {
+        OptimizeDbButton.IsEnabled = false;
+        OptimizeFeedbackText.Text = "Optimizing...";
+        OptimizeFeedbackText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        OptimizeFeedbackText.Visibility = Visibility.Visible;
+
+        try
+        {
+            var result = await Task.Run(() => _db.OptimizeDatabase());
+            if (!IsLoaded)
+                return;
+
+            RefreshMetrics();
+            OptimizeFeedbackText.Text = result.Message;
+            OptimizeFeedbackText.ToolTip = result.Message;
+            OptimizeFeedbackText.Foreground = (Brush)FindResource(result.Success ? "SignalLiveBrush" : "SignalWarnBrush");
+            OptimizeFeedbackText.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded)
+            {
+                OptimizeFeedbackText.Text = $"Failed: {ex.Message}";
+                OptimizeFeedbackText.ToolTip = ex.Message;
+                OptimizeFeedbackText.Foreground = (Brush)FindResource("SignalWarnBrush");
+                OptimizeFeedbackText.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            if (IsLoaded)
+                OptimizeDbButton.IsEnabled = true;
+        }
     }
 
     private async void CopyReport_Click(object sender, RoutedEventArgs e)

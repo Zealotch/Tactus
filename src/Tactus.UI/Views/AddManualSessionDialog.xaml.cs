@@ -22,6 +22,7 @@ public partial class AddManualSessionDialog : Window
 
     public DateTimeOffset ResultStartedAt { get; private set; }
     public long ResultDurationSeconds { get; private set; }
+    public string? ResultNote { get; private set; }
 
     private void Add_Click(object sender, RoutedEventArgs e)
     {
@@ -71,8 +72,10 @@ public partial class AddManualSessionDialog : Window
             return;
         }
 
+        var trimmedNote = NoteBox.Text.Trim();
         ResultStartedAt = startedAt;
         ResultDurationSeconds = durationSeconds;
+        ResultNote = string.IsNullOrWhiteSpace(trimmedNote) ? null : trimmedNote;
         DialogResult = true;
     }
 

@@ -150,16 +150,25 @@ public sealed class TopGameItemViewModel : ObservableObject
     public string SessionCountText { get; }
 }
 
-public sealed class RecentActivityItemViewModel
+public sealed class RecentActivityItemViewModel : ObservableObject
 {
+    private string _durationText;
+
     public RecentActivityItemViewModel(RecentActivityEntry entry)
     {
         SessionId = entry.SessionId;
         GameId = entry.GameId;
         GameName = entry.GameName;
+        StartedAtUtc = entry.StartedAtUtc;
+        BaseDurationSeconds = entry.DurationSeconds;
         StartedText = Formatters.FormatLocalDateTime(entry.StartedAtUtc);
-        DurationText = Formatters.FormatSessionDuration(entry.DurationSeconds);
         IsOpen = entry.IsOpen;
+        var displaySeconds = entry.IsOpen
+            ? Math.Max(entry.DurationSeconds, (long)Math.Max(0, (DateTimeOffset.UtcNow - entry.StartedAtUtc).TotalSeconds))
+            : entry.DurationSeconds;
+        _durationText = entry.IsOpen
+            ? Formatters.FormatLiveSessionDuration(displaySeconds)
+            : Formatters.FormatSessionDuration(entry.DurationSeconds);
         StatusText = entry.IsOpen
             ? "Open"
             : entry.EndReason?.ToString() ?? "Closed";
@@ -177,11 +186,25 @@ public sealed class RecentActivityItemViewModel
     public long SessionId { get; }
     public long GameId { get; }
     public string GameName { get; }
+    public DateTimeOffset StartedAtUtc { get; }
+    public long BaseDurationSeconds { get; }
     public string StartedText { get; }
-    public string DurationText { get; }
+    public string DurationText
+    {
+        get => _durationText;
+        private set => SetProperty(ref _durationText, value);
+    }
     public bool IsOpen { get; }
     public string StatusText { get; }
     public string StatusKind { get; }
+
+    public void UpdateLiveDuration(long liveSeconds)
+    {
+        if (!IsOpen)
+            return;
+
+        DurationText = Formatters.FormatLiveSessionDuration(liveSeconds);
+    }
 }
 
 public sealed class WeekdayBarItemViewModel
@@ -218,6 +241,34 @@ public sealed class WeekdayBarItemViewModel
     public string Label { get; }
     public string DurationText { get; }
     public string SharePercentText { get; }
+    public double RelativeBarRatio { get; }
+    public bool IsPeak { get; }
+    public bool HasActivity { get; }
+    public string ToolTipText { get; }
+}
+
+public sealed class HourlyBarItemViewModel
+{
+    public HourlyBarItemViewModel(HourlyActivityEntry entry, bool isPeak)
+    {
+        Hour = entry.Hour;
+        AxisLabel = entry.Hour is 0 or 6 or 12 or 18 or 23
+            ? $"{entry.Hour:D2}"
+            : string.Empty;
+        DurationText = Formatters.FormatDuration(entry.TotalSeconds);
+        RelativeBarRatio = entry.RelativeBarRatio > 0
+            ? Math.Clamp(entry.RelativeBarRatio, 0.06, 1.0)
+            : 0.0;
+        IsPeak = isPeak;
+        HasActivity = entry.TotalSeconds > 0;
+        ToolTipText = entry.SessionCount == 0
+            ? $"{entry.Hour:D2}:00–{entry.Hour:D2}:59 • No activity"
+            : $"{entry.Hour:D2}:00–{entry.Hour:D2}:59 • {DurationText} • {entry.SessionCount} {(entry.SessionCount == 1 ? "session" : "sessions")}";
+    }
+
+    public int Hour { get; }
+    public string AxisLabel { get; }
+    public string DurationText { get; }
     public double RelativeBarRatio { get; }
     public bool IsPeak { get; }
     public bool HasActivity { get; }
