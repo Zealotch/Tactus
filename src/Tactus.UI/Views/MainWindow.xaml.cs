@@ -264,6 +264,50 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void ExportSessionsCsv_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Sessions (CSV)",
+            Filter = "CSV Files (*.csv)|*.csv",
+            FileName = $"tactus-sessions-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.csv"
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                await _viewModel.ExportSessionsCsvAsync(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"CSV export failed:\n{ex.Message}", "Export Sessions", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+    }
+
+    private async void ExportSummaryMarkdown_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Summary (Markdown)",
+            Filter = "Markdown Files (*.md)|*.md",
+            FileName = $"tactus-summary-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.md"
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                await _viewModel.ExportSummaryMarkdownAsync(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Markdown export failed:\n{ex.Message}", "Export Summary", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+    }
+
     private async void ImportBackup_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog

@@ -12,7 +12,7 @@ public sealed class TactusDbAndWalTests
 
         Assert.DoesNotContain(":memory:", scope.Paths.DatabasePath, StringComparison.OrdinalIgnoreCase);
         Assert.True(File.Exists(scope.Paths.DatabasePath));
-        Assert.Equal(1, scope.Db.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, scope.Db.GetSchemaVersion());
 
         using (var conn = scope.Db.OpenConnection())
         {

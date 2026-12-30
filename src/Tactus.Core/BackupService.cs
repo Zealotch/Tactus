@@ -113,11 +113,13 @@ public sealed class BackupService
                 insertGame.CommandText = """
                     INSERT INTO Games (
                         Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
-                        ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc
+                        ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
+                        InstallSizeBytes, InstallSizeUpdatedAtUtc
                     )
                     VALUES (
                         @id, @displayName, @exePath, @exeName, @titleRegex, @developer,
-                        @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt
+                        @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
+                        @installSizeBytes, @installSizeUpdatedAt
                     );
                     """;
                 insertGame.Parameters.AddWithValue("@id", game.Id);
@@ -176,7 +178,7 @@ public sealed class BackupService
 
     private static void ValidatePayload(TactusBackupPayload payload)
     {
-        if (payload.SchemaVersion != TactusDb.CurrentSchemaVersion)
+        if (payload.SchemaVersion < 1 || payload.SchemaVersion > TactusDb.CurrentSchemaVersion)
             throw new InvalidDataException($"Unsupported backup schema version {payload.SchemaVersion}.");
 
         if (payload.Games is null || payload.Sessions is null)
@@ -194,6 +196,8 @@ public sealed class BackupService
                 throw new InvalidDataException($"Game {game.Id} must specify either ExePath or TitleRegex.");
             if (game.ManualOffsetSeconds < 0)
                 throw new InvalidDataException($"Game {game.Id} has negative ManualOffsetSeconds.");
+            if (game.InstallSizeBytes is < 0)
+                throw new InvalidDataException($"Game {game.Id} has negative InstallSizeBytes.");
 
             if (!string.IsNullOrWhiteSpace(game.TitleRegex))
             {

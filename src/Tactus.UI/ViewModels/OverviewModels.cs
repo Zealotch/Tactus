@@ -52,7 +52,7 @@ public sealed class HeatmapWeekColumnViewModel
 
 public static class HeatmapBuilder
 {
-    public const int WeekCount = 26;
+    public const int WeekCount = 52;
 
     public static DateOnly GetGridStartDate(DateOnly today)
     {
@@ -102,7 +102,7 @@ public static class HeatmapBuilder
             }
             else if (monthStartDate.HasValue &&
                      monthStartDate.Value.Month != lastLabeledMonth &&
-                     week - lastLabelColumn >= 2)
+                     week - lastLabelColumn >= 3)
             {
                 monthLabel = monthStartDate.Value.ToString("MMM", CultureInfo.InvariantCulture);
                 lastLabeledMonth = monthStartDate.Value.Month;

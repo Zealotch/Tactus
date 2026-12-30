@@ -68,3 +68,21 @@ public sealed class RatioToWidthConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
 }
+
+public sealed class RatioToActualWidthConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values.Length < 2 ||
+            values[0] is not double ratio || double.IsNaN(ratio) || ratio <= 0 ||
+            values[1] is not double actualWidth || double.IsNaN(actualWidth) || actualWidth <= 0)
+        {
+            return 0.0;
+        }
+
+        return Math.Round(Math.Clamp(ratio, 0.0, 1.0) * actualWidth, 1);
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}

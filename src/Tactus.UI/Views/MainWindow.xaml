@@ -67,6 +67,9 @@
                                     <ContextMenu>
                                         <MenuItem Header="Export JSON..." Click="ExportBackup_Click" />
                                         <MenuItem Header="Import JSON..." Click="ImportBackup_Click" />
+                                        <Separator />
+                                        <MenuItem Header="Export Sessions (CSV)..." Click="ExportSessionsCsv_Click" />
+                                        <MenuItem Header="Export Summary (Markdown)..." Click="ExportSummaryMarkdown_Click" />
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
@@ -701,9 +704,15 @@
                         <!-- GLOBAL OVERVIEW PANEL -->
                         <ScrollViewer Visibility="{Binding IsOverviewSelected, Converter={StaticResource BoolToVis}}"
                                       VerticalScrollBarVisibility="Auto">
-                            <StackPanel>
+                            <Grid MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
                                 <!-- Overview Hero Header -->
-                                <Grid Margin="26,20,26,18">
+                                <Grid Grid.Row="0" Margin="26,20,26,18">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
@@ -770,7 +779,8 @@
                                 </Grid>
 
                                 <!-- Overview Telemetry Strip (5 Columns) -->
-                                <Border Background="#111110"
+                                <Border Grid.Row="1"
+                                        Background="#111110"
                                         BorderBrush="{StaticResource BorderSubtleBrush}"
                                         BorderThickness="0,1,0,1"
                                         Padding="12,10">
@@ -819,113 +829,123 @@
                                 </Border>
 
                                 <!-- Overview Workspace -->
-                                <StackPanel Margin="26,20,26,24">
-                                    <!-- Card 1: Activity Heatmap (Last 26 Weeks) -->
-                                    <DockPanel Margin="0,0,0,10">
-                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="Less" FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <Border Width="10" Height="10" CornerRadius="2" Background="#161614" BorderBrush="#242422" BorderThickness="1" Margin="0,0,3,0" />
-                                            <Border Width="10" Height="10" CornerRadius="2" Background="#3D2C16" BorderBrush="#4D381C" BorderThickness="1" Margin="0,0,3,0" />
-                                            <Border Width="10" Height="10" CornerRadius="2" Background="#734F20" BorderBrush="#875E28" BorderThickness="1" Margin="0,0,3,0" />
-                                            <Border Width="10" Height="10" CornerRadius="2" Background="#AE772B" BorderBrush="#C48834" BorderThickness="1" Margin="0,0,3,0" />
-                                            <Border Width="10" Height="10" CornerRadius="2" Background="#E09F3E" BorderBrush="#F0B454" BorderThickness="1" Margin="0,0,6,0" />
-                                            <TextBlock Text="More" FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                        <TextBlock Text="ACTIVITY HEATMAP (LAST 26 WEEKS)" Style="{StaticResource MicroHeaderStyle}" VerticalAlignment="Center" />
-                                    </DockPanel>
+                                <Grid Grid.Row="2" Margin="26,20,26,24">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" MinHeight="260" />
+                                    </Grid.RowDefinitions>
 
-                                    <Border Background="{StaticResource BgSurfaceBrush}"
-                                            BorderBrush="{StaticResource BorderSubtleBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="6"
-                                            Padding="16,14,16,12">
-                                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                                            <Grid HorizontalAlignment="Left">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="30" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
+                                    <!-- Card 1: Activity Heatmap (Last 52 Weeks) -->
+                                    <StackPanel Grid.Row="0">
+                                        <DockPanel Margin="0,0,0,10">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="Less" FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <Border Width="10" Height="10" CornerRadius="2" Background="#161614" BorderBrush="#242422" BorderThickness="1" Margin="0,0,3,0" />
+                                                <Border Width="10" Height="10" CornerRadius="2" Background="#3D2C16" BorderBrush="#4D381C" BorderThickness="1" Margin="0,0,3,0" />
+                                                <Border Width="10" Height="10" CornerRadius="2" Background="#734F20" BorderBrush="#875E28" BorderThickness="1" Margin="0,0,3,0" />
+                                                <Border Width="10" Height="10" CornerRadius="2" Background="#AE772B" BorderBrush="#C48834" BorderThickness="1" Margin="0,0,3,0" />
+                                                <Border Width="10" Height="10" CornerRadius="2" Background="#E09F3E" BorderBrush="#F0B454" BorderThickness="1" Margin="0,0,6,0" />
+                                                <TextBlock Text="More" FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Text="ACTIVITY HEATMAP (LAST 52 WEEKS)" Style="{StaticResource MicroHeaderStyle}" VerticalAlignment="Center" />
+                                        </DockPanel>
 
-                                                <!-- Day of week labels (Mon / Wed / Fri) -->
-                                                <StackPanel Grid.Column="0" Margin="0,18,0,0">
-                                                    <TextBlock Text="Mon" FontFamily="{StaticResource FontMono}" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" Height="18" VerticalAlignment="Center" />
-                                                    <Border Height="18" />
-                                                    <TextBlock Text="Wed" FontFamily="{StaticResource FontMono}" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" Height="18" VerticalAlignment="Center" />
-                                                    <Border Height="18" />
-                                                    <TextBlock Text="Fri" FontFamily="{StaticResource FontMono}" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" Height="18" VerticalAlignment="Center" />
-                                                    <Border Height="18" />
-                                                    <Border Height="18" />
-                                                </StackPanel>
+                                        <Border Background="{StaticResource BgSurfaceBrush}"
+                                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="16,14,16,12">
+                                            <Viewbox Stretch="Uniform"
+                                                     StretchDirection="Both"
+                                                     HorizontalAlignment="Stretch"
+                                                     MaxHeight="195">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="30" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
 
-                                                <!-- 26 Week Columns -->
-                                                <ItemsControl Grid.Column="1" ItemsSource="{Binding HeatmapWeeks}">
-                                                    <ItemsControl.ItemsPanel>
-                                                        <ItemsPanelTemplate>
-                                                            <StackPanel Orientation="Horizontal" />
-                                                        </ItemsPanelTemplate>
-                                                    </ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <StackPanel Width="18" ClipToBounds="False">
-                                                                <Canvas Height="18" Width="18" ClipToBounds="False">
-                                                                    <TextBlock Text="{Binding MonthLabel}"
-                                                                               FontFamily="{StaticResource FontMono}"
-                                                                               FontSize="9.5"
-                                                                               Foreground="{StaticResource TextMutedBrush}"
-                                                                               Canvas.Left="0"
-                                                                               Canvas.Top="0" />
-                                                                </Canvas>
-                                                                <ItemsControl ItemsSource="{Binding Days}">
-                                                                    <ItemsControl.ItemTemplate>
-                                                                        <DataTemplate>
-                                                                            <Border Width="14"
-                                                                                    Height="14"
-                                                                                    CornerRadius="2"
-                                                                                    BorderThickness="1"
-                                                                                    Margin="0,0,4,4"
-                                                                                    ToolTip="{Binding ToolTipText}">
-                                                                                <Border.Style>
-                                                                                    <Style TargetType="Border">
-                                                                                        <Setter Property="Background" Value="#161614" />
-                                                                                        <Setter Property="BorderBrush" Value="#242422" />
-                                                                                        <Style.Triggers>
-                                                                                            <DataTrigger Binding="{Binding IntensityLevel}" Value="1">
-                                                                                                <Setter Property="Background" Value="#3D2C16" />
-                                                                                                <Setter Property="BorderBrush" Value="#4D381C" />
-                                                                                            </DataTrigger>
-                                                                                            <DataTrigger Binding="{Binding IntensityLevel}" Value="2">
-                                                                                                <Setter Property="Background" Value="#734F20" />
-                                                                                                <Setter Property="BorderBrush" Value="#875E28" />
-                                                                                            </DataTrigger>
-                                                                                            <DataTrigger Binding="{Binding IntensityLevel}" Value="3">
-                                                                                                <Setter Property="Background" Value="#AE772B" />
-                                                                                                <Setter Property="BorderBrush" Value="#C48834" />
-                                                                                            </DataTrigger>
-                                                                                            <DataTrigger Binding="{Binding IntensityLevel}" Value="4">
-                                                                                                <Setter Property="Background" Value="#E09F3E" />
-                                                                                                <Setter Property="BorderBrush" Value="#F0B454" />
-                                                                                            </DataTrigger>
-                                                                                            <DataTrigger Binding="{Binding IsFuture}" Value="True">
-                                                                                                <Setter Property="Opacity" Value="0" />
-                                                                                                <Setter Property="IsHitTestVisible" Value="False" />
-                                                                                            </DataTrigger>
-                                                                                        </Style.Triggers>
-                                                                                    </Style>
-                                                                                </Border.Style>
-                                                                            </Border>
-                                                                        </DataTemplate>
-                                                                    </ItemsControl.ItemTemplate>
-                                                                </ItemsControl>
-                                                            </StackPanel>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </Grid>
-                                        </ScrollViewer>
-                                    </Border>
+                                                    <!-- Day of week labels (Mon / Wed / Fri) -->
+                                                    <StackPanel Grid.Column="0" Margin="0,18,0,0">
+                                                        <TextBlock Text="Mon" FontFamily="{StaticResource FontMono}" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" Height="15" VerticalAlignment="Center" />
+                                                        <Border Height="15" />
+                                                        <TextBlock Text="Wed" FontFamily="{StaticResource FontMono}" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" Height="15" VerticalAlignment="Center" />
+                                                        <Border Height="15" />
+                                                        <TextBlock Text="Fri" FontFamily="{StaticResource FontMono}" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" Height="15" VerticalAlignment="Center" />
+                                                        <Border Height="15" />
+                                                        <Border Height="15" />
+                                                    </StackPanel>
 
-                                    <!-- Bottom Row: Top Played & Recent Activity -->
-                                    <Grid Margin="0,20,0,0">
+                                                    <!-- 52 Week Columns -->
+                                                    <ItemsControl Grid.Column="1" ItemsSource="{Binding HeatmapWeeks}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <StackPanel Orientation="Horizontal" />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <StackPanel Width="15" ClipToBounds="False">
+                                                                    <Canvas Height="18" Width="15" ClipToBounds="False">
+                                                                        <TextBlock Text="{Binding MonthLabel}"
+                                                                                   FontFamily="{StaticResource FontMono}"
+                                                                                   FontSize="9.5"
+                                                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                                                   Canvas.Left="0"
+                                                                                   Canvas.Top="0" />
+                                                                    </Canvas>
+                                                                    <ItemsControl ItemsSource="{Binding Days}">
+                                                                        <ItemsControl.ItemTemplate>
+                                                                            <DataTemplate>
+                                                                                <Border Width="12"
+                                                                                        Height="12"
+                                                                                        CornerRadius="2"
+                                                                                        BorderThickness="1"
+                                                                                        Margin="0,0,3,3"
+                                                                                        ToolTip="{Binding ToolTipText}">
+                                                                                    <Border.Style>
+                                                                                        <Style TargetType="Border">
+                                                                                            <Setter Property="Background" Value="#161614" />
+                                                                                            <Setter Property="BorderBrush" Value="#242422" />
+                                                                                            <Style.Triggers>
+                                                                                                <DataTrigger Binding="{Binding IntensityLevel}" Value="1">
+                                                                                                    <Setter Property="Background" Value="#3D2C16" />
+                                                                                                    <Setter Property="BorderBrush" Value="#4D381C" />
+                                                                                                </DataTrigger>
+                                                                                                <DataTrigger Binding="{Binding IntensityLevel}" Value="2">
+                                                                                                    <Setter Property="Background" Value="#734F20" />
+                                                                                                    <Setter Property="BorderBrush" Value="#875E28" />
+                                                                                                </DataTrigger>
+                                                                                                <DataTrigger Binding="{Binding IntensityLevel}" Value="3">
+                                                                                                    <Setter Property="Background" Value="#AE772B" />
+                                                                                                    <Setter Property="BorderBrush" Value="#C48834" />
+                                                                                                </DataTrigger>
+                                                                                                <DataTrigger Binding="{Binding IntensityLevel}" Value="4">
+                                                                                                    <Setter Property="Background" Value="#E09F3E" />
+                                                                                                    <Setter Property="BorderBrush" Value="#F0B454" />
+                                                                                                </DataTrigger>
+                                                                                                <DataTrigger Binding="{Binding IsFuture}" Value="True">
+                                                                                                    <Setter Property="Opacity" Value="0" />
+                                                                                                    <Setter Property="IsHitTestVisible" Value="False" />
+                                                                                                </DataTrigger>
+                                                                                            </Style.Triggers>
+                                                                                        </Style>
+                                                                                    </Border.Style>
+                                                                                </Border>
+                                                                            </DataTemplate>
+                                                                        </ItemsControl.ItemTemplate>
+                                                                    </ItemsControl>
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Grid>
+                                            </Viewbox>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- Bottom Row: Top Played & Recent Activity (Stretch to Fill) -->
+                                    <Grid Grid.Row="1" Margin="0,20,0,0" VerticalAlignment="Stretch">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="1.05*" />
                                             <ColumnDefinition Width="20" />
@@ -1065,18 +1085,28 @@
                                                                             </Grid>
                                                                         </Border>
 
-                                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,12,0">
+                                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,14,0">
                                                                             <TextBlock Text="{Binding DisplayName}"
                                                                                        FontSize="12.5"
                                                                                        FontWeight="SemiBold"
                                                                                        Foreground="{StaticResource TextPrimaryBrush}"
                                                                                        TextTrimming="CharacterEllipsis" />
-                                                                            <Border Height="2.5"
-                                                                                    Background="{StaticResource AccentPrimaryBrush}"
-                                                                                    HorizontalAlignment="Left"
-                                                                                    CornerRadius="1"
-                                                                                    Margin="0,5,0,0"
-                                                                                    Width="{Binding ShareRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=140}" />
+                                                                            <Border x:Name="BarTrack"
+                                                                                    Height="3"
+                                                                                    Background="#22221F"
+                                                                                    CornerRadius="1.5"
+                                                                                    Margin="0,5,0,0">
+                                                                                <Border Background="{StaticResource AccentPrimaryBrush}"
+                                                                                        HorizontalAlignment="Left"
+                                                                                        CornerRadius="1.5">
+                                                                                    <Border.Width>
+                                                                                        <MultiBinding Converter="{StaticResource RatioToActualWidth}">
+                                                                                            <Binding Path="ShareRatio" />
+                                                                                            <Binding Path="ActualWidth" ElementName="BarTrack" />
+                                                                                        </MultiBinding>
+                                                                                    </Border.Width>
+                                                                                </Border>
+                                                                            </Border>
                                                                         </StackPanel>
 
                                                                         <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -1251,8 +1281,8 @@
                                             </Border>
                                         </Grid>
                                     </Grid>
-                                </StackPanel>
-                            </StackPanel>
+                                </Grid>
+                            </Grid>
                         </ScrollViewer>
 
                         <!-- GAME DOSSIER PANEL -->
@@ -1791,7 +1821,7 @@
 
                                                     <DockPanel>
                                                         <Button DockPanel.Dock="Right"
-                                                                Content="Calculate"
+                                                                Content="{Binding CalculateFolderSizeButtonText}"
                                                                 Style="{StaticResource GhostButtonStyle}"
                                                                 Foreground="{StaticResource AccentPrimaryBrush}"
                                                                 Command="{Binding CalculateFolderSizeCommand}"
@@ -1808,6 +1838,19 @@
                                                                        VerticalAlignment="Center" />
                                                         </StackPanel>
                                                     </DockPanel>
+
+                                                    <Border Background="#18F59E0B"
+                                                            BorderBrush="#44F59E0B"
+                                                            BorderThickness="1"
+                                                            CornerRadius="4"
+                                                            Padding="8,6"
+                                                            Margin="0,9,0,0"
+                                                            Visibility="{Binding IsSelectedPossibleBootstrapper, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="Short sessions detected — executable may be a launcher/bootstrapper. Check Rule."
+                                                                   FontSize="11"
+                                                                   Foreground="{StaticResource SignalWarnBrush}"
+                                                                   TextWrapping="Wrap" />
+                                                    </Border>
                                                 </StackPanel>
                                             </Border>
 
@@ -1852,7 +1895,53 @@
                                             </Grid>
 
                                             <TextBlock Text="Tags (comma-separated)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
-                                            <TextBox Text="{Binding EditTagsCsv, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+                                            <TextBox Text="{Binding EditTagsCsv, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+
+                                            <ItemsControl ItemsSource="{Binding SelectedGameTags}"
+                                                          Visibility="{Binding HasSelectedGameTags, Converter={StaticResource BoolToVis}}"
+                                                          Margin="0,0,0,10">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="{Binding}"
+                                                                Command="{Binding DataContext.FilterByTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip="Click to filter library by this tag"
+                                                                FontFamily="{StaticResource FontMono}"
+                                                                FontSize="10.5"
+                                                                Cursor="Hand"
+                                                                FocusVisualStyle="{x:Null}"
+                                                                Margin="0,0,6,6">
+                                                            <Button.Template>
+                                                                <ControlTemplate TargetType="Button">
+                                                                    <Border x:Name="Bd"
+                                                                            Background="{StaticResource BgElevatedBrush}"
+                                                                            BorderBrush="{StaticResource BorderDefaultBrush}"
+                                                                            BorderThickness="1"
+                                                                            CornerRadius="3"
+                                                                            Padding="7,2">
+                                                                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                            <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Button.Template>
+                                                            <Button.Foreground>
+                                                                <SolidColorBrush Color="#A39F95" />
+                                                            </Button.Foreground>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
 
                                             <CheckBox Content="Hide from main list"
                                                       IsChecked="{Binding EditIsHidden}"

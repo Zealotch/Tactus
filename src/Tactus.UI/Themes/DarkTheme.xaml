@@ -74,6 +74,7 @@
     <conv:NullToVisibilityConverter x:Key="InverseNullToVis" Invert="True" />
     <conv:SortOptionDisplayConverter x:Key="SortOptionDisplay" />
     <conv:RatioToWidthConverter x:Key="RatioToWidth" />
+    <conv:RatioToActualWidthConverter x:Key="RatioToActualWidth" />
 
     <!-- Base Window & Text -->
     <Style TargetType="Window">

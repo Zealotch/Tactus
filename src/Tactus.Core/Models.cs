@@ -80,6 +80,8 @@ public sealed record Game
     public string? IconCachePath { get; init; }
     public bool IsHidden { get; init; }
     public DateTimeOffset CreatedAtUtc { get; init; }
+    public long? InstallSizeBytes { get; init; }
+    public DateTimeOffset? InstallSizeUpdatedAtUtc { get; init; }
 }
 
 public sealed record Session
@@ -113,6 +115,7 @@ public sealed record GameDetailStats
     public long Last7DaysSeconds { get; init; }
     public long Last30DaysSeconds { get; init; }
     public bool IsCurrentlyPlaying { get; init; }
+    public bool IsPossibleBootstrapper { get; init; }
 }
 
 public enum TimeframePeriod

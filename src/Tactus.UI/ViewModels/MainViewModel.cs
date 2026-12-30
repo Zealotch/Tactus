@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Windows.Media.Imaging;
 using Tactus.Core;
 using Tactus.UI.Services;
@@ -24,8 +25,20 @@ public sealed class GameListItemViewModel : ObservableObject
         _icon = icon;
     }
 
-    public GameSummary Summary { get; }
+    public GameSummary Summary { get; private set; }
     public Game Game => Summary.Game;
+
+    public void UpdateInstallSize(long sizeBytes, DateTimeOffset updatedAtUtc)
+    {
+        Summary = Summary with
+        {
+            Game = Summary.Game with
+            {
+                InstallSizeBytes = sizeBytes,
+                InstallSizeUpdatedAtUtc = updatedAtUtc
+            }
+        };
+    }
     public long Id => Game.Id;
     public string DisplayName => Game.DisplayName;
     public string ExeName => Game.ExeName;
@@ -140,6 +153,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _last7DaysText = "0m";
     private string _last30DaysText = "0m";
     private bool _isSelectedPlaying;
+    private bool _isSelectedPossibleBootstrapper;
 
     private string _ruleExePath = string.Empty;
     private string _ruleExeName = string.Empty;
@@ -148,6 +162,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _hasExePath;
 
     private string _folderSizeText = "Not calculated";
+    private string _calculateFolderSizeButtonText = "Calculate";
     private string? _folderSizeTooltip;
     private bool _isCalculatingFolderSize;
 
@@ -190,6 +205,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SelectOverviewCommand = new RelayCommand(SelectOverview);
         SelectOverviewPeriodCommand = new RelayCommand(SetOverviewPeriod);
         JumpToGameCommand = new RelayCommand(JumpToGameParameter);
+        FilterByTagCommand = new RelayCommand(FilterByTag);
     }
 
     public TactusDb Database => _db;
@@ -200,6 +216,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<GameListItemViewModel> FilteredGames { get; } = [];
     public ObservableCollection<SessionItemViewModel> RecentSessions { get; } = [];
+    public ObservableCollection<string> SelectedGameTags { get; } = [];
     public ObservableCollection<HeatmapWeekColumnViewModel> HeatmapWeeks { get; } = [];
     public ObservableCollection<TopGameItemViewModel> OverviewTopGames { get; } = [];
     public ObservableCollection<RecentActivityItemViewModel> OverviewRecentActivity { get; } = [];
@@ -221,6 +238,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand SelectOverviewCommand { get; }
     public RelayCommand SelectOverviewPeriodCommand { get; }
     public RelayCommand JumpToGameCommand { get; }
+    public RelayCommand FilterByTagCommand { get; }
 
     public GameListItemViewModel? SelectedGameItem
     {
@@ -239,8 +257,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(IsDossierVisible));
                 OnPropertyChanged(nameof(IsNoSelectionFallbackVisible));
                 CancelFolderSizeCalculation();
-                FolderSizeText = "Not calculated";
-                FolderSizeTooltip = null;
+                ApplyPersistedFolderSize(value?.Game);
                 SaveChangesCommand.RaiseCanExecuteChanged();
                 DiscardChangesCommand.RaiseCanExecuteChanged();
                 OpenFolderCommand.RaiseCanExecuteChanged();
@@ -525,6 +542,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string Last7DaysText { get => _last7DaysText; private set => SetProperty(ref _last7DaysText, value); }
     public string Last30DaysText { get => _last30DaysText; private set => SetProperty(ref _last30DaysText, value); }
     public bool IsSelectedPlaying { get => _isSelectedPlaying; private set => SetProperty(ref _isSelectedPlaying, value); }
+    public bool IsSelectedPossibleBootstrapper { get => _isSelectedPossibleBootstrapper; private set => SetProperty(ref _isSelectedPossibleBootstrapper, value); }
+    public bool HasSelectedGameTags => SelectedGameTags.Count > 0;
 
     public string RuleExePath { get => _ruleExePath; private set => SetProperty(ref _ruleExePath, value); }
     public string RuleExeName { get => _ruleExeName; private set => SetProperty(ref _ruleExeName, value); }
@@ -545,6 +564,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public string FolderSizeText { get => _folderSizeText; private set => SetProperty(ref _folderSizeText, value); }
+    public string CalculateFolderSizeButtonText { get => _calculateFolderSizeButtonText; private set => SetProperty(ref _calculateFolderSizeButtonText, value); }
     public string? FolderSizeTooltip { get => _folderSizeTooltip; private set => SetProperty(ref _folderSizeTooltip, value); }
 
     public bool IsCalculatingFolderSize
@@ -898,6 +918,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RuleTitleRegex = game.TitleRegex ?? string.Empty;
             IsEmulatorRule = !string.IsNullOrWhiteSpace(game.TitleRegex);
             HasExePath = !string.IsNullOrWhiteSpace(game.ExePath);
+            ApplyPersistedFolderSize(game);
+            PopulateSelectedGameTags(game.TagsCsv);
         }
         finally
         {
@@ -936,6 +958,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Last7DaysText = Formatters.FormatDuration(stats.Last7DaysSeconds);
             Last30DaysText = Formatters.FormatDuration(stats.Last30DaysSeconds);
             IsSelectedPlaying = stats.IsCurrentlyPlaying;
+            IsSelectedPossibleBootstrapper = stats.IsPossibleBootstrapper;
 
             _loadedSessions.Clear();
             _loadedSessions.AddRange(sessions);
@@ -1104,6 +1127,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Last7DaysText = "0m";
             Last30DaysText = "0m";
             IsSelectedPlaying = false;
+            IsSelectedPossibleBootstrapper = false;
 
             RuleExePath = string.Empty;
             RuleExeName = string.Empty;
@@ -1111,7 +1135,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             IsEmulatorRule = false;
             HasExePath = false;
             FolderSizeText = "Not calculated";
+            CalculateFolderSizeButtonText = "Calculate";
             FolderSizeTooltip = null;
+            SelectedGameTags.Clear();
+            OnPropertyChanged(nameof(HasSelectedGameTags));
             _loadedSessions.Clear();
             RecentSessions.Clear();
             _totalSessionCount = 0;
@@ -1404,6 +1431,86 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void FilterByTag(object? parameter)
+    {
+        if (parameter is string tag && !string.IsNullOrWhiteSpace(tag))
+            SearchQuery = tag.Trim();
+    }
+
+    private void PopulateSelectedGameTags(string? tagsCsv)
+    {
+        SelectedGameTags.Clear();
+        if (!string.IsNullOrWhiteSpace(tagsCsv))
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in tagsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (raw.Length > 0 && seen.Add(raw))
+                    SelectedGameTags.Add(raw);
+            }
+        }
+
+        OnPropertyChanged(nameof(HasSelectedGameTags));
+    }
+
+    private void ApplyPersistedFolderSize(Game? game)
+    {
+        if (game?.InstallSizeBytes is long sizeBytes)
+        {
+            FolderSizeText = Formatters.FormatBytes(sizeBytes);
+            FolderSizeTooltip = game.InstallSizeUpdatedAtUtc.HasValue
+                ? $"Last calculated: {Formatters.FormatLocalDateTime(game.InstallSizeUpdatedAtUtc)}"
+                : null;
+            CalculateFolderSizeButtonText = "Recalculate";
+        }
+        else
+        {
+            FolderSizeText = "Not calculated";
+            FolderSizeTooltip = null;
+            CalculateFolderSizeButtonText = "Calculate";
+        }
+    }
+
+    public async Task ExportSessionsCsvAsync(string targetPath)
+    {
+        IsBusy = true;
+        try
+        {
+            var includeHidden = ShowHidden;
+            await Task.Run(() =>
+            {
+                var service = new ExportService(_db);
+                var csv = service.ExportSessionsCsv(includeHidden);
+                File.WriteAllText(targetPath, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            });
+            StatusMessage = $"Exported sessions to {Path.GetFileName(targetPath)}.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ExportSummaryMarkdownAsync(string targetPath)
+    {
+        IsBusy = true;
+        try
+        {
+            var includeHidden = ShowHidden;
+            await Task.Run(() =>
+            {
+                var service = new ExportService(_db);
+                var md = service.ExportSummaryMarkdown(includeHidden);
+                File.WriteAllText(targetPath, md, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            });
+            StatusMessage = $"Exported summary to {Path.GetFileName(targetPath)}.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     public async Task ExportBackupAsync(string targetPath)
     {
         IsBusy = true;
@@ -1492,21 +1599,28 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         try
         {
             var result = await _folderScanService.CalculateDirectorySizeAsync(exePath, token);
-            if (!token.IsCancellationRequested && SelectedGameItem?.Id == gameId.Value)
+            if (!token.IsCancellationRequested)
             {
-                FolderSizeText = string.IsNullOrWhiteSpace(result.FolderName)
-                    ? Formatters.FormatBytes(result.TotalBytes)
-                    : $"{Formatters.FormatBytes(result.TotalBytes)} ({result.FolderName})";
-                FolderSizeTooltip = result.RootDirectory;
+                var updatedAtUtc = DateTimeOffset.UtcNow;
+                await Task.Run(() => _db.UpdateGameInstallSize(gameId.Value, result.TotalBytes, updatedAtUtc), token);
+
+                var matchedItem = _allGames.FirstOrDefault(g => g.Id == gameId.Value);
+                matchedItem?.UpdateInstallSize(result.TotalBytes, updatedAtUtc);
+
+                if (SelectedGameItem?.Id == gameId.Value)
+                {
+                    FolderSizeText = string.IsNullOrWhiteSpace(result.FolderName)
+                        ? Formatters.FormatBytes(result.TotalBytes)
+                        : $"{Formatters.FormatBytes(result.TotalBytes)} ({result.FolderName})";
+                    FolderSizeTooltip = $"{result.RootDirectory}\nLast calculated: {Formatters.FormatLocalDateTime(updatedAtUtc)}";
+                    CalculateFolderSizeButtonText = "Recalculate";
+                }
             }
         }
         catch (OperationCanceledException)
         {
             if (SelectedGameItem?.Id == gameId.Value)
-            {
-                FolderSizeText = "Not calculated";
-                FolderSizeTooltip = null;
-            }
+                ApplyPersistedFolderSize(SelectedGameItem.Game);
         }
         catch (Exception ex)
         {
