@@ -1,0 +1,179 @@
+using System.Globalization;
+using System.Windows.Media.Imaging;
+using Tactus.Core;
+using Tactus.UI.Services;
+
+namespace Tactus.UI.ViewModels;
+
+public sealed class HeatmapCellViewModel
+{
+    public HeatmapCellViewModel(DateOnly date, long totalSeconds, int sessionCount, bool isFuture)
+    {
+        Date = date;
+        TotalSeconds = totalSeconds;
+        SessionCount = sessionCount;
+        IsFuture = isFuture;
+        IntensityLevel = isFuture ? 0 : ComputeIntensityLevel(totalSeconds);
+        ToolTipText = isFuture
+            ? string.Empty
+            : sessionCount == 0
+                ? $"{date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} • No activity"
+                : $"{date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} • {Formatters.FormatSessionDuration(totalSeconds)} • {sessionCount} {(sessionCount == 1 ? "session" : "sessions")}";
+    }
+
+    public DateOnly Date { get; }
+    public long TotalSeconds { get; }
+    public int SessionCount { get; }
+    public bool IsFuture { get; }
+    public int IntensityLevel { get; }
+    public string ToolTipText { get; }
+
+    public static int ComputeIntensityLevel(long totalSeconds) => totalSeconds switch
+    {
+        <= 0 => 0,
+        < 1800 => 1,
+        < 5400 => 2,
+        < 10800 => 3,
+        _ => 4
+    };
+}
+
+public sealed class HeatmapWeekColumnViewModel
+{
+    public HeatmapWeekColumnViewModel(string monthLabel, IReadOnlyList<HeatmapCellViewModel> days)
+    {
+        MonthLabel = monthLabel;
+        Days = days;
+    }
+
+    public string MonthLabel { get; }
+    public IReadOnlyList<HeatmapCellViewModel> Days { get; }
+}
+
+public static class HeatmapBuilder
+{
+    public const int WeekCount = 26;
+
+    public static DateOnly GetGridStartDate(DateOnly today)
+    {
+        var mondayOffset = ((int)today.DayOfWeek + 6) % 7;
+        var currentWeekMonday = today.AddDays(-mondayOffset);
+        return currentWeekMonday.AddDays(-((WeekCount - 1) * 7));
+    }
+
+    public static List<HeatmapWeekColumnViewModel> BuildColumns(
+        IReadOnlyList<DailyActivityPoint> dailyPoints,
+        DateOnly today)
+    {
+        var byDate = new Dictionary<DateOnly, DailyActivityPoint>(dailyPoints.Count);
+        foreach (var point in dailyPoints)
+            byDate[point.Date] = point;
+
+        var gridStart = GetGridStartDate(today);
+        var columns = new List<HeatmapWeekColumnViewModel>(WeekCount);
+        int lastLabeledMonth = -1;
+        int lastLabelColumn = -10;
+
+        for (int week = 0; week < WeekCount; week++)
+        {
+            var weekStart = gridStart.AddDays(week * 7);
+            var days = new List<HeatmapCellViewModel>(7);
+            DateOnly? monthStartDate = null;
+
+            for (int dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++)
+            {
+                var date = weekStart.AddDays(dayOfWeek);
+                if (date.Day == 1 && date <= today)
+                    monthStartDate = date;
+
+                var isFuture = date > today;
+                if (!isFuture && byDate.TryGetValue(date, out var point))
+                    days.Add(new HeatmapCellViewModel(date, point.TotalSeconds, point.SessionCount, isFuture: false));
+                else
+                    days.Add(new HeatmapCellViewModel(date, 0, 0, isFuture));
+            }
+
+            var monthLabel = string.Empty;
+            if (week == 0)
+            {
+                monthLabel = weekStart.ToString("MMM", CultureInfo.InvariantCulture);
+                lastLabeledMonth = weekStart.Month;
+                lastLabelColumn = 0;
+            }
+            else if (monthStartDate.HasValue &&
+                     monthStartDate.Value.Month != lastLabeledMonth &&
+                     week - lastLabelColumn >= 2)
+            {
+                monthLabel = monthStartDate.Value.ToString("MMM", CultureInfo.InvariantCulture);
+                lastLabeledMonth = monthStartDate.Value.Month;
+                lastLabelColumn = week;
+            }
+
+            columns.Add(new HeatmapWeekColumnViewModel(monthLabel, days));
+        }
+
+        return columns;
+    }
+}
+
+public sealed class TopGameItemViewModel
+{
+    public TopGameItemViewModel(TopGameEntry entry, BitmapSource? icon)
+    {
+        GameId = entry.GameId;
+        DisplayName = entry.DisplayName;
+        Icon = icon;
+        DurationText = Formatters.FormatDuration(entry.DurationSeconds);
+        ShareRatio = entry.ShareRatio > 0 ? Math.Clamp(entry.ShareRatio, 0.03, 1.0) : 0.0;
+        SharePercentText = entry.ShareRatio <= 0
+            ? "0%"
+            : entry.ShareRatio < 0.005
+                ? "<1%"
+                : $"{Math.Round(entry.ShareRatio * 100):0}%";
+        SessionCountText = entry.SessionCount == 0
+            ? "Offset only"
+            : $"{entry.SessionCount} {(entry.SessionCount == 1 ? "session" : "sessions")}";
+    }
+
+    public long GameId { get; }
+    public string DisplayName { get; }
+    public BitmapSource? Icon { get; }
+    public string DurationText { get; }
+    public string SharePercentText { get; }
+    public double ShareRatio { get; }
+    public string SessionCountText { get; }
+}
+
+public sealed class RecentActivityItemViewModel
+{
+    public RecentActivityItemViewModel(RecentActivityEntry entry)
+    {
+        SessionId = entry.SessionId;
+        GameId = entry.GameId;
+        GameName = entry.GameName;
+        StartedText = Formatters.FormatLocalDateTime(entry.StartedAtUtc);
+        DurationText = Formatters.FormatSessionDuration(entry.DurationSeconds);
+        IsOpen = entry.IsOpen;
+        StatusText = entry.IsOpen
+            ? "Open"
+            : entry.EndReason?.ToString() ?? "Closed";
+        StatusKind = entry.IsOpen
+            ? "Open"
+            : entry.EndReason switch
+            {
+                SessionEndReason.Manual => "Manual",
+                SessionEndReason.SystemSuspend => "Warn",
+                SessionEndReason.CrashRecovery => "Danger",
+                _ => "Normal"
+            };
+    }
+
+    public long SessionId { get; }
+    public long GameId { get; }
+    public string GameName { get; }
+    public string StartedText { get; }
+    public string DurationText { get; }
+    public bool IsOpen { get; }
+    public string StatusText { get; }
+    public string StatusKind { get; }
+}

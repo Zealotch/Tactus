@@ -114,3 +114,50 @@ public sealed record GameDetailStats
     public long Last30DaysSeconds { get; init; }
     public bool IsCurrentlyPlaying { get; init; }
 }
+
+public enum TimeframePeriod
+{
+    Last7Days,
+    Last30Days,
+    AllTime
+}
+
+public sealed record GlobalOverviewStats
+{
+    public long TotalRecordedSeconds { get; init; }
+    public long TotalManualOffsetSeconds { get; init; }
+    public long TotalPlaytimeSeconds => TotalRecordedSeconds + TotalManualOffsetSeconds;
+    public long Last7DaysSeconds { get; init; }
+    public long Last30DaysSeconds { get; init; }
+    public int TotalSessionCount { get; init; }
+    public int ActiveDaysLast30Days { get; init; }
+    public int PlayedGamesCount { get; init; }
+}
+
+public sealed record DailyActivityPoint
+{
+    public DateOnly Date { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+}
+
+public sealed record TopGameEntry
+{
+    public long GameId { get; init; }
+    public required string DisplayName { get; init; }
+    public string? IconCachePath { get; init; }
+    public long DurationSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public double ShareRatio { get; init; }
+}
+
+public sealed record RecentActivityEntry
+{
+    public long SessionId { get; init; }
+    public long GameId { get; init; }
+    public required string GameName { get; init; }
+    public DateTimeOffset StartedAtUtc { get; init; }
+    public long DurationSeconds { get; init; }
+    public bool IsOpen { get; init; }
+    public SessionEndReason? EndReason { get; init; }
+}

@@ -99,7 +99,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly List<Session> _loadedSessions = [];
     private int _totalSessionCount;
     private GameListItemViewModel? _selectedGameItem;
+    private bool _isOverviewSelected;
+    private TimeframePeriod _selectedOverviewPeriod = TimeframePeriod.Last30Days;
     private CancellationTokenSource? _detailCts;
+    private CancellationTokenSource? _overviewCts;
     private CancellationTokenSource? _folderSizeCts;
     private CancellationTokenSource? _statusClearCts;
     private bool _isLoadingDetail;
@@ -148,6 +151,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string? _folderSizeTooltip;
     private bool _isCalculatingFolderSize;
 
+    private string _overviewTotalPlaytimeText = "0m";
+    private bool _overviewHasPlaytime;
+    private string _overviewRecordedText = "0m";
+    private string _overviewManualOffsetText = "0m";
+    private string _overviewLast7DaysText = "0m";
+    private string _overviewLast30DaysText = "0m";
+    private string _overviewActiveDays30Text = "0";
+    private string _overviewTotalSessionsText = "0";
+    private string _overviewPlayedGamesText = "0";
+
     public MainViewModel(
         TactusDb db,
         BackupService backupService,
@@ -174,6 +187,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CalculateFolderSizeCommand = new AsyncRelayCommand(CalculateFolderSizeAsync, () => HasSelectedGame && HasExePath && !IsCalculatingFolderSize);
         ReExtractIconCommand = new AsyncRelayCommand(ReExtractIconAsync, () => HasSelectedGame && HasExePath);
         LoadMoreSessionsCommand = new AsyncRelayCommand(LoadMoreSessionsAsync, () => HasSelectedGame && HasMoreSessions);
+        SelectOverviewCommand = new RelayCommand(SelectOverview);
+        SelectOverviewPeriodCommand = new RelayCommand(SetOverviewPeriod);
+        JumpToGameCommand = new RelayCommand(JumpToGameParameter);
     }
 
     public TactusDb Database => _db;
@@ -184,6 +200,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<GameListItemViewModel> FilteredGames { get; } = [];
     public ObservableCollection<SessionItemViewModel> RecentSessions { get; } = [];
+    public ObservableCollection<HeatmapWeekColumnViewModel> HeatmapWeeks { get; } = [];
+    public ObservableCollection<TopGameItemViewModel> OverviewTopGames { get; } = [];
+    public ObservableCollection<RecentActivityItemViewModel> OverviewRecentActivity { get; } = [];
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
     public IReadOnlyList<GameSortOption> SortOptions { get; } = Enum.GetValues<GameSortOption>();
@@ -199,6 +218,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand CalculateFolderSizeCommand { get; }
     public AsyncRelayCommand ReExtractIconCommand { get; }
     public AsyncRelayCommand LoadMoreSessionsCommand { get; }
+    public RelayCommand SelectOverviewCommand { get; }
+    public RelayCommand SelectOverviewPeriodCommand { get; }
+    public RelayCommand JumpToGameCommand { get; }
 
     public GameListItemViewModel? SelectedGameItem
     {
@@ -207,7 +229,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _selectedGameItem, value))
             {
+                if (value is not null && _isOverviewSelected)
+                {
+                    _isOverviewSelected = false;
+                    OnPropertyChanged(nameof(IsOverviewSelected));
+                }
+
                 OnPropertyChanged(nameof(HasSelectedGame));
+                OnPropertyChanged(nameof(IsDossierVisible));
+                OnPropertyChanged(nameof(IsNoSelectionFallbackVisible));
                 CancelFolderSizeCalculation();
                 FolderSizeText = "Not calculated";
                 FolderSizeTooltip = null;
@@ -216,6 +246,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OpenFolderCommand.RaiseCanExecuteChanged();
                 CalculateFolderSizeCommand.RaiseCanExecuteChanged();
                 ReExtractIconCommand.RaiseCanExecuteChanged();
+                LoadMoreSessionsCommand.RaiseCanExecuteChanged();
 
                 if (!_suppressDetailAutoLoad)
                 {
@@ -229,10 +260,57 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool IsOverviewSelected
+    {
+        get => _isOverviewSelected;
+        private set
+        {
+            if (SetProperty(ref _isOverviewSelected, value))
+            {
+                OnPropertyChanged(nameof(IsDossierVisible));
+                OnPropertyChanged(nameof(IsNoSelectionFallbackVisible));
+            }
+        }
+    }
+
     public bool HasGames => _allGames.Count > 0;
     public bool HasFilteredGames => FilteredGames.Count > 0;
     public bool HasNoFilterMatches => HasGames && !HasFilteredGames;
     public bool HasSelectedGame => _selectedGameItem is not null;
+    public bool IsDossierVisible => !IsOverviewSelected && HasSelectedGame;
+    public bool IsNoSelectionFallbackVisible => !IsOverviewSelected && !HasSelectedGame;
+
+    public TimeframePeriod SelectedOverviewPeriod
+    {
+        get => _selectedOverviewPeriod;
+        set
+        {
+            if (SetProperty(ref _selectedOverviewPeriod, value))
+            {
+                OnPropertyChanged(nameof(IsOverviewPeriod7D));
+                OnPropertyChanged(nameof(IsOverviewPeriod30D));
+                OnPropertyChanged(nameof(IsOverviewPeriodAll));
+                _ = LoadOverviewAsync();
+            }
+        }
+    }
+
+    public bool IsOverviewPeriod7D => _selectedOverviewPeriod == TimeframePeriod.Last7Days;
+    public bool IsOverviewPeriod30D => _selectedOverviewPeriod == TimeframePeriod.Last30Days;
+    public bool IsOverviewPeriodAll => _selectedOverviewPeriod == TimeframePeriod.AllTime;
+
+    public string OverviewSubtitleText => ShowHidden ? "Including Hidden" : "All Library Activity";
+    public string OverviewTotalPlaytimeText { get => _overviewTotalPlaytimeText; private set => SetProperty(ref _overviewTotalPlaytimeText, value); }
+    public bool OverviewHasPlaytime { get => _overviewHasPlaytime; private set => SetProperty(ref _overviewHasPlaytime, value); }
+    public string OverviewRecordedText { get => _overviewRecordedText; private set => SetProperty(ref _overviewRecordedText, value); }
+    public string OverviewManualOffsetText { get => _overviewManualOffsetText; private set => SetProperty(ref _overviewManualOffsetText, value); }
+    public string OverviewLast7DaysText { get => _overviewLast7DaysText; private set => SetProperty(ref _overviewLast7DaysText, value); }
+    public string OverviewLast30DaysText { get => _overviewLast30DaysText; private set => SetProperty(ref _overviewLast30DaysText, value); }
+    public string OverviewActiveDays30Text { get => _overviewActiveDays30Text; private set => SetProperty(ref _overviewActiveDays30Text, value); }
+    public string OverviewTotalSessionsText { get => _overviewTotalSessionsText; private set => SetProperty(ref _overviewTotalSessionsText, value); }
+    public string OverviewPlayedGamesText { get => _overviewPlayedGamesText; private set => SetProperty(ref _overviewPlayedGamesText, value); }
+    public bool HasOverviewTopGames => OverviewTopGames.Count > 0;
+    public bool HasOverviewRecentActivity => OverviewRecentActivity.Count > 0;
 
     public string LibrarySummaryText
     {
@@ -271,7 +349,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (SetProperty(ref _showHidden, value))
+            {
+                OnPropertyChanged(nameof(OverviewSubtitleText));
                 ApplyFilterAndSort();
+                _ = LoadOverviewAsync();
+            }
         }
     }
 
@@ -523,6 +605,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         try
         {
+            var stayInOverview = IsOverviewSelected && !selectGameId.HasValue;
             var previousId = selectGameId ?? SelectedGameItem?.Id;
 
             var (items, daemonRunning, startupEnabled) = await Task.Run(() =>
@@ -547,17 +630,38 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _suppressDetailAutoLoad = true;
             try
             {
-                ApplyFilterAndSort(previousId);
+                if (stayInOverview && HasGames)
+                {
+                    ApplyFilterAndSort(keepNoSelection: true);
+                    IsOverviewSelected = true;
+                }
+                else
+                {
+                    if (!HasGames)
+                        IsOverviewSelected = false;
+                    ApplyFilterAndSort(previousId);
+                }
             }
             finally
             {
                 _suppressDetailAutoLoad = false;
             }
 
-            if (SelectedGameItem is not null)
-                await LoadSelectedDetailAsync(SelectedGameItem.Game, preserveSessionCount);
-            else
+            if (IsOverviewSelected)
+            {
                 ClearDetail();
+            }
+            else if (SelectedGameItem is not null)
+            {
+                await LoadSelectedDetailAsync(SelectedGameItem.Game, preserveSessionCount);
+            }
+            else
+            {
+                ClearDetail();
+            }
+
+            if (HasGames)
+                await LoadOverviewAsync();
         }
         catch (Exception ex)
         {
@@ -569,7 +673,146 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ApplyFilterAndSort(long? preferredGameId = null)
+    private void SelectOverview()
+    {
+        if (!HasGames)
+            return;
+
+        IsOverviewSelected = true;
+        if (SelectedGameItem is not null)
+        {
+            _suppressDetailAutoLoad = true;
+            try
+            {
+                SelectedGameItem = null;
+            }
+            finally
+            {
+                _suppressDetailAutoLoad = false;
+            }
+
+            ClearDetail();
+        }
+
+        _ = LoadOverviewAsync();
+    }
+
+    private void SetOverviewPeriod(object? parameter)
+    {
+        var period = parameter switch
+        {
+            TimeframePeriod p => p,
+            string s when s.Equals("7D", StringComparison.OrdinalIgnoreCase) => TimeframePeriod.Last7Days,
+            string s when s.Equals("30D", StringComparison.OrdinalIgnoreCase) => TimeframePeriod.Last30Days,
+            string s when s.Equals("ALL", StringComparison.OrdinalIgnoreCase) => TimeframePeriod.AllTime,
+            _ => SelectedOverviewPeriod
+        };
+
+        SelectedOverviewPeriod = period;
+    }
+
+    private void JumpToGameParameter(object? parameter)
+    {
+        if (parameter is long gameId)
+            JumpToGame(gameId);
+    }
+
+    public void JumpToGame(long gameId)
+    {
+        var target = _allGames.FirstOrDefault(g => g.Id == gameId);
+        if (target is null)
+            return;
+
+        if (target.IsHidden && !ShowHidden)
+        {
+            _showHidden = true;
+            OnPropertyChanged(nameof(ShowHidden));
+            OnPropertyChanged(nameof(OverviewSubtitleText));
+        }
+
+        if (!string.IsNullOrWhiteSpace(SearchQuery) && !FilteredGames.Any(g => g.Id == gameId))
+        {
+            _searchQuery = string.Empty;
+            OnPropertyChanged(nameof(SearchQuery));
+        }
+
+        IsOverviewSelected = false;
+        ApplyFilterAndSort(preferredGameId: gameId);
+    }
+
+    private async Task LoadOverviewAsync()
+    {
+        _overviewCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _overviewCts = cts;
+        var token = cts.Token;
+
+        var includeHidden = ShowHidden;
+        var period = SelectedOverviewPeriod;
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var gridStart = HeatmapBuilder.GetGridStartDate(today);
+
+        try
+        {
+            var (stats, daily, topGames, recent) = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var overviewStats = _db.GetGlobalOverviewStats(includeHidden);
+                var dailyActivity = _db.GetDailyActivity(gridStart, today, includeHidden);
+                var top = _db.GetTopGamesByPeriod(period, limit: 10, includeHidden);
+                var feed = _db.GetRecentSessionsAcrossGames(limit: 15, includeHidden);
+                return (overviewStats, dailyActivity, top, feed);
+            }, token);
+
+            if (token.IsCancellationRequested)
+                return;
+
+            OverviewTotalPlaytimeText = Formatters.FormatDuration(stats.TotalPlaytimeSeconds);
+            OverviewHasPlaytime = stats.TotalPlaytimeSeconds > 0;
+            OverviewRecordedText = Formatters.FormatDuration(stats.TotalRecordedSeconds);
+            OverviewManualOffsetText = Formatters.FormatDuration(stats.TotalManualOffsetSeconds);
+            OverviewLast7DaysText = Formatters.FormatDuration(stats.Last7DaysSeconds);
+            OverviewLast30DaysText = Formatters.FormatDuration(stats.Last30DaysSeconds);
+            OverviewActiveDays30Text = stats.ActiveDaysLast30Days.ToString();
+            OverviewTotalSessionsText = stats.TotalSessionCount.ToString();
+            OverviewPlayedGamesText = stats.PlayedGamesCount.ToString();
+
+            var columns = HeatmapBuilder.BuildColumns(daily, today);
+            HeatmapWeeks.Clear();
+            foreach (var col in columns)
+                HeatmapWeeks.Add(col);
+
+            var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
+            OverviewTopGames.Clear();
+            foreach (var entry in topGames)
+            {
+                iconsById.TryGetValue(entry.GameId, out var icon);
+                OverviewTopGames.Add(new TopGameItemViewModel(entry, icon));
+            }
+
+            OverviewRecentActivity.Clear();
+            foreach (var entry in recent)
+                OverviewRecentActivity.Add(new RecentActivityItemViewModel(entry));
+
+            OnPropertyChanged(nameof(HasOverviewTopGames));
+            OnPropertyChanged(nameof(HasOverviewRecentActivity));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed loading overview: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_overviewCts, cts))
+                _overviewCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void ApplyFilterAndSort(long? preferredGameId = null, bool keepNoSelection = false)
     {
         var currentSelectedId = preferredGameId ?? SelectedGameItem?.Id;
         var query = SearchQuery.Trim();
@@ -608,6 +851,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(HasFilteredGames));
         OnPropertyChanged(nameof(HasNoFilterMatches));
+
+        if ((keepNoSelection || IsOverviewSelected) && !preferredGameId.HasValue)
+        {
+            SelectedGameItem = null;
+            return;
+        }
 
         if (currentSelectedId.HasValue)
         {
@@ -1329,5 +1578,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var detailCts = _detailCts;
         _detailCts = null;
         detailCts?.Cancel();
+
+        var overviewCts = _overviewCts;
+        _overviewCts = null;
+        overviewCts?.Cancel();
     }
 }

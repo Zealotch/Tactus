@@ -545,6 +545,301 @@ public sealed class TactusDb : IDisposable
         };
     }
 
+    public GlobalOverviewStats GetGlobalOverviewStats(
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var cutoff7 = nowUtc.AddDays(-7);
+        var cutoff30 = nowUtc.AddDays(-30);
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+
+        using var conn = OpenConnection();
+
+        long totalManualOffset = 0;
+        long totalRecorded = 0;
+        int playedGamesCount = 0;
+        int totalSessionCount = 0;
+
+        using (var summaryCmd = conn.CreateCommand())
+        {
+            summaryCmd.CommandText = """
+                SELECT
+                    COALESCE(SUM(g.ManualOffsetSeconds), 0),
+                    COALESCE(SUM(COALESCE(s.Recorded, 0)), 0),
+                    COALESCE(SUM(CASE WHEN (g.ManualOffsetSeconds + COALESCE(s.Recorded, 0)) > 0 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(COALESCE(s.SessCount, 0)), 0)
+                FROM Games g
+                LEFT JOIN (
+                    SELECT GameId, SUM(DurationSeconds) AS Recorded, COUNT(*) AS SessCount
+                    FROM Sessions
+                    GROUP BY GameId
+                ) s ON s.GameId = g.Id
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0);
+                """;
+            summaryCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = summaryCmd.ExecuteReader();
+            if (reader.Read())
+            {
+                totalManualOffset = reader.GetInt64(0);
+                totalRecorded = reader.GetInt64(1);
+                playedGamesCount = (int)reader.GetInt64(2);
+                totalSessionCount = (int)reader.GetInt64(3);
+            }
+        }
+
+        long last7Seconds = 0;
+        long last30Seconds = 0;
+        var activeDays = new HashSet<DateOnly>();
+
+        using (var windowCmd = conn.CreateCommand())
+        {
+            windowCmd.CommandText = """
+                SELECT s.StartedAtUtc, s.EndedAtUtc, s.DurationSeconds
+                FROM Sessions s
+                INNER JOIN Games g ON g.Id = s.GameId
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+                  AND s.EndedAtUtc >= @cutoff30;
+                """;
+            windowCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+            windowCmd.Parameters.AddWithValue("@cutoff30", FormatUtc(cutoff30));
+
+            using var reader = windowCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var startedAtUtc = ParseUtc(reader.GetString(0));
+                var endedAtUtc = ParseUtc(reader.GetString(1));
+                var duration = reader.GetInt64(2);
+
+                if (endedAtUtc >= cutoff7)
+                    last7Seconds += duration;
+
+                last30Seconds += duration;
+                var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(startedAtUtc, tz).DateTime);
+                activeDays.Add(localDate);
+            }
+        }
+
+        return new GlobalOverviewStats
+        {
+            TotalRecordedSeconds = totalRecorded,
+            TotalManualOffsetSeconds = totalManualOffset,
+            Last7DaysSeconds = last7Seconds,
+            Last30DaysSeconds = last30Seconds,
+            TotalSessionCount = totalSessionCount,
+            ActiveDaysLast30Days = activeDays.Count,
+            PlayedGamesCount = playedGamesCount
+        };
+    }
+
+    public IReadOnlyList<DailyActivityPoint> GetDailyActivity(
+        DateOnly startDateLocal,
+        DateOnly endDateLocal,
+        bool includeHidden = false,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        if (endDateLocal < startDateLocal)
+            throw new ArgumentException("endDateLocal cannot be earlier than startDateLocal.", nameof(endDateLocal));
+
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+        var startBoundUtc = new DateTimeOffset(startDateLocal.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var endBoundUtc = new DateTimeOffset(endDateLocal.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+        var totalsByDate = new Dictionary<DateOnly, (long Seconds, int Count)>();
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT s.StartedAtUtc, s.DurationSeconds
+            FROM Sessions s
+            INNER JOIN Games g ON g.Id = s.GameId
+            WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+              AND s.StartedAtUtc >= @startBound
+              AND s.StartedAtUtc < @endBound;
+            """;
+        cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+        cmd.Parameters.AddWithValue("@startBound", FormatUtc(startBoundUtc));
+        cmd.Parameters.AddWithValue("@endBound", FormatUtc(endBoundUtc));
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var startedAtUtc = ParseUtc(reader.GetString(0));
+            var duration = reader.GetInt64(1);
+            var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(startedAtUtc, tz).DateTime);
+            if (localDate < startDateLocal || localDate > endDateLocal)
+                continue;
+
+            if (totalsByDate.TryGetValue(localDate, out var acc))
+                totalsByDate[localDate] = (acc.Seconds + duration, acc.Count + 1);
+            else
+                totalsByDate[localDate] = (duration, 1);
+        }
+
+        var dayCount = endDateLocal.DayNumber - startDateLocal.DayNumber + 1;
+        var result = new List<DailyActivityPoint>(dayCount);
+        for (int i = 0; i < dayCount; i++)
+        {
+            var date = startDateLocal.AddDays(i);
+            if (totalsByDate.TryGetValue(date, out var acc))
+            {
+                result.Add(new DailyActivityPoint
+                {
+                    Date = date,
+                    TotalSeconds = acc.Seconds,
+                    SessionCount = acc.Count
+                });
+            }
+            else
+            {
+                result.Add(new DailyActivityPoint
+                {
+                    Date = date,
+                    TotalSeconds = 0,
+                    SessionCount = 0
+                });
+            }
+        }
+
+        return result;
+    }
+
+    public IReadOnlyList<TopGameEntry> GetTopGamesByPeriod(
+        TimeframePeriod period,
+        int limit = 10,
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null)
+    {
+        if (limit <= 0)
+            throw new ArgumentOutOfRangeException(nameof(limit), "Limit must be positive.");
+
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+
+        if (period == TimeframePeriod.AllTime)
+        {
+            cmd.CommandText = """
+                SELECT
+                    g.Id,
+                    g.DisplayName,
+                    g.IconCachePath,
+                    (g.ManualOffsetSeconds + COALESCE(SUM(s.DurationSeconds), 0)) AS TotalDuration,
+                    COUNT(s.Id) AS SessionCount
+                FROM Games g
+                LEFT JOIN Sessions s ON s.GameId = g.Id
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+                GROUP BY g.Id
+                HAVING TotalDuration > 0
+                ORDER BY TotalDuration DESC, g.DisplayName COLLATE NOCASE ASC;
+                """;
+            cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+        }
+        else
+        {
+            var cutoff = period == TimeframePeriod.Last7Days ? nowUtc.AddDays(-7) : nowUtc.AddDays(-30);
+            cmd.CommandText = """
+                SELECT
+                    g.Id,
+                    g.DisplayName,
+                    g.IconCachePath,
+                    COALESCE(SUM(s.DurationSeconds), 0) AS TotalDuration,
+                    COUNT(s.Id) AS SessionCount
+                FROM Games g
+                INNER JOIN Sessions s ON s.GameId = g.Id
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+                  AND s.EndedAtUtc >= @cutoff
+                GROUP BY g.Id
+                HAVING TotalDuration > 0
+                ORDER BY TotalDuration DESC, g.DisplayName COLLATE NOCASE ASC;
+                """;
+            cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+            cmd.Parameters.AddWithValue("@cutoff", FormatUtc(cutoff));
+        }
+
+        var raw = new List<(long Id, string Name, string? Icon, long Duration, int Sessions)>();
+        long totalPeriodDuration = 0;
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var duration = reader.GetInt64(3);
+            totalPeriodDuration += duration;
+            if (raw.Count < limit)
+            {
+                raw.Add((
+                    reader.GetInt64(0),
+                    reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2),
+                    duration,
+                    (int)reader.GetInt64(4)));
+            }
+        }
+
+        var result = new List<TopGameEntry>(raw.Count);
+        foreach (var item in raw)
+        {
+            result.Add(new TopGameEntry
+            {
+                GameId = item.Id,
+                DisplayName = item.Name,
+                IconCachePath = item.Icon,
+                DurationSeconds = item.Duration,
+                SessionCount = item.Sessions,
+                ShareRatio = totalPeriodDuration > 0 ? (double)item.Duration / totalPeriodDuration : 0.0
+            });
+        }
+
+        return result;
+    }
+
+    public IReadOnlyList<RecentActivityEntry> GetRecentSessionsAcrossGames(
+        int limit = 15,
+        bool includeHidden = false)
+    {
+        if (limit <= 0)
+            throw new ArgumentOutOfRangeException(nameof(limit), "Limit must be positive.");
+
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT s.Id, s.GameId, g.DisplayName, s.StartedAtUtc, s.DurationSeconds, s.IsOpen, s.EndReason
+            FROM Sessions s
+            INNER JOIN Games g ON g.Id = s.GameId
+            WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+            ORDER BY s.StartedAtUtc DESC, s.Id DESC
+            LIMIT @limit;
+            """;
+        cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+        cmd.Parameters.AddWithValue("@limit", limit);
+
+        using var reader = cmd.ExecuteReader();
+        var list = new List<RecentActivityEntry>();
+        while (reader.Read())
+        {
+            list.Add(new RecentActivityEntry
+            {
+                SessionId = reader.GetInt64(0),
+                GameId = reader.GetInt64(1),
+                GameName = reader.GetString(2),
+                StartedAtUtc = ParseUtc(reader.GetString(3)),
+                DurationSeconds = reader.GetInt64(4),
+                IsOpen = reader.GetInt64(5) != 0,
+                EndReason = reader.IsDBNull(6) ? null : EnumStorage.ParseSessionEndReason(reader.GetString(6))
+            });
+        }
+
+        return list;
+    }
+
     public IReadOnlyList<Session> GetOpenSessions()
     {
         using var conn = OpenConnection();
