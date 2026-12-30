@@ -100,6 +100,73 @@ public sealed partial class IconCacheService
         return LoadCachedIcon(iconCachePath);
     }
 
+    public BitmapSource? ResolveGameIconForDisplay(long gameId, string? iconCachePath, string? fallbackExePath = null)
+    {
+        var cachedOrCustom = LoadGameIcon(gameId, iconCachePath);
+        if (cachedOrCustom is not null)
+            return cachedOrCustom;
+
+        if (!string.IsNullOrWhiteSpace(fallbackExePath) && File.Exists(fallbackExePath))
+        {
+            try
+            {
+                return TryExtractBestBitmap(fallbackExePath);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    public static BitmapSource? TryLoadAppEmblem()
+    {
+        try
+        {
+            if (Application.Current is not null)
+            {
+                var uri = new Uri("pack://application:,,,/Assets/tactus-icon.png", UriKind.Absolute);
+                var resourceInfo = Application.GetResourceStream(uri);
+                if (resourceInfo?.Stream is not null)
+                {
+                    using var stream = resourceInfo.Stream;
+                    using var ms = new MemoryStream();
+                    stream.CopyTo(ms);
+                    ms.Position = 0;
+
+                    var bitmap = new BitmapImage();
+                    bitmap.BeginInit();
+                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.StreamSource = ms;
+                    bitmap.EndInit();
+                    bitmap.Freeze();
+                    return bitmap;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            var processPath = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(processPath) &&
+                string.Equals(Path.GetFileName(processPath), "Tactus.UI.exe", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(processPath))
+            {
+                return TryExtractBestBitmap(processPath);
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
     public Task<bool> SaveCustomGameIconAsync(long gameId, string sourceImagePath, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(sourceImagePath) || !File.Exists(sourceImagePath))

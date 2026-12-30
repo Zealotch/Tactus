@@ -607,8 +607,23 @@ public sealed partial class MainViewModel
     public void ExportAnnualPoster(string targetPath)
     {
         var report = _db.GetAnnualRecap(_selectedAnnualYear, ShowHidden, utcNow: DateTimeOffset.UtcNow);
+        var preloadedIcons = _allGames.ToDictionary(static g => g.Id, static g => g.Icon);
+        var fallbackExePaths = new Dictionary<long, string?>(report.TopGames.Count);
+        foreach (var entry in report.TopGames)
+        {
+            var rules = _db.GetRulesForGame(entry.GameId);
+            fallbackExePaths[entry.GameId] = RuleHealthChecker.ResolveLaunchExecutablePath(rules);
+        }
+
+        var resolvedIcons = AnnualRecapPosterExporter.ResolveIcons(
+            report,
+            _iconCacheService,
+            fallbackExePaths,
+            preloadedIcons);
+        var appEmblem = IconCacheService.TryLoadAppEmblem();
+
         var exporter = new AnnualRecapPosterExporter();
-        exporter.ExportPng(report, _iconCacheService.IconsDirectory, targetPath);
+        exporter.ExportPng(report, resolvedIcons, appEmblem, targetPath);
         StatusMessage = "Annual recap poster saved.";
     }
 
