@@ -171,13 +171,21 @@ public sealed class RecentActivityItemViewModel : ObservableObject
             : Formatters.FormatSessionDuration(entry.DurationSeconds);
         StatusText = entry.IsOpen
             ? "Open"
-            : entry.EndReason?.ToString() ?? "Closed";
+            : entry.EndReason switch
+            {
+                SessionEndReason.SystemSuspend => "Sleep",
+                SessionEndReason.AppShutdown => "AppShutdown",
+                SessionEndReason.CrashRecovery => "CrashRecovery",
+                SessionEndReason.Manual => "Manual",
+                SessionEndReason.Normal => "Normal",
+                _ => "Closed"
+            };
         StatusKind = entry.IsOpen
             ? "Open"
             : entry.EndReason switch
             {
                 SessionEndReason.Manual => "Manual",
-                SessionEndReason.SystemSuspend => "Warn",
+                SessionEndReason.SystemSuspend => "Sleep",
                 SessionEndReason.CrashRecovery => "Danger",
                 _ => "Normal"
             };

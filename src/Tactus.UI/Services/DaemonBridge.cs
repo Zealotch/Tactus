@@ -25,9 +25,11 @@ public sealed partial class DaemonBridge
 {
     public const string UiMutexName = @"Local\Tactus_UiMutex";
     public const string MainWindowTitle = "Tactus";
+    public const string DaemonWindowClassName = "TactusDaemonWindowClass";
     public const string StartupRegistryValueName = "TactusDaemon";
 
     private const string StartupRunRegistrySubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const uint WM_TACTUS_TEST_OVERLAY = 0x8002;
     private const int SW_RESTORE = 9;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     private const int ERROR_INSUFFICIENT_BUFFER = 122;
@@ -285,6 +287,22 @@ public sealed partial class DaemonBridge
         return trimmed;
     }
 
+    public bool SendTestOverlay()
+    {
+        try
+        {
+            var hwnd = FindWindowW(DaemonWindowClassName, null);
+            if (hwnd == 0)
+                return false;
+
+            return PostMessageW(hwnd, WM_TACTUS_TEST_OVERLAY, 0, 0);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public void SignalConfigReload()
     {
         try
@@ -447,4 +465,11 @@ public sealed partial class DaemonBridge
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetForegroundWindow(nint hWnd);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindowW(string lpClassName, string? lpWindowName);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
 }

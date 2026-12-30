@@ -33,6 +33,7 @@ internal sealed unsafe class ProcessScanner
 
     private readonly uint _currentProcessId = NativeMethods.GetCurrentProcessId();
     private readonly HashSet<long> _activeGameIds = [];
+    private readonly Dictionary<long, uint> _activePidByGameId = [];
     private readonly List<CandidateProcess> _candidates = [];
     private readonly HashSet<uint> _regexTargetPids = [];
     private readonly Dictionary<uint, List<string>> _titlesByPid = [];
@@ -41,9 +42,13 @@ internal sealed unsafe class ProcessScanner
     private readonly char[] _largePathBuffer = new char[4096];
     private readonly char[] _titleBuffer = new char[512];
 
+    public bool TryGetActivePid(long gameId, out uint pid) =>
+        _activePidByGameId.TryGetValue(gameId, out pid);
+
     public HashSet<long> ScanActiveGames(RuleMatcher matcher)
     {
         _activeGameIds.Clear();
+        _activePidByGameId.Clear();
 
         var trackedExeNames = matcher.TrackedExeNames;
         var hasFolderRules = matcher.HasFolderRules;
@@ -156,7 +161,10 @@ internal sealed unsafe class ProcessScanner
                 _titlesByPid.TryGetValue(candidate.Pid, out var windowTitles);
                 long? matchedGameId = matcher.Match(candidate.ExeName, candidate.ExePath, windowTitles);
                 if (matchedGameId.HasValue)
+                {
                     _activeGameIds.Add(matchedGameId.Value);
+                    _activePidByGameId.TryAdd(matchedGameId.Value, candidate.Pid);
+                }
             }
         }
         finally

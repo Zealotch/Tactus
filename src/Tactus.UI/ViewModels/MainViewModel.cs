@@ -120,13 +120,21 @@ public sealed class SessionItemViewModel : ObservableObject
         EditToolTip = session.IsOpen ? "Cannot edit active session" : "Edit duration / note";
         StatusText = session.IsOpen
             ? "Open"
-            : session.EndReason?.ToString() ?? "Closed";
+            : session.EndReason switch
+            {
+                SessionEndReason.SystemSuspend => "Sleep",
+                SessionEndReason.AppShutdown => "AppShutdown",
+                SessionEndReason.CrashRecovery => "CrashRecovery",
+                SessionEndReason.Manual => "Manual",
+                SessionEndReason.Normal => "Normal",
+                _ => "Closed"
+            };
         StatusKind = session.IsOpen
             ? "Open"
             : session.EndReason switch
             {
                 SessionEndReason.Manual => "Manual",
-                SessionEndReason.SystemSuspend => "Warn",
+                SessionEndReason.SystemSuspend => "Sleep",
                 SessionEndReason.CrashRecovery => "Danger",
                 _ => "Normal"
             };
@@ -254,6 +262,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isDaemonRunning;
     private bool _isGlobalTrackingPaused;
     private bool _isTrackingOverlayEnabled = true;
+    private bool _isSessionEndOverlayEnabled = true;
+    private OverlayCorner _overlayCorner = OverlayCorner.TopRight;
     private bool _isStartupEnabled;
     private bool _autoStartAttempted;
     private bool _isBusy;
@@ -364,6 +374,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => !IsDaemonRunning);
         ToggleGlobalPauseCommand = new AsyncRelayCommand(ToggleGlobalPauseAsync, () => !IsBusy);
         ToggleTrackingOverlayCommand = new AsyncRelayCommand(ToggleTrackingOverlayAsync, () => !IsBusy);
+        ToggleSessionEndOverlayCommand = new AsyncRelayCommand(ToggleSessionEndOverlayAsync, () => !IsBusy);
+        SetOverlayCornerCommand = new RelayCommand(SetOverlayCornerParameter, _ => !IsBusy);
+        TestOverlayCommand = new RelayCommand(TestOverlay);
         ToggleStartupCommand = new RelayCommand(ToggleStartup);
         OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
         SaveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, () => HasSelectedGame && HasUnsavedChanges);
@@ -425,6 +438,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand StartDaemonCommand { get; }
     public AsyncRelayCommand ToggleGlobalPauseCommand { get; }
     public AsyncRelayCommand ToggleTrackingOverlayCommand { get; }
+    public AsyncRelayCommand ToggleSessionEndOverlayCommand { get; }
+    public RelayCommand SetOverlayCornerCommand { get; }
+    public RelayCommand TestOverlayCommand { get; }
     public RelayCommand ToggleStartupCommand { get; }
     public RelayCommand OpenDataFolderCommand { get; }
     public AsyncRelayCommand SaveChangesCommand { get; }
@@ -587,7 +603,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var stayInOverview = IsOverviewSelected && !selectGameId.HasValue;
             var previousId = selectGameId ?? SelectedGameItem?.Id;
 
-            var (items, openSessions, daemonRunning, startupEnabled, globalPaused, overlayEnabled) = await Task.Run(() =>
+            var (items, openSessions, daemonRunning, startupEnabled, globalPaused, overlayEnabled, endOverlayEnabled, overlayCorner) = await Task.Run(() =>
             {
                 var snapshotUtc = DateTimeOffset.UtcNow;
                 var summaries = _db.GetGameSummaries(includeHidden: true, utcNow: snapshotUtc);
@@ -607,13 +623,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     list.Add(new GameListItemViewModel(summary, icon, openSec));
                 }
 
-                return (list, open, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled(), _db.IsGlobalTrackingPaused(), _db.IsTrackingOverlayEnabled());
+                return (
+                    list,
+                    open,
+                    _daemonBridge.IsDaemonRunning(),
+                    _daemonBridge.IsWindowsStartupEnabled(),
+                    _db.IsGlobalTrackingPaused(),
+                    _db.IsTrackingOverlayEnabled(),
+                    _db.IsSessionEndOverlayEnabled(),
+                    _db.GetOverlayCorner());
             });
 
             IsDaemonRunning = daemonRunning;
             IsStartupEnabled = startupEnabled;
             IsGlobalTrackingPaused = globalPaused;
             IsTrackingOverlayEnabled = overlayEnabled;
+            IsSessionEndOverlayEnabled = endOverlayEnabled;
+            OverlayCorner = overlayCorner;
             _allGames = items;
             _activeOpenSessions = openSessions;
             RebuildAvailableTagFilters();

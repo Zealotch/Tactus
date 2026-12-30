@@ -58,6 +58,32 @@ public sealed partial class MainViewModel
         private set => SetProperty(ref _isTrackingOverlayEnabled, value);
     }
 
+    public bool IsSessionEndOverlayEnabled
+    {
+        get => _isSessionEndOverlayEnabled;
+        private set => SetProperty(ref _isSessionEndOverlayEnabled, value);
+    }
+
+    public OverlayCorner OverlayCorner
+    {
+        get => _overlayCorner;
+        private set
+        {
+            if (SetProperty(ref _overlayCorner, value))
+            {
+                OnPropertyChanged(nameof(IsOverlayCornerTopRight));
+                OnPropertyChanged(nameof(IsOverlayCornerTopLeft));
+                OnPropertyChanged(nameof(IsOverlayCornerBottomRight));
+                OnPropertyChanged(nameof(IsOverlayCornerBottomLeft));
+            }
+        }
+    }
+
+    public bool IsOverlayCornerTopRight => OverlayCorner == OverlayCorner.TopRight;
+    public bool IsOverlayCornerTopLeft => OverlayCorner == OverlayCorner.TopLeft;
+    public bool IsOverlayCornerBottomRight => OverlayCorner == OverlayCorner.BottomRight;
+    public bool IsOverlayCornerBottomLeft => OverlayCorner == OverlayCorner.BottomLeft;
+
 
     private async Task RunAutoBackupInBackgroundAsync()
     {
@@ -78,6 +104,8 @@ public sealed partial class MainViewModel
         {
             IsGlobalTrackingPaused = _db.IsGlobalTrackingPaused();
             IsTrackingOverlayEnabled = _db.IsTrackingOverlayEnabled();
+            IsSessionEndOverlayEnabled = _db.IsSessionEndOverlayEnabled();
+            OverlayCorner = _db.GetOverlayCorner();
         }
         catch
         {
@@ -93,7 +121,7 @@ public sealed partial class MainViewModel
             IsTrackingOverlayEnabled = nextEnabled;
             _daemonBridge.SignalConfigReload();
 
-            var message = nextEnabled ? "Tracking overlay enabled" : "Tracking overlay disabled";
+            var message = nextEnabled ? "Start notification enabled." : "Start notification disabled.";
             StatusMessage = message;
             ShowToast(message);
         }
@@ -101,6 +129,65 @@ public sealed partial class MainViewModel
         {
             StatusMessage = $"Could not update overlay setting: {ex.Message}";
         }
+    }
+
+    private async Task ToggleSessionEndOverlayAsync()
+    {
+        var nextEnabled = !IsSessionEndOverlayEnabled;
+        try
+        {
+            await Task.Run(() => _db.SetSessionEndOverlayEnabled(nextEnabled));
+            IsSessionEndOverlayEnabled = nextEnabled;
+            _daemonBridge.SignalConfigReload();
+
+            var message = nextEnabled ? "End summary enabled." : "End summary disabled.";
+            StatusMessage = message;
+            ShowToast(message);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update overlay setting: {ex.Message}";
+        }
+    }
+
+    private void SetOverlayCornerParameter(object? parameter)
+    {
+        if (parameter is not string raw)
+            return;
+
+        _ = SetOverlayCornerAsync(OverlayCornerHelper.ParseOverlayCorner(raw));
+    }
+
+    private async Task SetOverlayCornerAsync(OverlayCorner corner)
+    {
+        try
+        {
+            await Task.Run(() => _db.SetOverlayCorner(corner));
+            OverlayCorner = corner;
+            _daemonBridge.SignalConfigReload();
+
+            var message = $"Overlay position: {OverlayCornerHelper.ToDisplayLabel(corner)}.";
+            StatusMessage = message;
+            ShowToast(message);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update overlay corner: {ex.Message}";
+        }
+    }
+
+    private void TestOverlay()
+    {
+        var running = _daemonBridge.IsDaemonRunning();
+        IsDaemonRunning = running;
+        if (!running || !_daemonBridge.SendTestOverlay())
+        {
+            ShowToast("Start Daemon to preview overlay.");
+            StatusMessage = "Start Daemon to preview overlay.";
+            return;
+        }
+
+        ShowToast("Overlay preview sent.");
     }
 
     private async Task ToggleGlobalPauseAsync()
@@ -144,13 +231,15 @@ public sealed partial class MainViewModel
         _isSyncingDaemonState = true;
         try
         {
-            var (daemonRunning, globalPaused, overlayEnabled, openCount) = await Task.Run(() =>
+            var (daemonRunning, globalPaused, overlayEnabled, endOverlayEnabled, overlayCorner, openCount) = await Task.Run(() =>
             {
                 var running = _daemonBridge.IsDaemonRunning();
                 var paused = _db.IsGlobalTrackingPaused();
                 var overlay = _db.IsTrackingOverlayEnabled();
+                var endOverlay = _db.IsSessionEndOverlayEnabled();
+                var corner = _db.GetOverlayCorner();
                 var open = _db.GetOpenSessions().Count;
-                return (running, paused, overlay, open);
+                return (running, paused, overlay, endOverlay, corner, open);
             });
 
             if (_isDisposed)
@@ -160,6 +249,8 @@ public sealed partial class MainViewModel
             IsDaemonRunning = daemonRunning;
             IsGlobalTrackingPaused = globalPaused;
             IsTrackingOverlayEnabled = overlayEnabled;
+            IsSessionEndOverlayEnabled = endOverlayEnabled;
+            OverlayCorner = overlayCorner;
 
             if ((pausedChanged && (_activeOpenSessions.Count > 0 || openCount > 0)) ||
                 (!_liveTimer.IsEnabled && openCount > 0))

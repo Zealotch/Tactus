@@ -593,6 +593,10 @@
                                                                                 <Setter Property="Background" Value="#1CA78BFA" />
                                                                                 <Setter Property="BorderBrush" Value="#55A78BFA" />
                                                                             </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Sleep">
+                                                                                <Setter Property="Background" Value="#1894A3B8" />
+                                                                                <Setter Property="BorderBrush" Value="#4494A3B8" />
+                                                                            </DataTrigger>
                                                                             <DataTrigger Binding="{Binding StatusKind}" Value="Warn">
                                                                                 <Setter Property="Background" Value="#1EF59E0B" />
                                                                                 <Setter Property="BorderBrush" Value="#55F59E0B" />
@@ -615,6 +619,9 @@
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Manual">
                                                                                     <Setter Property="Foreground" Value="#C4B5FD" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding StatusKind}" Value="Sleep">
+                                                                                    <Setter Property="Foreground" Value="#A8B3C4" />
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Warn">
                                                                                     <Setter Property="Foreground" Value="{StaticResource SignalWarnBrush}" />

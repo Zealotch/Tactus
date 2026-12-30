@@ -1,7 +1,16 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Tactus.Core;
 
 namespace Tactus.Daemon;
+
+internal readonly record struct OverlayMonitorContext(NativeMethods.RECT WorkArea, uint Dpi);
+
+internal enum OverlayPillKind
+{
+    Start,
+    SessionSaved
+}
 
 internal sealed unsafe class TrackingOverlayHost : IDisposable
 {
@@ -16,6 +25,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
     private const uint ColorBackground = 0x00131414;
     private const uint ColorBorder = 0x002B2E2E;
     private const uint ColorAmber = 0x003E9FE0;
+    private const uint ColorSavedDot = 0x00B0C94E;
     private const uint ColorMutedLabel = 0x00808A8E;
     private const uint ColorPrimaryText = 0x00EBF0F2;
 
@@ -26,7 +36,9 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
 
     private bool _classRegistered;
     private nint _hwnd;
+    private string _headerText = "TACTUS";
     private string _subtitleText = string.Empty;
+    private uint _dotColor = ColorAmber;
     private int _width;
     private int _height;
     private double _dpiScale = 1.0;
@@ -43,7 +55,73 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         EnsureClassRegistered();
     }
 
-    public void Show(string gameDisplayName)
+    public OverlayMonitorContext? TryResolveMonitorForPid(uint pid)
+    {
+        if (pid == 0)
+            return null;
+
+        nint fgHwnd = NativeMethods.GetForegroundWindow();
+        if (fgHwnd != 0)
+        {
+            NativeMethods.GetWindowThreadProcessId(fgHwnd, out uint fgPid);
+            if (fgPid == pid)
+            {
+                var fgMonitor = TryResolveMonitorForHwnd(fgHwnd);
+                if (fgMonitor.HasValue)
+                    return fgMonitor;
+            }
+        }
+
+        var search = new PidWindowSearchContext(pid);
+        var gcHandle = GCHandle.Alloc(search);
+        try
+        {
+            NativeMethods.EnumWindows(&EnumPidWindowCallback, GCHandle.ToIntPtr(gcHandle));
+        }
+        finally
+        {
+            gcHandle.Free();
+        }
+
+        nint matched = search.TitledHwnd != 0 ? search.TitledHwnd : search.FallbackHwnd;
+        return matched != 0 ? TryResolveMonitorForHwnd(matched) : null;
+    }
+
+    public OverlayMonitorContext? TryResolveMonitorForForegroundWindow()
+    {
+        nint fgHwnd = NativeMethods.GetForegroundWindow();
+        return fgHwnd != 0 ? TryResolveMonitorForHwnd(fgHwnd) : null;
+    }
+
+    public void ShowStart(string gameDisplayName, OverlayCorner corner, OverlayMonitorContext? monitorContext)
+    {
+        var text = OverlayTextFormatter.FormatStartText(gameDisplayName);
+        ShowCore(OverlayPillKind.Start, "TACTUS", text, corner, monitorContext);
+    }
+
+    public void ShowSessionSaved(
+        string gameDisplayName,
+        long sessionSeconds,
+        long totalGameSeconds,
+        OverlayCorner corner,
+        OverlayMonitorContext? monitorContext)
+    {
+        var text = OverlayTextFormatter.FormatEndText(gameDisplayName, sessionSeconds, totalGameSeconds);
+        ShowCore(OverlayPillKind.SessionSaved, "SESSION SAVED", text, corner, monitorContext);
+    }
+
+    public void ShowPreview(OverlayCorner corner, OverlayMonitorContext? monitorContext)
+    {
+        var text = OverlayTextFormatter.FormatPreviewText(corner);
+        ShowCore(OverlayPillKind.Start, "TACTUS", text, corner, monitorContext);
+    }
+
+    private void ShowCore(
+        OverlayPillKind kind,
+        string headerLabel,
+        string subtitleText,
+        OverlayCorner corner,
+        OverlayMonitorContext? monitorContext)
     {
         if (_disposed)
             return;
@@ -53,8 +131,9 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
 
         HideImmediate();
 
-        var cleanName = string.IsNullOrWhiteSpace(gameDisplayName) ? "Game" : gameDisplayName.Trim();
-        _subtitleText = $"Tracking {cleanName}";
+        _headerText = headerLabel;
+        _subtitleText = subtitleText;
+        _dotColor = kind == OverlayPillKind.SessionSaved ? ColorSavedDot : ColorAmber;
 
         uint exStyle = NativeMethods.WS_EX_TOPMOST
             | NativeMethods.WS_EX_NOACTIVATE
@@ -70,7 +149,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             0,
             0,
             290,
-            42,
+            44,
             0,
             0,
             _hInstance,
@@ -79,16 +158,24 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         if (_hwnd == 0)
             return;
 
-        uint dpi = NativeMethods.GetDpiForWindow(_hwnd);
-        _dpiScale = dpi > 0 ? dpi / 96.0 : 1.0;
+        uint resolvedDpi = monitorContext is { Dpi: > 0 } ctx ? ctx.Dpi : NativeMethods.GetDpiForWindow(_hwnd);
+        _dpiScale = resolvedDpi > 0 ? resolvedDpi / 96.0 : 1.0;
 
         _height = Scale(44);
-        _width = MeasurePillWidth(_hwnd, _subtitleText);
+        int maxPillWidth96 = kind == OverlayPillKind.SessionSaved ? 430 : 370;
+        _width = MeasurePillWidth(_hwnd, _subtitleText, maxPillWidth96);
 
-        var workArea = GetPrimaryWorkArea();
+        var workArea = monitorContext?.WorkArea ?? GetPrimaryWorkArea();
         int margin = Scale(20);
-        int x = Math.Max(workArea.Left + margin, workArea.Right - _width - margin);
-        int y = workArea.Top + margin;
+        var (x, y) = OverlayPositionCalculator.Compute(
+            workArea.Left,
+            workArea.Top,
+            workArea.Right,
+            workArea.Bottom,
+            _width,
+            _height,
+            margin,
+            corner);
 
         int cornerDiameter = Scale(14);
         nint region = NativeMethods.CreateRoundRectRgn(0, 0, _width + 1, _height + 1, cornerDiameter, cornerDiameter);
@@ -127,6 +214,58 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         NativeMethods.DestroyWindow(hwndToClose);
     }
 
+    private static OverlayMonitorContext? TryResolveMonitorForHwnd(nint hwnd)
+    {
+        nint hMonitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        if (hMonitor == 0)
+            return null;
+
+        NativeMethods.MONITORINFO info = default;
+        info.cbSize = (uint)sizeof(NativeMethods.MONITORINFO);
+        if (!NativeMethods.GetMonitorInfoW(hMonitor, ref info))
+            return null;
+
+        if (info.rcWork.Right <= info.rcWork.Left || info.rcWork.Bottom <= info.rcWork.Top)
+            return null;
+
+        uint dpi = NativeMethods.GetDpiForWindow(hwnd);
+        if (dpi == 0)
+            dpi = 96;
+
+        return new OverlayMonitorContext(info.rcWork, dpi);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static int EnumPidWindowCallback(nint hwnd, nint lParam)
+    {
+        try
+        {
+            if (GCHandle.FromIntPtr(lParam).Target is not PidWindowSearchContext context)
+                return 0;
+
+            NativeMethods.GetWindowThreadProcessId(hwnd, out uint windowPid);
+            if (windowPid != context.TargetPid)
+                return 1;
+
+            if (!NativeMethods.IsWindowVisible(hwnd))
+                return 1;
+
+            if (NativeMethods.GetWindowTextLengthW(hwnd) > 0)
+            {
+                context.TitledHwnd = hwnd;
+                return 0;
+            }
+
+            if (context.FallbackHwnd == 0)
+                context.FallbackHwnd = hwnd;
+        }
+        catch
+        {
+        }
+
+        return 1;
+    }
+
     private bool EnsureClassRegistered()
     {
         if (_classRegistered)
@@ -150,11 +289,11 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         }
     }
 
-    private int MeasurePillWidth(nint hwnd, string text)
+    private int MeasurePillWidth(nint hwnd, string text, int maxWidth96)
     {
         int minWidth = Scale(260);
-        int maxWidth = Scale(360);
-        int defaultWidth = Scale(290);
+        int maxWidth = Scale(maxWidth96);
+        int defaultWidth = Scale(300);
 
         nint hdc = NativeMethods.GetDC(hwnd);
         if (hdc == 0)
@@ -268,8 +407,8 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             int cornerDiameter = Scale(14);
             NativeMethods.RoundRect(hdc, 0, 0, _width, _height, cornerDiameter, cornerDiameter);
 
-            dotBrush = NativeMethods.CreateSolidBrush(ColorAmber);
-            dotPen = NativeMethods.CreatePen(NativeMethods.PS_SOLID, 1, ColorAmber);
+            dotBrush = NativeMethods.CreateSolidBrush(_dotColor);
+            dotPen = NativeMethods.CreatePen(NativeMethods.PS_SOLID, 1, _dotColor);
             NativeMethods.SelectObject(hdc, dotBrush);
             NativeMethods.SelectObject(hdc, dotPen);
 
@@ -296,8 +435,8 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             };
             NativeMethods.DrawTextW(
                 hdc,
-                "TACTUS",
-                6,
+                _headerText,
+                _headerText.Length,
                 ref headerRect,
                 NativeMethods.DT_LEFT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
 
@@ -438,5 +577,12 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
 
         if (ReferenceEquals(_activeInstance, this))
             _activeInstance = null;
+    }
+
+    private sealed class PidWindowSearchContext(uint targetPid)
+    {
+        public uint TargetPid { get; } = targetPid;
+        public nint TitledHwnd { get; set; }
+        public nint FallbackHwnd { get; set; }
     }
 }

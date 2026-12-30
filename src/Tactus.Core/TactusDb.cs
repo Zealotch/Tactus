@@ -9,6 +9,8 @@ public sealed partial class TactusDb : IDisposable
     public const int CurrentSchemaVersion = 7;
     public const string GlobalTrackingPausedSettingKey = "GlobalTrackingPaused";
     public const string ShowTrackingOverlaySettingKey = "ShowTrackingOverlay";
+    public const string ShowSessionEndOverlaySettingKey = "ShowSessionEndOverlay";
+    public const string OverlayCornerSettingKey = "OverlayCorner";
     public const long MaxManualSessionDurationSeconds = 86400;
     public const int MaxSessionNoteLength = 240;
     public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
@@ -301,6 +303,30 @@ public sealed partial class TactusDb : IDisposable
         SetTrackingOverlayEnabled(conn, null, enabled, updatedAtUtc);
     }
 
+    public bool IsSessionEndOverlayEnabled()
+    {
+        using var conn = OpenConnection();
+        return IsSessionEndOverlayEnabled(conn, null);
+    }
+
+    public void SetSessionEndOverlayEnabled(bool enabled, DateTimeOffset? updatedAtUtc = null)
+    {
+        using var conn = OpenConnection();
+        SetSessionEndOverlayEnabled(conn, null, enabled, updatedAtUtc);
+    }
+
+    public OverlayCorner GetOverlayCorner()
+    {
+        using var conn = OpenConnection();
+        return GetOverlayCorner(conn, null);
+    }
+
+    public void SetOverlayCorner(OverlayCorner corner, DateTimeOffset? updatedAtUtc = null)
+    {
+        using var conn = OpenConnection();
+        SetOverlayCorner(conn, null, corner, updatedAtUtc);
+    }
+
     internal static string? GetSetting(SqliteConnection conn, SqliteTransaction? tx, string key)
     {
         using var cmd = conn.CreateCommand();
@@ -340,6 +366,18 @@ public sealed partial class TactusDb : IDisposable
 
     internal static void SetTrackingOverlayEnabled(SqliteConnection conn, SqliteTransaction? tx, bool enabled, DateTimeOffset? updatedAtUtc = null) =>
         SetSetting(conn, tx, ShowTrackingOverlaySettingKey, enabled ? "1" : "0", updatedAtUtc);
+
+    internal static bool IsSessionEndOverlayEnabled(SqliteConnection conn, SqliteTransaction? tx) =>
+        !string.Equals(GetSetting(conn, tx, ShowSessionEndOverlaySettingKey), "0", StringComparison.Ordinal);
+
+    internal static void SetSessionEndOverlayEnabled(SqliteConnection conn, SqliteTransaction? tx, bool enabled, DateTimeOffset? updatedAtUtc = null) =>
+        SetSetting(conn, tx, ShowSessionEndOverlaySettingKey, enabled ? "1" : "0", updatedAtUtc);
+
+    internal static OverlayCorner GetOverlayCorner(SqliteConnection conn, SqliteTransaction? tx) =>
+        OverlayCornerHelper.ParseOverlayCorner(GetSetting(conn, tx, OverlayCornerSettingKey));
+
+    internal static void SetOverlayCorner(SqliteConnection conn, SqliteTransaction? tx, OverlayCorner corner, DateTimeOffset? updatedAtUtc = null) =>
+        SetSetting(conn, tx, OverlayCornerSettingKey, OverlayCornerHelper.ToStorageString(corner), updatedAtUtc);
 
     private static HashSet<string> GetTableColumnNames(SqliteConnection conn, SqliteTransaction tx, string tableName)
     {

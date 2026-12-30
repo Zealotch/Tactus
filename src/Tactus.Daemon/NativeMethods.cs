@@ -46,9 +46,13 @@ internal static unsafe partial class NativeMethods
     public const uint WM_RBUTTONUP = 0x0205;
     public const uint WM_POWERBROADCAST = 0x0218;
     public const uint WM_APP = 0x8000;
+    public const uint WM_TACTUS_TEST_OVERLAY = WM_APP + 2;
 
     public const nuint PBT_APMSUSPEND = 0x0004;
+    public const nuint PBT_APMRESUMESUSPEND = 0x0007;
     public const nuint PBT_APMRESUMEAUTOMATIC = 0x0012;
+
+    public const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
 
     public const uint PM_REMOVE = 0x0001;
     public const uint QS_ALLINPUT = 0x04FF;
@@ -160,6 +164,15 @@ internal static unsafe partial class NativeMethods
         public int Top;
         public int Right;
         public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO
+    {
+        public uint cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -369,6 +382,16 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     public static partial uint GetDpiForWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    public static partial nint MonitorFromWindow(nint hwnd, uint dwFlags);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetMonitorInfoW(nint hMonitor, ref MONITORINFO lpmi);
 
     [LibraryImport("user32.dll")]
     public static partial nint GetDC(nint hWnd);

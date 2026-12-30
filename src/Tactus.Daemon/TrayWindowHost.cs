@@ -5,7 +5,11 @@ using System.Runtime.InteropServices;
 
 namespace Tactus.Daemon;
 
-internal readonly record struct TrayMenuState(string StatusText, bool IsGloballyPaused, bool IsOverlayEnabled);
+internal readonly record struct TrayMenuState(
+    string StatusText,
+    bool IsGloballyPaused,
+    bool IsOverlayEnabled,
+    bool IsSessionEndOverlayEnabled);
 
 internal sealed unsafe class TrayWindowHost : IDisposable
 {
@@ -21,8 +25,9 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private const uint CMD_OPEN = 1001;
     private const uint CMD_TOGGLE_PAUSE = 1002;
     private const uint CMD_TOGGLE_OVERLAY = 1003;
-    private const uint CMD_OPEN_DATA = 1004;
-    private const uint CMD_EXIT = 1005;
+    private const uint CMD_TOGGLE_END_OVERLAY = 1004;
+    private const uint CMD_OPEN_DATA = 1005;
+    private const uint CMD_EXIT = 1006;
 
     private static TrayWindowHost? _activeInstance;
 
@@ -31,6 +36,8 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private readonly Func<TrayMenuState> _getMenuState;
     private readonly Action _onToggleGlobalPause;
     private readonly Action _onToggleTrackingOverlay;
+    private readonly Action _onToggleSessionEndOverlay;
+    private readonly Action _onTestOverlay;
     private readonly Action _onSystemSuspend;
     private readonly Action _onSystemResume;
     private readonly Action _onSessionShutdown;
@@ -57,6 +64,8 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         Func<TrayMenuState> getMenuState,
         Action onToggleGlobalPause,
         Action onToggleTrackingOverlay,
+        Action onToggleSessionEndOverlay,
+        Action onTestOverlay,
         Action onSystemSuspend,
         Action onSystemResume,
         Action onSessionShutdown,
@@ -68,6 +77,8 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         _getMenuState = getMenuState;
         _onToggleGlobalPause = onToggleGlobalPause;
         _onToggleTrackingOverlay = onToggleTrackingOverlay;
+        _onToggleSessionEndOverlay = onToggleSessionEndOverlay;
+        _onTestOverlay = onTestOverlay;
         _onSystemSuspend = onSystemSuspend;
         _onSystemResume = onSystemResume;
         _onSessionShutdown = onSessionShutdown;
@@ -396,6 +407,11 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                 NativeMethods.MF_STRING | (menuState.IsOverlayEnabled ? NativeMethods.MF_CHECKED : NativeMethods.MF_UNCHECKED),
                 CMD_TOGGLE_OVERLAY,
                 "Tracking Overlay");
+            NativeMethods.AppendMenuW(
+                hMenu,
+                NativeMethods.MF_STRING | (menuState.IsSessionEndOverlayEnabled ? NativeMethods.MF_CHECKED : NativeMethods.MF_UNCHECKED),
+                CMD_TOGGLE_END_OVERLAY,
+                "Session-End Summary");
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_STRING, CMD_OPEN_DATA, "Open Data Folder");
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_SEPARATOR, 0, null);
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_STRING, CMD_EXIT, "Exit");
@@ -422,6 +438,9 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                     break;
                 case CMD_TOGGLE_OVERLAY:
                     _onToggleTrackingOverlay();
+                    break;
+                case CMD_TOGGLE_END_OVERLAY:
+                    _onToggleSessionEndOverlay();
                     break;
                 case CMD_OPEN_DATA:
                     TryOpenDataFolder();
@@ -496,6 +515,9 @@ internal sealed unsafe class TrayWindowHost : IDisposable
 
                 break;
             }
+            case NativeMethods.WM_TACTUS_TEST_OVERLAY:
+                _onTestOverlay();
+                return 0;
             case NativeMethods.WM_POWERBROADCAST:
             {
                 if (wParam == NativeMethods.PBT_APMSUSPEND)
@@ -504,7 +526,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                     return 1;
                 }
 
-                if (wParam == NativeMethods.PBT_APMRESUMEAUTOMATIC)
+                if (wParam is NativeMethods.PBT_APMRESUMEAUTOMATIC or NativeMethods.PBT_APMRESUMESUSPEND)
                 {
                     _onSystemResume();
                     return 1;

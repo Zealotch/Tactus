@@ -51,13 +51,51 @@ internal static unsafe class Program
                 tracker.SetGlobalPause(true);
 
             bool isOverlayEnabled = db.IsTrackingOverlayEnabled();
+            bool isSessionEndOverlayEnabled = db.IsSessionEndOverlayEnabled();
+            OverlayCorner overlayCorner = db.GetOverlayCorner();
 
             var matcher = new RuleMatcher(db);
             var scanner = new ProcessScanner();
+            var monitorCacheByGameId = new Dictionary<long, OverlayMonitorContext>();
             bool sessionShutdownDone = false;
             int activeTickCounter = 0;
             TrayWindowHost? trayHost = null;
             TrackingOverlayHost? overlayHost = null;
+
+            const long MinSessionEndOverlaySeconds = 10;
+
+            tracker.SessionClosed += closed =>
+            {
+                monitorCacheByGameId.TryGetValue(closed.GameId, out var cachedMonitor);
+                bool hasCachedMonitor = monitorCacheByGameId.Remove(closed.GameId);
+
+                if (!isSessionEndOverlayEnabled ||
+                    tracker.IsGloballyPaused ||
+                    tracker.IsSuspended ||
+                    closed.EndReason != SessionEndReason.Normal ||
+                    closed.DurationSeconds < MinSessionEndOverlaySeconds)
+                {
+                    return;
+                }
+
+                try
+                {
+                    var game = db.GetGameById(closed.GameId);
+                    var displayName = game?.DisplayName ?? matcher.GetGameDisplayName(closed.GameId) ?? $"Game #{closed.GameId}";
+                    var stats = db.GetGameDetailStats(closed.GameId, systemClock.UtcNow);
+                    long totalSeconds = stats.RecordedSeconds + (game?.ManualOffsetSeconds ?? 0);
+                    overlayHost?.ShowSessionSaved(
+                        displayName,
+                        closed.DurationSeconds,
+                        totalSeconds,
+                        overlayCorner,
+                        hasCachedMonitor ? cachedMonitor : null);
+                }
+                catch (Exception ex)
+                {
+                    LogError("ShowSessionEndOverlay", ex);
+                }
+            };
 
             List<ActiveTrayGame> GetActiveTrayGames()
             {
@@ -87,7 +125,7 @@ internal static unsafe class Program
                     tracker.IsGloballyPaused,
                     GetActiveTrayGames(),
                     matcher.TrackedGameCount);
-                return new TrayMenuState(statusText, tracker.IsGloballyPaused, isOverlayEnabled);
+                return new TrayMenuState(statusText, tracker.IsGloballyPaused, isOverlayEnabled, isSessionEndOverlayEnabled);
             }
 
             void RefreshTooltipSafe()
@@ -116,7 +154,9 @@ internal static unsafe class Program
                     }
 
                     isOverlayEnabled = db.IsTrackingOverlayEnabled();
-                    if (!isOverlayEnabled)
+                    isSessionEndOverlayEnabled = db.IsSessionEndOverlayEnabled();
+                    overlayCorner = db.GetOverlayCorner();
+                    if (!isOverlayEnabled && !isSessionEndOverlayEnabled)
                         overlayHost?.HideImmediate();
                 }
                 catch (Exception ex)
@@ -154,22 +194,37 @@ internal static unsafe class Program
                     if (matcher.HasPreservedPausedRules && afterIds.Count < beforeIds.Count)
                         matcher.Reload(afterIds);
 
-                    if (isOverlayEnabled && !tracker.IsGloballyPaused && afterIds.Count > 0)
+                    if (!tracker.IsGloballyPaused && afterIds.Count > 0)
                     {
+                        bool shownStartOverlayThisTick = false;
                         foreach (var gameId in afterIds)
                         {
-                            if (!beforeIds.Contains(gameId))
+                            bool isNewlyStarted = !beforeIds.Contains(gameId);
+                            if (isNewlyStarted || !monitorCacheByGameId.ContainsKey(gameId))
                             {
+                                if (scanner.TryGetActivePid(gameId, out uint pid))
+                                {
+                                    var resolvedMonitor = overlayHost?.TryResolveMonitorForPid(pid);
+                                    if (resolvedMonitor.HasValue)
+                                        monitorCacheByGameId[gameId] = resolvedMonitor.Value;
+                                }
+                            }
+
+                            if (isNewlyStarted && isOverlayEnabled && !shownStartOverlayThisTick)
+                            {
+                                shownStartOverlayThisTick = true;
                                 var displayName = matcher.GetGameDisplayName(gameId) ?? $"Game #{gameId}";
+                                OverlayMonitorContext? targetMonitor = monitorCacheByGameId.TryGetValue(gameId, out var cached)
+                                    ? cached
+                                    : null;
                                 try
                                 {
-                                    overlayHost?.Show(displayName);
+                                    overlayHost?.ShowStart(displayName, overlayCorner, targetMonitor);
                                 }
                                 catch (Exception ex)
                                 {
                                     LogError("ShowTrackingOverlay", ex);
                                 }
-                                break;
                             }
                         }
                     }
@@ -230,7 +285,7 @@ internal static unsafe class Program
                     bool nextEnabled = !isOverlayEnabled;
                     db.SetTrackingOverlayEnabled(nextEnabled);
                     isOverlayEnabled = nextEnabled;
-                    if (!nextEnabled)
+                    if (!nextEnabled && !isSessionEndOverlayEnabled)
                         overlayHost?.HideImmediate();
                 }
                 catch (Exception ex)
@@ -239,11 +294,43 @@ internal static unsafe class Program
                 }
             }
 
+            void ToggleSessionEndOverlaySafe()
+            {
+                try
+                {
+                    bool nextEnabled = !isSessionEndOverlayEnabled;
+                    db.SetSessionEndOverlayEnabled(nextEnabled);
+                    isSessionEndOverlayEnabled = nextEnabled;
+                    if (!nextEnabled && !isOverlayEnabled)
+                        overlayHost?.HideImmediate();
+                }
+                catch (Exception ex)
+                {
+                    LogError("ToggleSessionEndOverlay", ex);
+                }
+            }
+
+            void TestOverlaySafe()
+            {
+                try
+                {
+                    SyncSettingsFromDbSafe();
+                    var fgMonitor = overlayHost?.TryResolveMonitorForForegroundWindow();
+                    overlayHost?.ShowPreview(overlayCorner, fgMonitor);
+                }
+                catch (Exception ex)
+                {
+                    LogError("TestOverlay", ex);
+                }
+            }
+
             void SuspendSafe()
             {
                 try
                 {
+                    overlayHost?.HideImmediate();
                     tracker.OnSystemSuspend();
+                    monitorCacheByGameId.Clear();
                     activeTickCounter = 0;
                     if (matcher.HasPreservedPausedRules)
                         matcher.Reload();
@@ -298,6 +385,8 @@ internal static unsafe class Program
                     GetMenuState,
                     ToggleGlobalPauseSafe,
                     ToggleTrackingOverlaySafe,
+                    ToggleSessionEndOverlaySafe,
+                    TestOverlaySafe,
                     SuspendSafe,
                     ResumeSafe,
                     ShutdownSessionSafe,

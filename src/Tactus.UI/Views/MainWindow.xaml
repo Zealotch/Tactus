@@ -154,10 +154,40 @@
                             <Button.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="{Binding ToggleGlobalPauseMenuHeader}" Command="{Binding ToggleGlobalPauseCommand}" />
-                                    <MenuItem Header="Tracking Overlay"
-                                              IsCheckable="True"
-                                              IsChecked="{Binding IsTrackingOverlayEnabled, Mode=OneWay}"
-                                              Command="{Binding ToggleTrackingOverlayCommand}" />
+                                    <MenuItem Header="Overlay">
+                                        <MenuItem Header="Start Notification"
+                                                  IsCheckable="True"
+                                                  IsChecked="{Binding IsTrackingOverlayEnabled, Mode=OneWay}"
+                                                  Command="{Binding ToggleTrackingOverlayCommand}" />
+                                        <MenuItem Header="End Summary"
+                                                  IsCheckable="True"
+                                                  IsChecked="{Binding IsSessionEndOverlayEnabled, Mode=OneWay}"
+                                                  Command="{Binding ToggleSessionEndOverlayCommand}" />
+                                        <Separator />
+                                        <MenuItem Header="Top-Right"
+                                                  IsCheckable="True"
+                                                  IsChecked="{Binding IsOverlayCornerTopRight, Mode=OneWay}"
+                                                  Command="{Binding SetOverlayCornerCommand}"
+                                                  CommandParameter="TopRight" />
+                                        <MenuItem Header="Top-Left"
+                                                  IsCheckable="True"
+                                                  IsChecked="{Binding IsOverlayCornerTopLeft, Mode=OneWay}"
+                                                  Command="{Binding SetOverlayCornerCommand}"
+                                                  CommandParameter="TopLeft" />
+                                        <MenuItem Header="Bottom-Right"
+                                                  IsCheckable="True"
+                                                  IsChecked="{Binding IsOverlayCornerBottomRight, Mode=OneWay}"
+                                                  Command="{Binding SetOverlayCornerCommand}"
+                                                  CommandParameter="BottomRight" />
+                                        <MenuItem Header="Bottom-Left"
+                                                  IsCheckable="True"
+                                                  IsChecked="{Binding IsOverlayCornerBottomLeft, Mode=OneWay}"
+                                                  Command="{Binding SetOverlayCornerCommand}"
+                                                  CommandParameter="BottomLeft" />
+                                        <Separator />
+                                        <MenuItem Header="Test Overlay Pill"
+                                                  Command="{Binding TestOverlayCommand}" />
+                                    </MenuItem>
                                     <Separator />
                                     <MenuItem Header="Start Daemon" Command="{Binding StartDaemonCommand}" />
                                     <MenuItem Header="Run Daemon on Windows Startup"

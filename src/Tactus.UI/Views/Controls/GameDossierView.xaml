@@ -7,9 +7,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <Grid Margin="26,20,26,18">
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
+            <StackPanel Margin="0,0,0,8">
+                <Grid Margin="26,16,26,14">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -264,8 +264,8 @@
                 </Border>
 
                 <!-- ACTIVITY (LAST 12 WEEKS) -->
-                <StackPanel Margin="26,14,26,0">
-                    <DockPanel Margin="0,0,0,7">
+                <StackPanel Margin="26,12,26,0">
+                    <DockPanel Margin="0,0,0,6">
                         <TextBlock DockPanel.Dock="Right"
                                    Text="{Binding WeeklyActivityPeakText}"
                                    FontFamily="{StaticResource FontMono}"
@@ -292,7 +292,7 @@
                             BorderBrush="{StaticResource BorderSubtleBrush}"
                             BorderThickness="1"
                             CornerRadius="6"
-                            Padding="12,10,12,7">
+                            Padding="12,9,12,7">
                         <ItemsControl ItemsSource="{Binding SelectedGameWeeklyActivity}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -302,7 +302,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Margin="4,0" ToolTip="{Binding ToolTipText}" Background="Transparent">
-                                        <Grid Height="54" VerticalAlignment="Bottom">
+                                        <Grid Height="48" VerticalAlignment="Bottom">
                                             <Border Height="2"
                                                     VerticalAlignment="Bottom"
                                                     CornerRadius="1"
@@ -310,7 +310,7 @@
                                             <Border VerticalAlignment="Bottom"
                                                     MaxWidth="26"
                                                     CornerRadius="2,2,0,0"
-                                                    Height="{Binding RelativeBarRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=54}">
+                                                    Height="{Binding RelativeBarRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=48}">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Background" Value="#A8772E" />
@@ -351,7 +351,7 @@
                     </Border>
                 </StackPanel>
 
-                <Grid Margin="26,16,26,24">
+                <Grid Margin="26,14,26,28">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.15*" />
                         <ColumnDefinition Width="20" />
@@ -477,6 +477,10 @@
                                                                                 <Setter Property="Background" Value="#1CA78BFA" />
                                                                                 <Setter Property="BorderBrush" Value="#55A78BFA" />
                                                                             </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Sleep">
+                                                                                <Setter Property="Background" Value="#1894A3B8" />
+                                                                                <Setter Property="BorderBrush" Value="#4494A3B8" />
+                                                                            </DataTrigger>
                                                                             <DataTrigger Binding="{Binding StatusKind}" Value="Warn">
                                                                                 <Setter Property="Background" Value="#1EF59E0B" />
                                                                                 <Setter Property="BorderBrush" Value="#55F59E0B" />
@@ -499,6 +503,9 @@
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Manual">
                                                                                     <Setter Property="Foreground" Value="#C4B5FD" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding StatusKind}" Value="Sleep">
+                                                                                    <Setter Property="Foreground" Value="#A8B3C4" />
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Warn">
                                                                                     <Setter Property="Foreground" Value="{StaticResource SignalWarnBrush}" />
@@ -957,7 +964,8 @@
                                  VerticalContentAlignment="Top"
                                  VerticalScrollBarVisibility="Auto"
                                  MinHeight="110"
-                                 MaxHeight="220" />
+                                 MaxHeight="220"
+                                 Margin="0,0,0,4" />
                     </StackPanel>
                 </Grid>
             </StackPanel>

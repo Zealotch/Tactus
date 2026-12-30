@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 namespace Tactus.Core;
 
 public readonly record struct ActiveSessionSnapshot(long GameId, long DurationSeconds);
+public readonly record struct ClosedSessionInfo(long SessionId, long GameId, long DurationSeconds, SessionEndReason EndReason);
 
 /// <summary>
 /// Tracks parallel active game sessions and persists checkpoints and session closures to SQLite.
@@ -16,12 +17,16 @@ public sealed class SessionTracker
 {
     public static readonly TimeSpan MaxTickDelta = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan ClockJumpThreshold = TimeSpan.FromMinutes(5);
 
     private readonly TactusDb _db;
     private readonly IUnbiasedClock _unbiasedClock;
     private readonly ISystemClock _systemClock;
     private readonly Dictionary<long, ActiveSession> _activeSessions = [];
     private TimeSpan? _lastUnbiasedTime;
+    private DateTimeOffset? _lastHealthyTickUtc;
+
+    public event Action<ClosedSessionInfo>? SessionClosed;
 
     public SessionTracker(TactusDb db, IUnbiasedClock unbiasedClock, ISystemClock systemClock)
     {
@@ -29,6 +34,7 @@ public sealed class SessionTracker
         _unbiasedClock = unbiasedClock ?? throw new ArgumentNullException(nameof(unbiasedClock));
         _systemClock = systemClock ?? throw new ArgumentNullException(nameof(systemClock));
         _lastUnbiasedTime = _unbiasedClock.GetUnbiasedTime();
+        _lastHealthyTickUtc = _systemClock.UtcNow;
     }
 
     public int ActiveSessionCount => _activeSessions.Count;
@@ -58,18 +64,20 @@ public sealed class SessionTracker
         {
             try
             {
-                FlushAndCloseAll(SessionEndReason.Normal);
+                FlushAndCloseAll(SessionEndReason.Normal, notifyClosed: false);
             }
             finally
             {
                 IsGloballyPaused = true;
                 _lastUnbiasedTime = null;
+                _lastHealthyTickUtc = null;
             }
         }
         else
         {
             IsGloballyPaused = false;
             _lastUnbiasedTime = null;
+            _lastHealthyTickUtc = _systemClock.UtcNow;
         }
     }
 
@@ -83,10 +91,21 @@ public sealed class SessionTracker
             return;
 
         var currentUnbiased = _unbiasedClock.GetUnbiasedTime();
+        var nowUtc = _systemClock.UtcNow;
+
+        if (_activeSessions.Count > 0 &&
+            _lastHealthyTickUtc.HasValue &&
+            (nowUtc - _lastHealthyTickUtc.Value) > ClockJumpThreshold)
+        {
+            CloseAllOnClockJump(_lastHealthyTickUtc.Value);
+            _lastUnbiasedTime = currentUnbiased;
+            _lastHealthyTickUtc = nowUtc;
+        }
+
         var delta = ComputeClampedDelta(currentUnbiased);
         _lastUnbiasedTime = currentUnbiased;
+        _lastHealthyTickUtc = nowUtc;
 
-        var nowUtc = _systemClock.UtcNow;
         List<long>? orphanedGameIds = null;
 
         if (_activeSessions.Count > 0)
@@ -125,8 +144,11 @@ public sealed class SessionTracker
                 foreach (var exitedId in exitedGameIds)
                 {
                     var session = _activeSessions[exitedId];
-                    _db.CloseSession(session.SessionId, exitedId, session.WholeSeconds, nowUtc, SessionEndReason.Normal);
+                    var closedSeconds = session.WholeSeconds;
+                    var closed = _db.CloseSession(session.SessionId, exitedId, closedSeconds, nowUtc, SessionEndReason.Normal);
                     _activeSessions.Remove(exitedId);
+                    if (closed)
+                        SessionClosed?.Invoke(new ClosedSessionInfo(session.SessionId, exitedId, closedSeconds, SessionEndReason.Normal));
                 }
             }
         }
@@ -154,12 +176,13 @@ public sealed class SessionTracker
 
         try
         {
-            FlushAndCloseAll(SessionEndReason.SystemSuspend);
+            FlushAndCloseAll(SessionEndReason.SystemSuspend, notifyClosed: true);
         }
         finally
         {
             IsSuspended = true;
             _lastUnbiasedTime = null;
+            _lastHealthyTickUtc = null;
         }
     }
 
@@ -167,22 +190,54 @@ public sealed class SessionTracker
     {
         IsSuspended = false;
         _lastUnbiasedTime = null;
+        _lastHealthyTickUtc = _systemClock.UtcNow;
     }
 
-    public void OnAppShutdown() => FlushAndCloseAll(SessionEndReason.AppShutdown);
+    public void OnAppShutdown() => FlushAndCloseAll(SessionEndReason.AppShutdown, notifyClosed: false);
 
     public int RecoverOpenSessions() => _db.RecoverOpenSessions();
 
-    private void FlushAndCloseAll(SessionEndReason reason)
+    private void CloseAllOnClockJump(DateTimeOffset lastHealthyUtc)
+    {
+        List<Exception>? errors = null;
+        var snapshot = _activeSessions.ToArray();
+
+        foreach (var (gameId, session) in snapshot)
+        {
+            var closedSeconds = session.WholeSeconds;
+            try
+            {
+                var closed = _db.CloseSession(session.SessionId, gameId, closedSeconds, lastHealthyUtc, SessionEndReason.SystemSuspend);
+                _activeSessions.Remove(gameId);
+                if (closed)
+                    SessionClosed?.Invoke(new ClosedSessionInfo(session.SessionId, gameId, closedSeconds, SessionEndReason.SystemSuspend));
+            }
+            catch (Exception ex)
+            {
+                errors ??= [];
+                errors.Add(ex);
+            }
+        }
+
+        if (errors is { Count: 1 })
+            ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors is { Count: > 1 })
+            throw new AggregateException("One or more sessions failed to close on clock jump.", errors);
+    }
+
+    private void FlushAndCloseAll(SessionEndReason reason, bool notifyClosed)
     {
         try
         {
             if (_activeSessions.Count == 0)
                 return;
 
-            var currentUnbiased = _unbiasedClock.GetUnbiasedTime();
-            var delta = ComputeClampedDelta(currentUnbiased);
             var nowUtc = _systemClock.UtcNow;
+            var jumped = reason == SessionEndReason.SystemSuspend &&
+                         _lastHealthyTickUtc.HasValue &&
+                         (nowUtc - _lastHealthyTickUtc.Value) > ClockJumpThreshold;
+            var closeUtc = jumped ? _lastHealthyTickUtc!.Value : nowUtc;
+            var delta = jumped ? TimeSpan.Zero : ComputeClampedDelta(_unbiasedClock.GetUnbiasedTime());
 
             List<Exception>? errors = null;
             var snapshot = _activeSessions.ToArray();
@@ -190,10 +245,13 @@ public sealed class SessionTracker
             foreach (var (gameId, session) in snapshot)
             {
                 session.AccumulatedDuration += delta;
+                var closedSeconds = session.WholeSeconds;
                 try
                 {
-                    _db.CloseSession(session.SessionId, gameId, session.WholeSeconds, nowUtc, reason);
+                    var closed = _db.CloseSession(session.SessionId, gameId, closedSeconds, closeUtc, reason);
                     _activeSessions.Remove(gameId);
+                    if (closed && notifyClosed)
+                        SessionClosed?.Invoke(new ClosedSessionInfo(session.SessionId, gameId, closedSeconds, reason));
                 }
                 catch (Exception ex)
                 {
@@ -210,6 +268,7 @@ public sealed class SessionTracker
         finally
         {
             _lastUnbiasedTime = null;
+            _lastHealthyTickUtc = null;
         }
     }
 

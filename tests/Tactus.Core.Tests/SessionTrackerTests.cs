@@ -157,7 +157,7 @@ public sealed class SessionTrackerTests
         tracker.ProcessTick(active);
 
         unbiased.Advance(TimeSpan.FromHours(8));
-        system.Advance(TimeSpan.FromHours(8));
+        system.Advance(TimeSpan.FromMinutes(2));
         tracker.ProcessTick(active);
 
         unbiased.Set(unbiased.GetUnbiasedTime() - TimeSpan.FromSeconds(5));
