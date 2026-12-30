@@ -514,6 +514,278 @@
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
+
+                <!-- TAB 4: STEAM (LOCAL) -->
+                <TabItem Header="Steam (Local)">
+                    <Grid Margin="16">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Top Bar: Path + Browse + Scan + Account -->
+                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="205" />
+                            </Grid.ColumnDefinitions>
+
+                            <Grid Grid.Column="0" Margin="0,0,8,0">
+                                <TextBox Text="{Binding SteamRootPath, UpdateSourceTrigger=PropertyChanged}"
+                                         FontFamily="{StaticResource FontMono}"
+                                         FontSize="12" />
+                                <TextBlock Text="C:\Program Files (x86)\Steam"
+                                           FontFamily="{StaticResource FontMono}"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           FontSize="12"
+                                           Margin="10,0"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SteamRootPath}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+
+                            <Button Grid.Column="1"
+                                    Content="Browse..."
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Click="BrowseSteamFolder_Click"
+                                    Margin="0,0,6,0" />
+
+                            <Button Grid.Column="2"
+                                    Content="Scan"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding ScanSteamCommand}"
+                                    Margin="0,0,10,0" />
+
+                            <ComboBox Grid.Column="3"
+                                      ItemsSource="{Binding SteamAccounts}"
+                                      SelectedItem="{Binding SelectedSteamAccount}"
+                                      IsEnabled="{Binding HasSteamAccounts}"
+                                      FontSize="12"
+                                      ToolTip="Local Steam account used for historical playtime lookup" />
+                        </Grid>
+
+                        <!-- Quick Filter + Selection Helpers -->
+                        <DockPanel Grid.Row="1" Margin="0,0,0,10">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                                <Button Content="Select New"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding SelectNewSteamCommand}"
+                                        Padding="10,4"
+                                        Margin="0,0,6,0" />
+                                <Button Content="Clear"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Command="{Binding ClearSteamSelectionCommand}"
+                                        Padding="10,4" />
+                            </StackPanel>
+
+                            <Grid>
+                                <TextBox Text="{Binding SteamSearchQuery, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Filter Steam games..."
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           FontSize="12.5"
+                                           Margin="10,0"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SteamSearchQuery}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </DockPanel>
+
+                        <!-- Preview Checklist -->
+                        <Border Grid.Row="2"
+                                Background="{StaticResource BgSurfaceBrush}"
+                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                            <Grid>
+                                <ListBox ItemsSource="{Binding FilteredSteamCandidates}"
+                                         VirtualizingPanel.IsVirtualizing="True"
+                                         VirtualizingPanel.VirtualizationMode="Recycling"
+                                         HorizontalContentAlignment="Stretch"
+                                         Padding="6">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="2,3" ToolTip="{Binding WarningToolTip}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <CheckBox Grid.Column="0"
+                                                          IsChecked="{Binding IsSelected}"
+                                                          VerticalAlignment="Center"
+                                                          Margin="0,0,10,0" />
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                    <TextBlock Text="{Binding DisplayName}"
+                                                               FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0" ToolTip="{Binding TargetPathToolTip}">
+                                                        <Border Background="#22E09F3E"
+                                                                BorderBrush="#55E09F3E"
+                                                                BorderThickness="1"
+                                                                CornerRadius="2"
+                                                                Padding="4,0"
+                                                                Margin="0,0,6,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding UseFolderRuleFallback, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="FOLDER"
+                                                                       FontFamily="{StaticResource FontMono}"
+                                                                       FontSize="9.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource AccentPrimaryBrush}" />
+                                                        </Border>
+                                                        <TextBlock Text="{Binding TargetPathText}"
+                                                                   FontFamily="{StaticResource FontMono}"
+                                                                   FontSize="11"
+                                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="2"
+                                                           Text="{Binding PlaytimeText}"
+                                                           FontFamily="{StaticResource FontMono}"
+                                                           FontSize="12"
+                                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                                           VerticalAlignment="Center"
+                                                           HorizontalAlignment="Right"
+                                                           Margin="0,0,12,0" />
+
+                                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Background="#1FF59E0B"
+                                                            BorderBrush="#55F59E0B"
+                                                            BorderThickness="1"
+                                                            CornerRadius="2"
+                                                            Padding="5,1"
+                                                            Margin="0,0,6,0"
+                                                            Visibility="{Binding HasExistingRecordedWarning, Converter={StaticResource BoolToVis}}"
+                                                            ToolTip="{Binding WarningToolTip}">
+                                                        <TextBlock Text="!"
+                                                                   FontFamily="{StaticResource FontMono}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{StaticResource SignalWarnBrush}" />
+                                                    </Border>
+                                                    <Border CornerRadius="2"
+                                                            Padding="7,2"
+                                                            BorderThickness="1">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#1834D399" />
+                                                                <Setter Property="BorderBrush" Value="#5534D399" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding AlreadyInTactus}" Value="True">
+                                                                        <Setter Property="Background" Value="{StaticResource BgElevatedBrush}" />
+                                                                        <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock Text="{Binding StatusBadgeText}"
+                                                                   FontFamily="{StaticResource FontMono}"
+                                                                   FontSize="10"
+                                                                   FontWeight="SemiBold">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="{StaticResource SignalLiveBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding AlreadyInTactus}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <!-- Calm Empty State -->
+                                <StackPanel VerticalAlignment="Center"
+                                            HorizontalAlignment="Center"
+                                            Margin="24"
+                                            Visibility="{Binding HasSteamCandidates, Converter={StaticResource InverseBoolToVis}}">
+                                    <TextBlock Text="{Binding SteamEmptyTitle}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding SteamEmptySubtitle}"
+                                               FontSize="12"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               HorizontalAlignment="Center"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               MaxWidth="480"
+                                               Margin="0,5,0,0" />
+                                </StackPanel>
+
+                                <!-- Scanning Overlay -->
+                                <Border Background="#D90D0D0C"
+                                        CornerRadius="6"
+                                        Visibility="{Binding IsScanningSteam, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Scanning Steam libraries..."
+                                               FontFamily="{StaticResource FontMono}"
+                                               Foreground="{StaticResource AccentPrimaryBrush}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               FontSize="13"
+                                               FontWeight="SemiBold" />
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Bottom Options & Import Action -->
+                        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+                            <Button DockPanel.Dock="Right"
+                                    Content="{Binding ImportSelectedSteamLabel}"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Command="{Binding ImportSelectedSteamCommand}"
+                                    VerticalAlignment="Center"
+                                    Padding="16,7" />
+
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <CheckBox Content="Import playtime as Manual Offset"
+                                          IsChecked="{Binding ImportSteamPlaytimeAsOffset}" />
+                                <TextBlock Text="Steam only stores total hours locally; history won't fill the daily heatmap."
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           Margin="22,2,0,6" />
+                                <CheckBox Content="Tag imported games with &quot;Steam&quot;"
+                                          IsChecked="{Binding TagSteamImportedGames}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Grid>
+                </TabItem>
             </TabControl>
 
             <!-- Dialog Footer -->

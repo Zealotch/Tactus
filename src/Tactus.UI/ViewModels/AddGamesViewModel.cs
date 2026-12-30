@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.RegularExpressions;
 using Tactus.Core;
+using Tactus.Core.Steam;
 using Tactus.UI.Services;
 
 namespace Tactus.UI.ViewModels;
@@ -73,6 +74,61 @@ public sealed class EmulatorPresetChoice(string label, string? exeName)
     public override string ToString() => Label;
 }
 
+public sealed class SteamCandidateItem : ObservableObject
+{
+    private bool _isSelected;
+    private SteamInstalledGameCandidate _candidate;
+    private readonly Action _onSelectionChanged;
+
+    public SteamCandidateItem(SteamInstalledGameCandidate candidate, Action onSelectionChanged)
+    {
+        _candidate = candidate;
+        _onSelectionChanged = onSelectionChanged;
+        _isSelected = !candidate.AlreadyInTactus;
+    }
+
+    public SteamInstalledGameCandidate Candidate => _candidate;
+    public string AppId => _candidate.AppId;
+    public string DisplayName => _candidate.DisplayName;
+    public bool UseFolderRuleFallback => _candidate.UseFolderRuleFallback;
+    public string TargetPathText => _candidate.UseFolderRuleFallback
+        ? Path.GetFileName(Path.TrimEndingDirectorySeparator(_candidate.InstallDirectory))
+        : (_candidate.RelativeExePath ?? Path.GetFileName(_candidate.DetectedExePath ?? string.Empty));
+    public string TargetPathToolTip => _candidate.UseFolderRuleFallback
+        ? $"Folder rule: {_candidate.InstallDirectory}"
+        : (_candidate.DetectedExePath ?? _candidate.InstallDirectory);
+    public bool AlreadyInTactus => _candidate.AlreadyInTactus;
+    public string StatusBadgeText => _candidate.AlreadyInTactus ? "IN LIBRARY" : "NEW";
+    public bool HasExistingRecordedWarning => _candidate.AlreadyInTactus && _candidate.ExistingRecordedSeconds > 0;
+    public string? WarningToolTip => HasExistingRecordedWarning
+        ? $"Already tracked in Tactus ({Formatters.FormatDuration(_candidate.ExistingRecordedSeconds)} recorded) — updating offset may double-count playtime."
+        : null;
+    public string PlaytimeText => _candidate.SteamPlaytimeSeconds > 0
+        ? Formatters.FormatDuration(_candidate.SteamPlaytimeSeconds)
+        : "0m";
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (SetProperty(ref _isSelected, value))
+                _onSelectionChanged();
+        }
+    }
+
+    public void UpdatePlaytimeMinutes(int minutes)
+    {
+        var clamped = Math.Max(0, minutes);
+        if (_candidate.SteamPlaytimeMinutes == clamped)
+            return;
+
+        _candidate = _candidate with { SteamPlaytimeMinutes = clamped };
+        OnPropertyChanged(nameof(Candidate));
+        OnPropertyChanged(nameof(PlaytimeText));
+    }
+}
+
 public sealed class AddGamesViewModel : ObservableObject, IDisposable
 {
     private readonly TactusDb _db;
@@ -84,9 +140,12 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
 
     private CancellationTokenSource? _scanCts;
     private CancellationTokenSource? _processCts;
+    private CancellationTokenSource? _steamCts;
 
     private List<ScanCandidateItem> _allFolderCandidates = [];
     private List<ProcessCandidateItem> _allProcessCandidates = [];
+    private List<SteamCandidateItem> _allSteamCandidates = [];
+    private bool _steamInitialized;
 
     private int _selectedTabIndex;
     private string _statusMessage = string.Empty;
@@ -113,6 +172,15 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     private string _sampleWindowTitle = string.Empty;
     private string _regexTestResultText = string.Empty;
     private string _regexTestState = "None";
+
+    private string _steamRootPath = string.Empty;
+    private SteamAccountInfo? _selectedSteamAccount;
+    private string _steamSearchQuery = string.Empty;
+    private bool _importSteamPlaytimeAsOffset = true;
+    private bool _tagSteamImportedGames;
+    private bool _isScanningSteam;
+    private string _steamEmptyTitle = "Locate your local Steam folder";
+    private string _steamEmptySubtitle = "Reads libraryfolders.vdf, appmanifest_*.acf, and localconfig.vdf completely offline.";
 
     public AddGamesViewModel(
         TactusDb db,
@@ -145,6 +213,11 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         UseInEmulatorTabCommand = new RelayCommand(UseSelectedProcessInEmulatorTab, () => SelectedProcessItem is not null);
 
         AddManualGameCommand = new AsyncRelayCommand(AddManualGameAsync, () => !IsBusy);
+
+        ScanSteamCommand = new AsyncRelayCommand(ScanSteamAsync, () => !IsScanningSteam && !IsBusy);
+        SelectNewSteamCommand = new RelayCommand(SelectNewSteam, () => FilteredSteamCandidates.Any(c => !c.AlreadyInTactus));
+        ClearSteamSelectionCommand = new RelayCommand(ClearSteamSelection, () => SelectedSteamCount > 0);
+        ImportSelectedSteamCommand = new AsyncRelayCommand(ImportSelectedSteamAsync, () => SelectedSteamCount > 0 && !IsBusy && !IsScanningSteam);
     }
 
     public bool GamesAdded { get; private set; }
@@ -152,8 +225,12 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public ObservableCollection<ScanCandidateItem> FilteredFolderCandidates { get; } = [];
     public ObservableCollection<ProcessCandidateItem> FilteredProcesses { get; } = [];
     public ObservableCollection<string> ActiveTitlesForExe { get; } = [];
+    public ObservableCollection<SteamAccountInfo> SteamAccounts { get; } = [];
+    public ObservableCollection<SteamCandidateItem> FilteredSteamCandidates { get; } = [];
     public IReadOnlyList<EmulatorPresetChoice> EmulatorPresetOptions { get; }
     public bool HasActiveTitlesForExe => ActiveTitlesForExe.Count > 0;
+    public bool HasSteamAccounts => SteamAccounts.Count > 0;
+    public bool HasSteamCandidates => FilteredSteamCandidates.Count > 0;
 
     public RelayCommand SelectAllVisibleFolderCommand { get; }
     public RelayCommand ClearFolderSelectionCommand { get; }
@@ -162,11 +239,19 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand AddSelectedProcessesCommand { get; }
     public RelayCommand UseInEmulatorTabCommand { get; }
     public AsyncRelayCommand AddManualGameCommand { get; }
+    public AsyncRelayCommand ScanSteamCommand { get; }
+    public RelayCommand SelectNewSteamCommand { get; }
+    public RelayCommand ClearSteamSelectionCommand { get; }
+    public AsyncRelayCommand ImportSelectedSteamCommand { get; }
 
     public int SelectedTabIndex
     {
         get => _selectedTabIndex;
-        set => SetProperty(ref _selectedTabIndex, value);
+        set
+        {
+            if (SetProperty(ref _selectedTabIndex, value) && value == 3 && !_steamInitialized)
+                _ = InitializeSteamTabAsync();
+        }
     }
 
     public string StatusMessage
@@ -185,6 +270,8 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
                 AddSelectedFolderCommand.RaiseCanExecuteChanged();
                 AddSelectedProcessesCommand.RaiseCanExecuteChanged();
                 AddManualGameCommand.RaiseCanExecuteChanged();
+                ScanSteamCommand.RaiseCanExecuteChanged();
+                ImportSelectedSteamCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -399,6 +486,72 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         get => _regexTestState;
         private set => SetProperty(ref _regexTestState, value);
     }
+
+    public string SteamRootPath
+    {
+        get => _steamRootPath;
+        set => SetProperty(ref _steamRootPath, value);
+    }
+
+    public SteamAccountInfo? SelectedSteamAccount
+    {
+        get => _selectedSteamAccount;
+        set
+        {
+            if (SetProperty(ref _selectedSteamAccount, value))
+                ApplySelectedSteamAccountPlaytimes();
+        }
+    }
+
+    public string SteamSearchQuery
+    {
+        get => _steamSearchQuery;
+        set
+        {
+            if (SetProperty(ref _steamSearchQuery, value))
+                ApplySteamFilter();
+        }
+    }
+
+    public bool ImportSteamPlaytimeAsOffset
+    {
+        get => _importSteamPlaytimeAsOffset;
+        set => SetProperty(ref _importSteamPlaytimeAsOffset, value);
+    }
+
+    public bool TagSteamImportedGames
+    {
+        get => _tagSteamImportedGames;
+        set => SetProperty(ref _tagSteamImportedGames, value);
+    }
+
+    public bool IsScanningSteam
+    {
+        get => _isScanningSteam;
+        private set
+        {
+            if (SetProperty(ref _isScanningSteam, value))
+            {
+                ScanSteamCommand.RaiseCanExecuteChanged();
+                ImportSelectedSteamCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string SteamEmptyTitle
+    {
+        get => _steamEmptyTitle;
+        private set => SetProperty(ref _steamEmptyTitle, value);
+    }
+
+    public string SteamEmptySubtitle
+    {
+        get => _steamEmptySubtitle;
+        private set => SetProperty(ref _steamEmptySubtitle, value);
+    }
+
+    public int SelectedSteamCount => _allSteamCandidates.Count(c => c.IsSelected);
+    public string ImportSelectedSteamLabel => $"Import Selected ({SelectedSteamCount})";
 
     public async Task ScanFolderAsync(string folderPath)
     {
@@ -975,11 +1128,269 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         return set;
     }
 
+    public async Task InitializeSteamTabAsync()
+    {
+        if (_steamInitialized)
+            return;
+        _steamInitialized = true;
+
+        if (string.IsNullOrWhiteSpace(SteamRootPath))
+        {
+            var detected = await Task.Run(SteamLocalImportService.DetectSteamInstallPath);
+            if (!string.IsNullOrWhiteSpace(detected))
+            {
+                SteamRootPath = detected;
+                await ScanSteamAsync();
+            }
+            else
+            {
+                SteamEmptyTitle = "Steam installation not detected";
+                SteamEmptySubtitle = "Click Browse... to select your local Steam folder, then click Scan.";
+            }
+        }
+        else
+        {
+            await ScanSteamAsync();
+        }
+    }
+
+    public async Task ScanSteamFromFolderAsync(string folderPath)
+    {
+        SteamRootPath = folderPath.Trim();
+        _steamInitialized = true;
+        await ScanSteamAsync();
+    }
+
+    public async Task ScanSteamAsync()
+    {
+        var root = SteamRootPath.Trim();
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+        {
+            _allSteamCandidates.Clear();
+            FilteredSteamCandidates.Clear();
+            SteamAccounts.Clear();
+            _selectedSteamAccount = null;
+            OnPropertyChanged(nameof(SelectedSteamAccount));
+            OnPropertyChanged(nameof(HasSteamAccounts));
+            OnPropertyChanged(nameof(HasSteamCandidates));
+            NotifySteamSelectionChanged();
+            SteamEmptyTitle = "Steam folder not found";
+            SteamEmptySubtitle = "Select a valid Steam installation directory containing steamapps\\libraryfolders.vdf.";
+            StatusMessage = "Steam folder not found.";
+            return;
+        }
+
+        _steamCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _steamCts = cts;
+        var token = cts.Token;
+
+        IsScanningSteam = true;
+        StatusMessage = "Scanning local Steam libraries...";
+        try
+        {
+            var previousAccountId = _selectedSteamAccount?.AccountId;
+
+            var (accounts, chosenAccount, candidates) = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var discoveredAccounts = SteamLocalImportService.DiscoverAccounts(root);
+                var selectedAcct = discoveredAccounts.FirstOrDefault(a =>
+                                       previousAccountId is not null &&
+                                       string.Equals(a.AccountId, previousAccountId, StringComparison.Ordinal))
+                                   ?? discoveredAccounts.FirstOrDefault();
+
+                token.ThrowIfCancellationRequested();
+                var scanned = SteamLocalImportService.ScanInstalledGames(root, selectedAcct, _db);
+                return (discoveredAccounts, selectedAcct, scanned);
+            }, token);
+
+            token.ThrowIfCancellationRequested();
+
+            SteamAccounts.Clear();
+            foreach (var acct in accounts)
+                SteamAccounts.Add(acct);
+            _selectedSteamAccount = chosenAccount;
+            OnPropertyChanged(nameof(SelectedSteamAccount));
+            OnPropertyChanged(nameof(HasSteamAccounts));
+
+            _allSteamCandidates = candidates
+                .Select(c => new SteamCandidateItem(c, NotifySteamSelectionChanged))
+                .ToList();
+
+            ApplySteamFilter();
+            NotifySteamSelectionChanged();
+
+            if (_allSteamCandidates.Count == 0)
+            {
+                SteamEmptyTitle = "No installed Steam games found";
+                SteamEmptySubtitle = "Check that your Steam libraries contain appmanifest_*.acf files and installed game folders.";
+                StatusMessage = "No installed Steam games found.";
+            }
+            else
+            {
+                var newCount = _allSteamCandidates.Count(c => !c.AlreadyInTactus);
+                var suffix = _allSteamCandidates.Count == 1 ? "" : "s";
+                StatusMessage = $"Found {_allSteamCandidates.Count} Steam game{suffix} ({newCount} new).";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Steam scan failed: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_steamCts, cts))
+            {
+                _steamCts = null;
+                IsScanningSteam = false;
+            }
+            cts.Dispose();
+        }
+    }
+
+    private void ApplySelectedSteamAccountPlaytimes()
+    {
+        var map = _selectedSteamAccount?.PlaytimeMinutesByAppId;
+        foreach (var item in _allSteamCandidates)
+        {
+            var minutes = 0;
+            if (map is not null && map.TryGetValue(item.AppId, out var mins) && mins > 0)
+                minutes = mins;
+            item.UpdatePlaytimeMinutes(minutes);
+        }
+    }
+
+    private void ApplySteamFilter()
+    {
+        var query = SteamSearchQuery.Trim();
+        IEnumerable<SteamCandidateItem> items = _allSteamCandidates;
+
+        if (!string.IsNullOrEmpty(query))
+        {
+            items = items.Where(i =>
+                i.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                i.TargetPathText.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                i.AppId.Contains(query, StringComparison.OrdinalIgnoreCase));
+        }
+
+        FilteredSteamCandidates.Clear();
+        foreach (var item in items)
+            FilteredSteamCandidates.Add(item);
+
+        if (_allSteamCandidates.Count > 0 && FilteredSteamCandidates.Count == 0)
+        {
+            SteamEmptyTitle = "No matching Steam games";
+            SteamEmptySubtitle = "Try a different search filter.";
+        }
+
+        OnPropertyChanged(nameof(HasSteamCandidates));
+        SelectNewSteamCommand.RaiseCanExecuteChanged();
+    }
+
+    private void SelectNewSteam()
+    {
+        foreach (var item in FilteredSteamCandidates)
+            item.IsSelected = !item.AlreadyInTactus;
+    }
+
+    private void ClearSteamSelection()
+    {
+        foreach (var item in _allSteamCandidates)
+            item.IsSelected = false;
+    }
+
+    private void NotifySteamSelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedSteamCount));
+        OnPropertyChanged(nameof(ImportSelectedSteamLabel));
+        ClearSteamSelectionCommand.RaiseCanExecuteChanged();
+        ImportSelectedSteamCommand.RaiseCanExecuteChanged();
+        SelectNewSteamCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task ImportSelectedSteamAsync()
+    {
+        var selected = _allSteamCandidates.Where(c => c.IsSelected).ToList();
+        if (selected.Count == 0)
+            return;
+
+        IsBusy = true;
+        StatusMessage = $"Importing {selected.Count} Steam game(s)...";
+        try
+        {
+            var requests = selected
+                .Select(s => new SteamGameImportRequest
+                {
+                    Candidate = s.Candidate,
+                    UpdateExistingOffsetIfPresent = ImportSteamPlaytimeAsOffset
+                })
+                .ToList();
+
+            var importOffset = ImportSteamPlaytimeAsOffset;
+            var addTag = TagSteamImportedGames;
+
+            var result = await Task.Run(() =>
+                SteamLocalImportService.ImportSelectedGames(_db, requests, importOffset, addTag));
+
+            if (result.ImportedExecutables.Count > 0)
+            {
+                var iconInput = result.ImportedExecutables
+                    .Select(e => (e.GameId, e.ExePath))
+                    .ToList();
+                var iconMap = await _iconCacheService.ExtractAndCacheBatchAsync(iconInput);
+                if (iconMap.Count > 0)
+                {
+                    await Task.Run(() =>
+                    {
+                        foreach (var (gameId, iconFile) in iconMap)
+                        {
+                            var game = _db.GetGameById(gameId);
+                            if (game is not null)
+                                _db.UpdateGame(game with { IconCachePath = iconFile });
+                        }
+                    });
+                }
+            }
+
+            if (result.ImportedCount > 0 || result.UpdatedCount > 0)
+            {
+                GamesAdded = true;
+                _daemonBridge.SignalConfigReload();
+            }
+
+            await ScanSteamAsync();
+
+            var parts = new List<string>();
+            if (result.ImportedCount > 0)
+                parts.Add($"Imported {result.ImportedCount} Steam game{(result.ImportedCount == 1 ? "" : "s")}");
+            if (result.UpdatedCount > 0)
+                parts.Add($"updated {result.UpdatedCount} offset{(result.UpdatedCount == 1 ? "" : "s")}");
+            if (parts.Count == 0)
+                parts.Add("No changes applied");
+
+            StatusMessage = string.Join(", ", parts) + ".";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Steam import failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     public void Dispose()
     {
         _scanCts?.Cancel();
         _scanCts?.Dispose();
         _processCts?.Cancel();
         _processCts?.Dispose();
+        _steamCts?.Cancel();
+        _steamCts?.Dispose();
     }
 }

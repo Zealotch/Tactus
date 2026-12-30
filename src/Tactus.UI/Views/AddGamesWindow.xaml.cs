@@ -15,7 +15,7 @@ public partial class AddGamesWindow : Window
         InitializeComponent();
         WindowMaximizeHelper.Attach(this);
         _viewModel = viewModel;
-        _viewModel.SelectedTabIndex = Math.Clamp(initialTabIndex, 0, 2);
+        _viewModel.SelectedTabIndex = Math.Clamp(initialTabIndex, 0, 3);
         if (initialTabIndex == 2)
             _viewModel.IsEmulatorMode = true;
         DataContext = _viewModel;
@@ -24,6 +24,8 @@ public partial class AddGamesWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         await _viewModel.RefreshProcessesAsync();
+        if (_viewModel.SelectedTabIndex == 3)
+            await _viewModel.InitializeSteamTabAsync();
     }
 
     private async void ChooseFolder_Click(object sender, RoutedEventArgs e)
@@ -58,6 +60,17 @@ public partial class AddGamesWindow : Window
 
         if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
             _viewModel.ApplyBrowsedFolder(dialog.FolderName);
+    }
+
+    private async void BrowseSteamFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Select Steam Installation Folder"
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+            await _viewModel.ScanSteamFromFolderAsync(dialog.FolderName);
     }
 
     private void PickWindow_Click(object sender, RoutedEventArgs e)
