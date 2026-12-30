@@ -19,6 +19,7 @@ public partial class GameDossierView : UserControl
     public event RoutedEventHandler? SetCustomIconRequested;
     public event RoutedEventHandler? EditRuleRequested;
     public event RoutedEventHandler? RelocateFolderRequested;
+    public event RoutedEventHandler? ExportGameCardRequested;
     public event RoutedEventHandler? MergeIntoRequested;
     public event RoutedEventHandler? DeleteGameRequested;
     public event RoutedEventHandler? LogManualSessionRequested;
@@ -52,6 +53,9 @@ public partial class GameDossierView : UserControl
 
     private void RelocateFolder_Click(object sender, RoutedEventArgs e) =>
         RelocateFolderRequested?.Invoke(this, e);
+
+    private void ExportGameCard_Click(object sender, RoutedEventArgs e) =>
+        ExportGameCardRequested?.Invoke(this, e);
 
     private void MergeIntoButton_Click(object sender, RoutedEventArgs e) =>
         MergeIntoRequested?.Invoke(this, e);

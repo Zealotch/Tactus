@@ -164,7 +164,12 @@ public partial class MainWindow : Window
 
         if (_viewModel.IsOverviewSelected)
         {
-            if (_viewModel.IsOverviewAnnualTab)
+            if (_viewModel.IsOverviewCalendarTab)
+            {
+                target = OverviewControl.CalendarPanel;
+                key = "overview:calendar";
+            }
+            else if (_viewModel.IsOverviewAnnualTab)
             {
                 target = OverviewControl.AnnualPanel;
                 key = "overview:annual";
@@ -284,6 +289,17 @@ public partial class MainWindow : Window
             if (_viewModel.HasGames)
             {
                 _viewModel.OpenOverviewAnnual();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (modifiers == ModifierKeys.Control && (e.Key == Key.D4 || e.Key == Key.NumPad4))
+        {
+            if (_viewModel.HasGames)
+            {
+                _viewModel.OpenOverviewCalendar();
                 e.Handled = true;
             }
         }
@@ -587,6 +603,39 @@ public partial class MainWindow : Window
             await _viewModel.RelocateSelectedGameFolderAsync(dialog.FolderName);
     }
 
+    private void ExportGameCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedGameItem is null)
+            return;
+
+        var safeName = SanitizeFileName(_viewModel.SelectedGameItem.DisplayName);
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Game Dossier Card (PNG)",
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = $"Tactus-{safeName}-Card.png"
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                _viewModel.ExportSelectedGameCard(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Export Game Card", $"Card export failed:\n{ex.Message}");
+            }
+        }
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Trim().Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+        return string.IsNullOrWhiteSpace(cleaned) ? "Game" : cleaned;
+    }
+
     private async void MergeIntoButton_Click(object sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedGameItem is null)
@@ -789,6 +838,72 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 TactusMessageDialog.ShowError(this, "Export Summary", $"Markdown export failed:\n{ex.Message}");
+            }
+        }
+    }
+
+    private async void ExportOpenSessionsCsv_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Sessions (CSV)",
+            Filter = "CSV Files (*.csv)|*.csv",
+            FileName = $"tactus-sessions-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.csv"
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                await _viewModel.ExportOpenSessionsCsvAsync(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Export Sessions", $"CSV export failed:\n{ex.Message}");
+            }
+        }
+    }
+
+    private async void ExportOpenArchiveJson_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Full Data Archive (JSON)",
+            Filter = "JSON Files (*.json)|*.json",
+            FileName = $"tactus-data-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.json"
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                await _viewModel.ExportOpenArchiveJsonAsync(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Export Full Data", $"JSON export failed:\n{ex.Message}");
+            }
+        }
+    }
+
+    private async void ExportOpenPlayLogMarkdown_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Play Log (Markdown)",
+            Filter = "Markdown Files (*.md)|*.md",
+            FileName = $"tactus-play-log-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.md"
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                await _viewModel.ExportOpenPlayLogMarkdownAsync(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Export Play Log", $"Markdown export failed:\n{ex.Message}");
             }
         }
     }

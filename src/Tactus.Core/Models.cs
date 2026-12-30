@@ -292,7 +292,90 @@ public sealed record PeriodRecap
     public IReadOnlyList<WeekdayActivityEntry> DayOfWeekBreakdown { get; init; } = [];
     public IReadOnlyList<HourlyActivityEntry> HourlyBreakdown { get; init; } = [];
     public int? PeakHour { get; init; }
+    public TimeOfDayProfile TimeOfDay { get; init; } = TimeOfDayProfile.Empty;
     public IReadOnlyList<TopGameEntry> TopGames { get; init; } = [];
+}
+
+public sealed record TimeOfDayBucket
+{
+    public required string Label { get; init; }
+    public required string RangeText { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public double SharePercent { get; init; }
+    public double BarRatio { get; init; }
+}
+
+public sealed record TimeOfDayProfile
+{
+    public static TimeOfDayProfile Empty { get; } = new()
+    {
+        Buckets =
+        [
+            new TimeOfDayBucket { Label = "Morning", RangeText = "06:00–11:59" },
+            new TimeOfDayBucket { Label = "Afternoon", RangeText = "12:00–17:59" },
+            new TimeOfDayBucket { Label = "Evening", RangeText = "18:00–23:59" },
+            new TimeOfDayBucket { Label = "Late Night", RangeText = "00:00–05:59" }
+        ],
+        PeakBucketLabel = null,
+        TotalSeconds = 0
+    };
+
+    public IReadOnlyList<TimeOfDayBucket> Buckets { get; init; } = [];
+    public string? PeakBucketLabel { get; init; }
+    public long TotalSeconds { get; init; }
+}
+
+public sealed record CalendarDaySessionEntry
+{
+    public long SessionId { get; init; }
+    public long GameId { get; init; }
+    public required string GameDisplayName { get; init; }
+    public DateTimeOffset StartedAtLocal { get; init; }
+    public DateTimeOffset EndedAtLocal { get; init; }
+    public long DurationSeconds { get; init; }
+    public bool IsOpen { get; init; }
+    public SessionEndReason? EndReason { get; init; }
+    public string? Note { get; init; }
+}
+
+public sealed record CalendarDayCell
+{
+    public DateOnly Date { get; init; }
+    public bool IsCurrentMonth { get; init; }
+    public bool IsToday { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public int IntensityLevel { get; init; }
+    public IReadOnlyList<CalendarDaySessionEntry> Sessions { get; init; } = [];
+}
+
+public sealed record MonthlyCalendarReport
+{
+    public int Year { get; init; }
+    public int Month { get; init; }
+    public long TotalSeconds { get; init; }
+    public int TotalSessions { get; init; }
+    public int ActiveDays { get; init; }
+    public IReadOnlyList<CalendarDayCell> Days { get; init; } = [];
+}
+
+public sealed record PlaystyleArchetype
+{
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public required string Reason { get; init; }
+    public required string Category { get; init; }
+}
+
+public sealed record AnnualYoYComparison
+{
+    public int PreviousYear { get; init; }
+    public long PreviousTotalSeconds { get; init; }
+    public long DeltaSeconds { get; init; }
+    public double DeltaPercent { get; init; }
+    public int PreviousTotalSessions { get; init; }
+    public string? PreviousTopGameName { get; init; }
 }
 
 public sealed record AutoBackupResult
@@ -389,4 +472,7 @@ public sealed record AnnualRecapReport
     public IReadOnlyList<AnnualMonthBucket> MonthlyActivity { get; init; } = [];
     public IReadOnlyList<AnnualTopGame> TopGames { get; init; } = [];
     public IReadOnlyList<AnnualCompletedGame> CompletedGames { get; init; } = [];
+    public TimeOfDayProfile TimeOfDay { get; init; } = TimeOfDayProfile.Empty;
+    public IReadOnlyList<PlaystyleArchetype> Archetypes { get; init; } = [];
+    public AnnualYoYComparison? YearOverYear { get; init; }
 }

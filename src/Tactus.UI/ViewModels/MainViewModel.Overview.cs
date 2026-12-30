@@ -39,10 +39,13 @@ public sealed partial class MainViewModel
                 OnPropertyChanged(nameof(IsOverviewActivityTab));
                 OnPropertyChanged(nameof(IsOverviewRecapTab));
                 OnPropertyChanged(nameof(IsOverviewAnnualTab));
+                OnPropertyChanged(nameof(IsOverviewCalendarTab));
                 if (value == OverviewSubTab.PeriodRecap)
                     _ = LoadRecapAsync();
                 else if (value == OverviewSubTab.AnnualRecap)
                     _ = LoadAnnualRecapAsync();
+                else if (value == OverviewSubTab.Calendar)
+                    _ = LoadCalendarAsync();
             }
         }
     }
@@ -50,6 +53,29 @@ public sealed partial class MainViewModel
     public bool IsOverviewActivityTab => _selectedOverviewTab == OverviewSubTab.Activity;
     public bool IsOverviewRecapTab => _selectedOverviewTab == OverviewSubTab.PeriodRecap;
     public bool IsOverviewAnnualTab => _selectedOverviewTab == OverviewSubTab.AnnualRecap;
+    public bool IsOverviewCalendarTab => _selectedOverviewTab == OverviewSubTab.Calendar;
+
+    public PosterAspectOption SelectedPosterAspectOption
+    {
+        get => _selectedPosterAspectOption;
+        set
+        {
+            var next = value ?? PosterAspectOptions[0];
+            if (SetProperty(ref _selectedPosterAspectOption, next))
+                OnPropertyChanged(nameof(AnnualExportFileName));
+        }
+    }
+
+    public string CalendarMonthLabel => new DateOnly(_calendarYear, _calendarMonth, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+    public string CalendarSummaryText { get => _calendarSummaryText; private set => SetProperty(ref _calendarSummaryText, value); }
+    public CalendarDayCellViewModel? SelectedCalendarDay
+    {
+        get => _selectedCalendarDay;
+        private set => SetProperty(ref _selectedCalendarDay, value);
+    }
+    public string SelectedCalendarDayHeaderText { get => _selectedCalendarDayHeaderText; private set => SetProperty(ref _selectedCalendarDayHeaderText, value); }
+    public string SelectedCalendarDaySummaryText { get => _selectedCalendarDaySummaryText; private set => SetProperty(ref _selectedCalendarDaySummaryText, value); }
+    public bool HasSelectedCalendarDaySessions => SelectedCalendarDaySessions.Count > 0;
 
     public int SelectedAnnualYear
     {
@@ -85,12 +111,19 @@ public sealed partial class MainViewModel
     public string AnnualLongestSessionDurationText { get => _annualLongestSessionDurationText; private set => SetProperty(ref _annualLongestSessionDurationText, value); }
     public string AnnualLongestSessionGameText { get => _annualLongestSessionGameText; private set => SetProperty(ref _annualLongestSessionGameText, value); }
     public string AnnualLongestSessionDateText { get => _annualLongestSessionDateText; private set => SetProperty(ref _annualLongestSessionDateText, value); }
+    public string AnnualPeakTimeOfDayText { get => _annualPeakTimeOfDayText; private set => SetProperty(ref _annualPeakTimeOfDayText, value); }
+    public bool HasAnnualArchetypes => AnnualArchetypes.Count > 0;
+    public bool AnnualHasYoY { get => _annualHasYoY; private set => SetProperty(ref _annualHasYoY, value); }
+    public string AnnualYoYBadgeText { get => _annualYoYBadgeText; private set => SetProperty(ref _annualYoYBadgeText, value); }
+    public bool AnnualYoYIsPositive { get => _annualYoYIsPositive; private set => SetProperty(ref _annualYoYIsPositive, value); }
+    public bool AnnualYoYIsNegative { get => _annualYoYIsNegative; private set => SetProperty(ref _annualYoYIsNegative, value); }
+    public string AnnualYoYToolTip { get => _annualYoYToolTip; private set => SetProperty(ref _annualYoYToolTip, value); }
     public bool HasAnnualTopGames => AnnualTopGames.Count > 0;
     public bool HasAnnualCompletedGames => AnnualCompletedGames.Count > 0;
     public string AnnualTopGamesHeaderText => $"TOP 5 GAMES OF {_selectedAnnualYear}";
     public string AnnualCompletedHeaderText => $"COMPLETED IN {_selectedAnnualYear}";
     public string AnnualEmptyYearText => $"No recorded sessions in {_selectedAnnualYear} yet.";
-    public string AnnualExportFileName => $"Tactus-{_selectedAnnualYear}-Recap.png";
+    public string AnnualExportFileName => $"Tactus-{_selectedAnnualYear}-Recap{_selectedPosterAspectOption.FileSuffix}.png";
 
     public RecapPeriodMode RecapMode
     {
@@ -140,6 +173,7 @@ public sealed partial class MainViewModel
     public string RecapPeakDayText { get => _recapPeakDayText; private set => SetProperty(ref _recapPeakDayText, value); }
     public string RecapPeakDaySubText { get => _recapPeakDaySubText; private set => SetProperty(ref _recapPeakDaySubText, value); }
     public string RecapPeakHourSummaryText { get => _recapPeakHourSummaryText; private set => SetProperty(ref _recapPeakHourSummaryText, value); }
+    public string RecapPeakTimeOfDayText { get => _recapPeakTimeOfDayText; private set => SetProperty(ref _recapPeakTimeOfDayText, value); }
     public bool HasRecapTopGames => RecapTopGames.Count > 0;
 
     public string OverviewSubtitleText => ShowHidden ? "Including Hidden" : "All Library Activity";
@@ -182,6 +216,8 @@ public sealed partial class MainViewModel
             _ = LoadRecapAsync();
         else if (IsOverviewAnnualTab)
             _ = LoadAnnualRecapAsync();
+        else if (IsOverviewCalendarTab)
+            _ = LoadCalendarAsync();
     }
 
     public void OpenOverviewActivity()
@@ -213,11 +249,22 @@ public sealed partial class MainViewModel
         _ = LoadAnnualRecapAsync();
     }
 
+    public void OpenOverviewCalendar()
+    {
+        if (!HasGames)
+            return;
+
+        SelectOverview();
+        SelectedOverviewTab = OverviewSubTab.Calendar;
+        _ = LoadCalendarAsync();
+    }
+
     private void SetOverviewTab(object? parameter)
     {
         var tab = parameter switch
         {
             OverviewSubTab t => t,
+            string s when s.Equals("Calendar", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.Calendar,
             string s when s.Equals("Annual", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.AnnualRecap,
             string s when s.Equals("Recap", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.PeriodRecap,
             string s when s.Equals("Activity", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.Activity,
@@ -225,6 +272,157 @@ public sealed partial class MainViewModel
         };
 
         SelectedOverviewTab = tab;
+    }
+
+    private void StepCalendarPrevious()
+    {
+        if (_calendarMonth == 1)
+        {
+            if (_calendarYear > 2000)
+            {
+                _calendarYear--;
+                _calendarMonth = 12;
+            }
+        }
+        else
+        {
+            _calendarMonth--;
+        }
+
+        OnPropertyChanged(nameof(CalendarMonthLabel));
+        _ = LoadCalendarAsync();
+    }
+
+    private void StepCalendarNext()
+    {
+        if (_calendarMonth == 12)
+        {
+            if (_calendarYear < 2100)
+            {
+                _calendarYear++;
+                _calendarMonth = 1;
+            }
+        }
+        else
+        {
+            _calendarMonth++;
+        }
+
+        OnPropertyChanged(nameof(CalendarMonthLabel));
+        _ = LoadCalendarAsync();
+    }
+
+    private void JumpCalendarToday()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        _calendarYear = today.Year;
+        _calendarMonth = today.Month;
+        _selectedCalendarDate = today;
+        OnPropertyChanged(nameof(CalendarMonthLabel));
+        _ = LoadCalendarAsync();
+    }
+
+    private void SelectCalendarDayParameter(object? parameter)
+    {
+        if (parameter is CalendarDayCellViewModel cell)
+            ApplySelectedCalendarDay(cell);
+    }
+
+    private void ApplySelectedCalendarDay(CalendarDayCellViewModel? target)
+    {
+        if (_selectedCalendarDay is not null)
+            _selectedCalendarDay.IsSelected = false;
+
+        SelectedCalendarDay = target;
+        SelectedCalendarDaySessions.Clear();
+
+        if (target is null)
+        {
+            SelectedCalendarDayHeaderText = string.Empty;
+            SelectedCalendarDaySummaryText = "No activity";
+            OnPropertyChanged(nameof(HasSelectedCalendarDaySessions));
+            return;
+        }
+
+        target.IsSelected = true;
+        _selectedCalendarDate = target.Date;
+        SelectedCalendarDayHeaderText = target.Date.ToString("dddd, MMM d, yyyy", CultureInfo.InvariantCulture);
+        SelectedCalendarDaySummaryText = target.SessionCount == 0
+            ? "No activity"
+            : $"{Formatters.FormatSessionDuration(target.TotalSeconds)} • {target.SessionCount} {(target.SessionCount == 1 ? "session" : "sessions")}";
+
+        foreach (var sess in target.Sessions)
+            SelectedCalendarDaySessions.Add(sess);
+
+        OnPropertyChanged(nameof(HasSelectedCalendarDaySessions));
+    }
+
+    public async Task LoadCalendarAsync()
+    {
+        _calendarCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _calendarCts = cts;
+        var token = cts.Token;
+
+        var year = _calendarYear;
+        var month = _calendarMonth;
+        var includeHidden = ShowHidden;
+
+        try
+        {
+            var report = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                return _db.GetMonthlyCalendar(year, month, includeHidden, utcNow: DateTimeOffset.UtcNow);
+            }, token);
+
+            if (token.IsCancellationRequested)
+                return;
+
+            var sessLabel = report.TotalSessions == 1 ? "session" : "sessions";
+            var dayLabel = report.ActiveDays == 1 ? "active day" : "active days";
+            CalendarSummaryText = $"{Formatters.FormatDuration(report.TotalSeconds)} • {report.TotalSessions} {sessLabel} • {report.ActiveDays} {dayLabel}";
+            OnPropertyChanged(nameof(CalendarMonthLabel));
+
+            CalendarDays.Clear();
+            CalendarDayCellViewModel? matchingSelected = null;
+            CalendarDayCellViewModel? todayInMonth = null;
+            CalendarDayCellViewModel? latestActiveInMonth = null;
+            CalendarDayCellViewModel? firstInMonth = null;
+
+            foreach (var cell in report.Days)
+            {
+                var vm = new CalendarDayCellViewModel(cell);
+                CalendarDays.Add(vm);
+
+                if (cell.Date == _selectedCalendarDate)
+                    matchingSelected = vm;
+                if (cell.IsCurrentMonth)
+                {
+                    firstInMonth ??= vm;
+                    if (cell.IsToday)
+                        todayInMonth = vm;
+                    if (cell.SessionCount > 0)
+                        latestActiveInMonth = vm;
+                }
+            }
+
+            var chosen = matchingSelected ?? todayInMonth ?? latestActiveInMonth ?? firstInMonth;
+            ApplySelectedCalendarDay(chosen);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed loading calendar: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_calendarCts, cts))
+                _calendarCts = null;
+            cts.Dispose();
+        }
     }
 
     private void SetRecapMode(object? parameter)
@@ -418,6 +616,17 @@ public sealed partial class MainViewModel
                 RecapHours.Add(new HourlyBarItemViewModel(entry, isPeakHour));
             }
 
+            RecapPeakTimeOfDayText = !string.IsNullOrWhiteSpace(recap.TimeOfDay.PeakBucketLabel)
+                ? $"Peak: {recap.TimeOfDay.PeakBucketLabel}"
+                : "—";
+            RecapTimeOfDayBuckets.Clear();
+            foreach (var bucket in recap.TimeOfDay.Buckets)
+            {
+                var isPeakBucket = !string.IsNullOrWhiteSpace(recap.TimeOfDay.PeakBucketLabel) &&
+                    string.Equals(bucket.Label, recap.TimeOfDay.PeakBucketLabel, StringComparison.OrdinalIgnoreCase);
+                RecapTimeOfDayBuckets.Add(new TimeOfDayBucketViewModel(bucket, isPeakBucket));
+            }
+
             var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
             RecapTopGames.Clear();
             foreach (var entry in recap.TopGames)
@@ -566,6 +775,43 @@ public sealed partial class MainViewModel
             foreach (var bucket in report.MonthlyActivity)
                 AnnualMonths.Add(new AnnualMonthBarViewModel(bucket));
 
+            AnnualPeakTimeOfDayText = !string.IsNullOrWhiteSpace(report.TimeOfDay.PeakBucketLabel)
+                ? $"Peak: {report.TimeOfDay.PeakBucketLabel}"
+                : "—";
+            AnnualTimeOfDayBuckets.Clear();
+            foreach (var bucket in report.TimeOfDay.Buckets)
+            {
+                var isPeakBucket = !string.IsNullOrWhiteSpace(report.TimeOfDay.PeakBucketLabel) &&
+                    string.Equals(bucket.Label, report.TimeOfDay.PeakBucketLabel, StringComparison.OrdinalIgnoreCase);
+                AnnualTimeOfDayBuckets.Add(new TimeOfDayBucketViewModel(bucket, isPeakBucket));
+            }
+
+            AnnualArchetypes.Clear();
+            foreach (var archetype in report.Archetypes)
+                AnnualArchetypes.Add(new PlaystyleArchetypeViewModel(archetype));
+
+            if (report.YearOverYear is { } yoy)
+            {
+                AnnualHasYoY = true;
+                var rounded = (int)Math.Round(yoy.DeltaPercent);
+                var sign = rounded > 0 ? "+" : string.Empty;
+                AnnualYoYBadgeText = $"{sign}{rounded}% vs {yoy.PreviousYear}";
+                AnnualYoYIsPositive = yoy.DeltaSeconds > 0;
+                AnnualYoYIsNegative = yoy.DeltaSeconds < 0;
+                var prevTop = string.IsNullOrWhiteSpace(yoy.PreviousTopGameName)
+                    ? string.Empty
+                    : $" • #1 {yoy.PreviousTopGameName}";
+                AnnualYoYToolTip = $"{yoy.PreviousYear}: {Formatters.FormatDuration(yoy.PreviousTotalSeconds)} • {yoy.PreviousTotalSessions} {(yoy.PreviousTotalSessions == 1 ? "session" : "sessions")}{prevTop}";
+            }
+            else
+            {
+                AnnualHasYoY = false;
+                AnnualYoYBadgeText = string.Empty;
+                AnnualYoYIsPositive = false;
+                AnnualYoYIsNegative = false;
+                AnnualYoYToolTip = string.Empty;
+            }
+
             var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
             AnnualTopGames.Clear();
             for (int i = 0; i < report.TopGames.Count; i++)
@@ -579,6 +825,7 @@ public sealed partial class MainViewModel
             foreach (var comp in report.CompletedGames)
                 AnnualCompletedGames.Add(new AnnualCompletedGameItemViewModel(comp));
 
+            OnPropertyChanged(nameof(HasAnnualArchetypes));
             OnPropertyChanged(nameof(HasAnnualTopGames));
             OnPropertyChanged(nameof(HasAnnualCompletedGames));
             OnPropertyChanged(nameof(AnnualTopGamesHeaderText));
@@ -621,8 +868,27 @@ public sealed partial class MainViewModel
         var appEmblem = IconCacheService.TryLoadAppEmblem();
 
         var exporter = new AnnualRecapPosterExporter();
-        exporter.ExportPng(report, resolvedIcons, appEmblem, targetPath);
-        StatusMessage = "Annual recap poster saved.";
+        exporter.ExportPng(report, resolvedIcons, appEmblem, targetPath, preset: SelectedPosterAspectOption.Preset);
+        StatusMessage = $"Annual recap poster ({SelectedPosterAspectOption.Label}) saved.";
+    }
+
+    public void ExportSelectedGameCard(string targetPath)
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        var game = _db.GetGameById(SelectedGameItem.Id) ?? SelectedGameItem.Game;
+        var stats = _db.GetGameDetailStats(game.Id, nowUtc);
+        var weeklyActivity = _db.GetGameWeeklyActivity(game.Id, weeks: 12, utcNow: nowUtc);
+        var rules = _db.GetRulesForGame(game.Id);
+        var fallbackExe = RuleHealthChecker.ResolveLaunchExecutablePath(rules);
+        var gameIcon = _iconCacheService.ResolveGameIconForDisplay(game.Id, game.IconCachePath, fallbackExe) ?? DetailIcon;
+        var appEmblem = IconCacheService.TryLoadAppEmblem();
+
+        var exporter = new GameDossierCardExporter();
+        exporter.ExportPng(game, stats, weeklyActivity, gameIcon, appEmblem, targetPath);
+        StatusMessage = "Game dossier card saved.";
     }
 
     private void SetOverviewPeriod(object? parameter)

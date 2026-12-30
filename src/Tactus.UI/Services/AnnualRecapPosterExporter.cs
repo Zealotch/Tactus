@@ -11,10 +11,24 @@ using Path = System.IO.Path;
 
 namespace Tactus.UI.Services;
 
+public enum PosterAspectPreset
+{
+    Portrait4x5,
+    Story9x16,
+    Landscape16x9
+}
+
 public sealed class AnnualRecapPosterExporter
 {
     public const int PosterWidth = 1080;
     public const int PosterHeight = 1350;
+
+    public static (int Width, int Height) GetDimensions(PosterAspectPreset preset) => preset switch
+    {
+        PosterAspectPreset.Story9x16 => (1080, 1920),
+        PosterAspectPreset.Landscape16x9 => (1920, 1080),
+        _ => (1080, 1350)
+    };
 
     private static readonly SolidColorBrush BgCanvasBrush = FreezeBrush(0x0D, 0x0D, 0x0C);
     private static readonly SolidColorBrush BgCardBrush = FreezeBrush(0x15, 0x15, 0x14);
@@ -30,6 +44,12 @@ public sealed class AnnualRecapPosterExporter
     private static readonly SolidColorBrush AccentAmberMutedBrush = FreezeBrush(0x9A, 0x6B, 0x28);
     private static readonly SolidColorBrush AccentSoftBgBrush = FreezeBrush(0x22, 0xE0, 0x9F, 0x3E);
     private static readonly SolidColorBrush AccentSoftBorderBrush = FreezeBrush(0x66, 0xE0, 0x9F, 0x3E);
+    private static readonly SolidColorBrush PositiveBgBrush = FreezeBrush(0x24, 0x5B, 0x9E, 0x70);
+    private static readonly SolidColorBrush PositiveBorderBrush = FreezeBrush(0x66, 0x5B, 0x9E, 0x70);
+    private static readonly SolidColorBrush PositiveTextBrush = FreezeBrush(0x75, 0xC8, 0x90);
+    private static readonly SolidColorBrush NegativeBgBrush = FreezeBrush(0x28, 0xE0, 0x6C, 0x6C);
+    private static readonly SolidColorBrush NegativeBorderBrush = FreezeBrush(0x66, 0xE0, 0x6C, 0x6C);
+    private static readonly SolidColorBrush NegativeTextBrush = FreezeBrush(0xE8, 0x8B, 0x8B);
     private static readonly SolidColorBrush TextHeroBrush = FreezeBrush(0xF5, 0xF5, 0xF2);
     private static readonly SolidColorBrush TextPrimaryBrush = FreezeBrush(0xF2, 0xF2, 0xEE);
     private static readonly SolidColorBrush TextSecondaryBrush = FreezeBrush(0x8E, 0x8E, 0x87);
@@ -44,13 +64,14 @@ public sealed class AnnualRecapPosterExporter
         IReadOnlyDictionary<long, BitmapSource?> gameIconsById,
         BitmapSource? appEmblem,
         string targetPath,
-        DateOnly? generatedDate = null)
+        DateOnly? generatedDate = null,
+        PosterAspectPreset preset = PosterAspectPreset.Portrait4x5)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(gameIconsById);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
 
-        var pngBytes = RenderPosterPngBytes(report, gameIconsById, appEmblem, generatedDate);
+        var pngBytes = RenderPosterPngBytes(report, gameIconsById, appEmblem, generatedDate, preset);
         WriteBytesAtomically(pngBytes, targetPath);
     }
 
@@ -60,14 +81,15 @@ public sealed class AnnualRecapPosterExporter
         string targetPath,
         IReadOnlyDictionary<long, string?>? fallbackExePathsByGameId = null,
         BitmapSource? appEmblem = null,
-        DateOnly? generatedDate = null)
+        DateOnly? generatedDate = null,
+        PosterAspectPreset preset = PosterAspectPreset.Portrait4x5)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(iconCacheService);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
 
         var resolved = ResolveIcons(report, iconCacheService, fallbackExePathsByGameId);
-        ExportPng(report, resolved, appEmblem ?? IconCacheService.TryLoadAppEmblem(), targetPath, generatedDate);
+        ExportPng(report, resolved, appEmblem ?? IconCacheService.TryLoadAppEmblem(), targetPath, generatedDate, preset);
     }
 
     public static IReadOnlyDictionary<long, BitmapSource?> ResolveIcons(
@@ -99,17 +121,26 @@ public sealed class AnnualRecapPosterExporter
         AnnualRecapReport report,
         IReadOnlyDictionary<long, BitmapSource?> gameIconsById,
         BitmapSource? appEmblem = null,
-        DateOnly? generatedDate = null)
+        DateOnly? generatedDate = null,
+        PosterAspectPreset preset = PosterAspectPreset.Portrait4x5)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(gameIconsById);
 
-        var root = BuildPosterVisual(report, gameIconsById, appEmblem, generatedDate ?? DateOnly.FromDateTime(DateTime.Now));
-        root.Measure(new Size(PosterWidth, PosterHeight));
-        root.Arrange(new Rect(0, 0, PosterWidth, PosterHeight));
+        var (width, height) = GetDimensions(preset);
+        var date = generatedDate ?? DateOnly.FromDateTime(DateTime.Now);
+        var root = preset switch
+        {
+            PosterAspectPreset.Story9x16 => BuildStory9x16Visual(report, gameIconsById, appEmblem, date, width, height),
+            PosterAspectPreset.Landscape16x9 => BuildLandscape16x9Visual(report, gameIconsById, appEmblem, date, width, height),
+            _ => BuildPosterVisual(report, gameIconsById, appEmblem, date, width, height)
+        };
+
+        root.Measure(new Size(width, height));
+        root.Arrange(new Rect(0, 0, width, height));
         root.UpdateLayout();
 
-        var rtb = new RenderTargetBitmap(PosterWidth, PosterHeight, 96, 96, PixelFormats.Pbgra32);
+        var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(root);
 
         var encoder = new PngBitmapEncoder();
@@ -157,14 +188,16 @@ public sealed class AnnualRecapPosterExporter
         AnnualRecapReport report,
         IReadOnlyDictionary<long, BitmapSource?> gameIconsById,
         BitmapSource? appEmblem,
-        DateOnly generatedDate)
+        DateOnly generatedDate,
+        int width,
+        int height)
     {
         var canvas = new Border
         {
-            Width = PosterWidth,
-            Height = PosterHeight,
+            Width = width,
+            Height = height,
             Background = BgCanvasBrush,
-            Padding = new Thickness(48, 42, 48, 36),
+            Padding = new Thickness(48, 40, 48, 34),
             UseLayoutRounding = true,
             SnapsToDevicePixels = true
         };
@@ -176,8 +209,10 @@ public sealed class AnnualRecapPosterExporter
         var topCount = report.TopGames.Count;
         var denseRotation = topCount >= 4;
         var sparseRotation = topCount <= 2;
+        var hasArchetypes = report.Archetypes.Count > 0;
 
         var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -188,30 +223,367 @@ public sealed class AnnualRecapPosterExporter
         Grid.SetRow(header, 0);
         layout.Children.Add(header);
 
+        if (hasArchetypes)
+        {
+            var archetypeRow = BuildArchetypeChipsRow(report, compact: denseRotation);
+            archetypeRow.Margin = new Thickness(0, 14, 0, 0);
+            Grid.SetRow(archetypeRow, 1);
+            layout.Children.Add(archetypeRow);
+        }
+
         var heroSection = topCount > 0
-            ? BuildHeroSpotlight(report, report.TopGames[0], GetIcon(gameIconsById, report.TopGames[0].GameId), denseRotation, sparseRotation)
+            ? BuildHeroSpotlight(report, report.TopGames[0], GetIcon(gameIconsById, report.TopGames[0].GameId), denseRotation || hasArchetypes, sparseRotation && !hasArchetypes)
             : BuildEmptySpotlight(report.Year);
-        heroSection.Margin = new Thickness(0, sparseRotation ? 26 : 20, 0, 0);
-        Grid.SetRow(heroSection, 1);
+        heroSection.Margin = new Thickness(0, sparseRotation ? 20 : 16, 0, 0);
+        Grid.SetRow(heroSection, 2);
         layout.Children.Add(heroSection);
 
         var middleSection = BuildAdaptiveMiddleSection(report, gameIconsById);
-        middleSection.Margin = new Thickness(0, sparseRotation ? 26 : 20, 0, 0);
-        Grid.SetRow(middleSection, 2);
+        middleSection.Margin = new Thickness(0, sparseRotation ? 20 : 16, 0, 0);
+        Grid.SetRow(middleSection, 3);
         layout.Children.Add(middleSection);
 
         var telemetryCard = BuildTelemetryCard(report, includeInlineHighlights: denseRotation, tallBars: sparseRotation);
-        telemetryCard.Margin = new Thickness(0, sparseRotation ? 26 : 20, 0, 0);
-        Grid.SetRow(telemetryCard, 3);
+        telemetryCard.Margin = new Thickness(0, sparseRotation ? 20 : 16, 0, 0);
+        Grid.SetRow(telemetryCard, 4);
         layout.Children.Add(telemetryCard);
 
         var footer = BuildFooter(generatedDate);
-        footer.Margin = new Thickness(0, 18, 0, 0);
-        Grid.SetRow(footer, 4);
+        footer.Margin = new Thickness(0, 16, 0, 0);
+        Grid.SetRow(footer, 5);
         layout.Children.Add(footer);
 
         canvas.Child = layout;
         return canvas;
+    }
+
+    private static FrameworkElement BuildStory9x16Visual(
+        AnnualRecapReport report,
+        IReadOnlyDictionary<long, BitmapSource?> gameIconsById,
+        BitmapSource? appEmblem,
+        DateOnly generatedDate,
+        int width,
+        int height)
+    {
+        var canvas = new Border
+        {
+            Width = width,
+            Height = height,
+            Background = BgCanvasBrush,
+            Padding = new Thickness(48, 52, 48, 42),
+            UseLayoutRounding = true,
+            SnapsToDevicePixels = true
+        };
+
+        TextOptions.SetTextFormattingMode(canvas, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(canvas, TextRenderingMode.ClearType);
+        RenderOptions.SetBitmapScalingMode(canvas, BitmapScalingMode.HighQuality);
+
+        var topCount = report.TopGames.Count;
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var header = BuildHeader(report, appEmblem);
+        Grid.SetRow(header, 0);
+        layout.Children.Add(header);
+
+        if (report.Archetypes.Count > 0)
+        {
+            var chips = BuildArchetypeChipsRow(report, compact: false);
+            chips.Margin = new Thickness(0, 18, 0, 0);
+            Grid.SetRow(chips, 1);
+            layout.Children.Add(chips);
+        }
+
+        var hero = topCount > 0
+            ? BuildHeroSpotlight(report, report.TopGames[0], GetIcon(gameIconsById, report.TopGames[0].GameId), compact: false, grand: true)
+            : BuildEmptySpotlight(report.Year);
+        hero.Margin = new Thickness(0, 22, 0, 0);
+        Grid.SetRow(hero, 2);
+        layout.Children.Add(hero);
+
+        var middle = BuildAdaptiveMiddleSection(report, gameIconsById);
+        middle.Margin = new Thickness(0, 24, 0, 0);
+        Grid.SetRow(middle, 3);
+        layout.Children.Add(middle);
+
+        var todCard = BuildTimeOfDayCard(report, compact: false);
+        todCard.Margin = new Thickness(0, 22, 0, 0);
+        Grid.SetRow(todCard, 4);
+        layout.Children.Add(todCard);
+
+        var telemetry = BuildTelemetryCard(report, includeInlineHighlights: topCount >= 4, tallBars: true);
+        telemetry.Margin = new Thickness(0, 22, 0, 0);
+        Grid.SetRow(telemetry, 5);
+        layout.Children.Add(telemetry);
+
+        var footer = BuildFooter(generatedDate);
+        footer.Margin = new Thickness(0, 20, 0, 0);
+        Grid.SetRow(footer, 6);
+        layout.Children.Add(footer);
+
+        canvas.Child = layout;
+        return canvas;
+    }
+
+    private static FrameworkElement BuildLandscape16x9Visual(
+        AnnualRecapReport report,
+        IReadOnlyDictionary<long, BitmapSource?> gameIconsById,
+        BitmapSource? appEmblem,
+        DateOnly generatedDate,
+        int width,
+        int height)
+    {
+        var canvas = new Border
+        {
+            Width = width,
+            Height = height,
+            Background = BgCanvasBrush,
+            Padding = new Thickness(52, 36, 52, 30),
+            UseLayoutRounding = true,
+            SnapsToDevicePixels = true
+        };
+
+        TextOptions.SetTextFormattingMode(canvas, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(canvas, TextRenderingMode.ClearType);
+        RenderOptions.SetBitmapScalingMode(canvas, BitmapScalingMode.HighQuality);
+
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var header = BuildHeader(report, appEmblem);
+        Grid.SetRow(header, 0);
+        layout.Children.Add(header);
+
+        var columns = new Grid { Margin = new Thickness(0, 22, 0, 0) };
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.06, GridUnitType.Star) });
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.94, GridUnitType.Star) });
+
+        var leftCol = new Grid();
+        leftCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        leftCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var hero = report.TopGames.Count > 0
+            ? BuildHeroSpotlight(report, report.TopGames[0], GetIcon(gameIconsById, report.TopGames[0].GameId), compact: true, grand: false)
+            : BuildEmptySpotlight(report.Year);
+        Grid.SetRow(hero, 0);
+        leftCol.Children.Add(hero);
+
+        var runnerUps = report.TopGames.Skip(1).ToList();
+        var leftBottom = runnerUps.Count > 0
+            ? BuildDenseRotationCard(report, runnerUps, gameIconsById)
+            : BuildSingleOrZeroGameHighlights(report);
+        leftBottom.Margin = new Thickness(0, 18, 0, 0);
+        Grid.SetRow(leftBottom, 1);
+        leftCol.Children.Add(leftBottom);
+
+        Grid.SetColumn(leftCol, 0);
+        columns.Children.Add(leftCol);
+
+        var rightCol = new Grid();
+        rightCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rightCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rightCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rightCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        if (report.Archetypes.Count > 0)
+        {
+            var chips = BuildArchetypeChipsRow(report, compact: true);
+            chips.Margin = new Thickness(0, 0, 0, 14);
+            Grid.SetRow(chips, 0);
+            rightCol.Children.Add(chips);
+        }
+
+        var telemetry = BuildTelemetryCard(report, includeInlineHighlights: false, tallBars: false);
+        Grid.SetRow(telemetry, 1);
+        rightCol.Children.Add(telemetry);
+
+        var todCard = BuildTimeOfDayCard(report, compact: true);
+        todCard.Margin = new Thickness(0, 16, 0, 0);
+        Grid.SetRow(todCard, 2);
+        rightCol.Children.Add(todCard);
+
+        var highlightsRow = BuildHighlightsCardsRow(report);
+        highlightsRow.Margin = new Thickness(0, 16, 0, 0);
+        Grid.SetRow(highlightsRow, 3);
+        rightCol.Children.Add(highlightsRow);
+
+        Grid.SetColumn(rightCol, 2);
+        columns.Children.Add(rightCol);
+
+        Grid.SetRow(columns, 1);
+        layout.Children.Add(columns);
+
+        var footer = BuildFooter(generatedDate);
+        footer.Margin = new Thickness(0, 18, 0, 0);
+        Grid.SetRow(footer, 2);
+        layout.Children.Add(footer);
+
+        canvas.Child = layout;
+        return canvas;
+    }
+
+    private static FrameworkElement BuildArchetypeChipsRow(AnnualRecapReport report, bool compact)
+    {
+        var dock = new DockPanel();
+        var label = MakeMicroLabel("PLAYSTYLE");
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.Margin = new Thickness(0, 0, 14, 0);
+        DockPanel.SetDock(label, Dock.Left);
+        dock.Children.Add(label);
+
+        var wrap = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var archetype in report.Archetypes)
+        {
+            var chip = new Border
+            {
+                Background = BgCardBrush,
+                BorderBrush = AccentSoftBorderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = compact ? new Thickness(10, 4, 10, 4) : new Thickness(12, 6, 12, 6),
+                Margin = new Thickness(0, 0, 10, 0),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new Border
+                        {
+                            Width = 6,
+                            Height = 6,
+                            CornerRadius = new CornerRadius(3),
+                            Background = AccentAmberBrush,
+                            Margin = new Thickness(0, 0, 8, 0),
+                            VerticalAlignment = VerticalAlignment.Center
+                        },
+                        new TextBlock
+                        {
+                            Text = archetype.Title.ToUpperInvariant(),
+                            FontFamily = MonoFont,
+                            FontSize = compact ? 11 : 12,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = TextPrimaryBrush,
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                    }
+                }
+            };
+            wrap.Children.Add(chip);
+        }
+
+        dock.Children.Add(wrap);
+        return dock;
+    }
+
+    private static FrameworkElement BuildTimeOfDayCard(AnnualRecapReport report, bool compact)
+    {
+        var card = new Border
+        {
+            Background = BgCardBrush,
+            BorderBrush = BorderHairlineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = compact ? new Thickness(22, 14, 22, 14) : new Thickness(26, 18, 26, 18)
+        };
+
+        var stack = new StackPanel();
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, compact ? 10 : 12) };
+        if (!string.IsNullOrWhiteSpace(report.TimeOfDay.PeakBucketLabel))
+        {
+            var peakTag = new TextBlock
+            {
+                Text = $"PEAK • {report.TimeOfDay.PeakBucketLabel.ToUpperInvariant()}",
+                FontFamily = MonoFont,
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AccentAmberBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(peakTag, Dock.Right);
+            header.Children.Add(peakTag);
+        }
+
+        header.Children.Add(MakeMicroLabel("PLAYTIME BY TIME OF DAY"));
+        stack.Children.Add(header);
+
+        var grid = new UniformGrid { Rows = 1, Columns = 4 };
+        foreach (var bucket in report.TimeOfDay.Buckets)
+        {
+            var isPeak = !string.IsNullOrWhiteSpace(report.TimeOfDay.PeakBucketLabel) &&
+                string.Equals(bucket.Label, report.TimeOfDay.PeakBucketLabel, StringComparison.OrdinalIgnoreCase);
+
+            var cell = new Border
+            {
+                Background = isPeak ? AccentSoftBgBrush : BgBadgeBrush,
+                BorderBrush = isPeak ? AccentSoftBorderBrush : BorderSubtleBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = compact ? new Thickness(10, 8, 10, 8) : new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(4, 0, 4, 0)
+            };
+
+            var cellStack = new StackPanel();
+            var topRow = new DockPanel();
+            var pctText = new TextBlock
+            {
+                Text = FormatSharePercent(bucket.SharePercent),
+                FontFamily = MonoFont,
+                FontSize = 11,
+                FontWeight = isPeak ? FontWeights.Bold : FontWeights.SemiBold,
+                Foreground = isPeak ? AccentAmberBrush : TextMutedBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(pctText, Dock.Right);
+            topRow.Children.Add(pctText);
+            topRow.Children.Add(new TextBlock
+            {
+                Text = bucket.Label,
+                FontFamily = UiFont,
+                FontSize = compact ? 12.5 : 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = TextPrimaryBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            cellStack.Children.Add(topRow);
+
+            var midRow = new DockPanel { Margin = new Thickness(0, 3, 0, 7) };
+            var durText = new TextBlock
+            {
+                Text = Formatters.FormatDuration(bucket.TotalSeconds),
+                FontFamily = MonoFont,
+                FontSize = 11,
+                Foreground = TextSecondaryBrush
+            };
+            DockPanel.SetDock(durText, Dock.Right);
+            midRow.Children.Add(durText);
+            midRow.Children.Add(new TextBlock
+            {
+                Text = bucket.RangeText,
+                FontFamily = MonoFont,
+                FontSize = 9.5,
+                Foreground = TextMutedBrush
+            });
+            cellStack.Children.Add(midRow);
+
+            cellStack.Children.Add(BuildProportionBar(bucket.BarRatio, height: 4, fillBrush: isPeak ? AccentAmberBrush : AccentAmberMutedBrush));
+            cell.Child = cellStack;
+            grid.Children.Add(cell);
+        }
+
+        stack.Children.Add(grid);
+        card.Child = stack;
+        return card;
     }
 
     private static FrameworkElement BuildHeader(AnnualRecapReport report, BitmapSource? appEmblem)
@@ -240,18 +612,51 @@ public sealed class AnnualRecapPosterExporter
             HorizontalAlignment = HorizontalAlignment.Right,
             LineHeight = 38
         });
+        var subRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 3, 0, 0)
+        };
+        if (report.YearOverYear is { } yoy)
+        {
+            var rounded = (int)Math.Round(yoy.DeltaPercent);
+            var sign = rounded > 0 ? "+" : string.Empty;
+            var isPos = yoy.DeltaSeconds > 0;
+            var isNeg = yoy.DeltaSeconds < 0;
+            subRow.Children.Add(new Border
+            {
+                Background = isPos ? PositiveBgBrush : isNeg ? NegativeBgBrush : BgBadgeBrush,
+                BorderBrush = isPos ? PositiveBorderBrush : isNeg ? NegativeBorderBrush : BorderHairlineBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = $"{sign}{rounded}% VS {yoy.PreviousYear}",
+                    FontFamily = MonoFont,
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = isPos ? PositiveTextBrush : isNeg ? NegativeTextBrush : TextSecondaryBrush
+                }
+            });
+        }
+
         var gameLabel = report.PlayedGamesCount == 1 ? "GAME" : "GAMES";
         var sessLabel = report.TotalSessions == 1 ? "SESSION" : "SESSIONS";
-        rightBlock.Children.Add(new TextBlock
+        subRow.Children.Add(new TextBlock
         {
             Text = $"{report.PlayedGamesCount} {gameLabel} • {report.TotalSessions} {sessLabel}",
             FontFamily = MonoFont,
             FontSize = 11,
             FontWeight = FontWeights.SemiBold,
             Foreground = TextSecondaryBrush,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 3, 0, 0)
+            VerticalAlignment = VerticalAlignment.Center
         });
+        rightBlock.Children.Add(subRow);
         DockPanel.SetDock(rightBlock, Dock.Right);
         dock.Children.Add(rightBlock);
 

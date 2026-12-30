@@ -21,7 +21,8 @@ public enum OverviewSubTab
 {
     Activity,
     PeriodRecap,
-    AnnualRecap
+    AnnualRecap,
+    Calendar
 }
 
 public enum RecapPeriodMode
@@ -258,6 +259,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _overviewCts;
     private CancellationTokenSource? _recapCts;
     private CancellationTokenSource? _annualCts;
+    private CancellationTokenSource? _calendarCts;
     private CancellationTokenSource? _folderSizeCts;
     private CancellationTokenSource? _statusClearCts;
     private CancellationTokenSource? _toastCts;
@@ -388,6 +390,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _recapPeakDayText = "—";
     private string _recapPeakDaySubText = string.Empty;
     private string _recapPeakHourSummaryText = "—";
+    private string _recapPeakTimeOfDayText = "—";
 
     private string _annualTotalPlaytimeText = "0m";
     private bool _annualHasPlaytime;
@@ -405,6 +408,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _annualLongestSessionDurationText = "—";
     private string _annualLongestSessionGameText = string.Empty;
     private string _annualLongestSessionDateText = string.Empty;
+    private string _annualPeakTimeOfDayText = "—";
+    private bool _annualHasYoY;
+    private string _annualYoYBadgeText = string.Empty;
+    private bool _annualYoYIsPositive;
+    private bool _annualYoYIsNegative;
+    private string _annualYoYToolTip = string.Empty;
+    private PosterAspectOption _selectedPosterAspectOption;
+
+    private int _calendarYear = DateTime.Now.Year;
+    private int _calendarMonth = DateTime.Now.Month;
+    private DateOnly _selectedCalendarDate = DateOnly.FromDateTime(DateTime.Now);
+    private string _calendarSummaryText = "0m • 0 sessions • 0 active days";
+    private CalendarDayCellViewModel? _selectedCalendarDay;
+    private string _selectedCalendarDayHeaderText = DateOnly.FromDateTime(DateTime.Now).ToString("dddd, MMM d, yyyy", CultureInfo.InvariantCulture);
+    private string _selectedCalendarDaySummaryText = "No activity";
 
     public MainViewModel(
         TactusDb db,
@@ -447,6 +465,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             new RatingOption(1, "1")
         ];
         _editPersonalRating = RatingOptions[0];
+        PosterAspectOptions =
+        [
+            new PosterAspectOption(PosterAspectPreset.Portrait4x5, "4:5 Portrait", string.Empty),
+            new PosterAspectOption(PosterAspectPreset.Story9x16, "9:16 Story", "-Story"),
+            new PosterAspectOption(PosterAspectPreset.Landscape16x9, "16:9 Landscape", "-Wide")
+        ];
+        _selectedPosterAspectOption = PosterAspectOptions[0];
         SessionYearFilterOptions.Add(_selectedSessionYearFilter);
         _selectedStatusFilter = StatusFilterOptions[0];
         _selectedTagFilter = new TagFilterOption(null, "No tags yet");
@@ -477,6 +502,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SelectRecapModeCommand = new RelayCommand(SetRecapMode);
         StepRecapPreviousCommand = new RelayCommand(StepRecapPrevious);
         StepRecapNextCommand = new RelayCommand(StepRecapNext, () => CanStepRecapNext);
+        StepCalendarPreviousCommand = new RelayCommand(StepCalendarPrevious);
+        StepCalendarNextCommand = new RelayCommand(StepCalendarNext);
+        JumpCalendarTodayCommand = new RelayCommand(JumpCalendarToday);
+        SelectCalendarDayCommand = new RelayCommand(SelectCalendarDayParameter);
         JumpToGameCommand = new RelayCommand(JumpToGameParameter);
         FilterByTagCommand = new RelayCommand(FilterByTag);
         AddTagCommand = new RelayCommand(() => CommitNewTagInput());
@@ -528,17 +557,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<RecentActivityItemViewModel> OverviewRecentActivity { get; } = [];
     public ObservableCollection<WeekdayBarItemViewModel> RecapWeekdays { get; } = [];
     public ObservableCollection<HourlyBarItemViewModel> RecapHours { get; } = [];
+    public ObservableCollection<TimeOfDayBucketViewModel> RecapTimeOfDayBuckets { get; } = [];
     public ObservableCollection<TopGameItemViewModel> RecapTopGames { get; } = [];
     public ObservableCollection<int> AnnualRecapYears { get; } = [DateTime.Now.Year];
     public ObservableCollection<AnnualMonthBarViewModel> AnnualMonths { get; } = [];
+    public ObservableCollection<TimeOfDayBucketViewModel> AnnualTimeOfDayBuckets { get; } = [];
+    public ObservableCollection<PlaystyleArchetypeViewModel> AnnualArchetypes { get; } = [];
     public ObservableCollection<AnnualTopGameItemViewModel> AnnualTopGames { get; } = [];
     public ObservableCollection<AnnualCompletedGameItemViewModel> AnnualCompletedGames { get; } = [];
+    public ObservableCollection<CalendarDayCellViewModel> CalendarDays { get; } = [];
+    public ObservableCollection<CalendarDaySessionViewModel> SelectedCalendarDaySessions { get; } = [];
     public ObservableCollection<WatchedFolderItem> WatchedFolders { get; } = [];
 
     public event EventHandler? BulkSelectionClearRequested;
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
     public IReadOnlyList<RatingOption> RatingOptions { get; }
+    public IReadOnlyList<PosterAspectOption> PosterAspectOptions { get; }
     public IReadOnlyList<GameSortOption> SortOptions { get; } = Enum.GetValues<GameSortOption>();
     public IReadOnlyList<StatusFilterOption> StatusFilterOptions { get; }
 
@@ -567,6 +602,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand SelectRecapModeCommand { get; }
     public RelayCommand StepRecapPreviousCommand { get; }
     public RelayCommand StepRecapNextCommand { get; }
+    public RelayCommand StepCalendarPreviousCommand { get; }
+    public RelayCommand StepCalendarNextCommand { get; }
+    public RelayCommand JumpCalendarTodayCommand { get; }
+    public RelayCommand SelectCalendarDayCommand { get; }
     public RelayCommand JumpToGameCommand { get; }
     public RelayCommand FilterByTagCommand { get; }
     public RelayCommand AddTagCommand { get; }
@@ -808,6 +847,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     await LoadRecapAsync();
                 else if (IsOverviewSelected && IsOverviewAnnualTab)
                     await LoadAnnualRecapAsync();
+                else if (IsOverviewSelected && IsOverviewCalendarTab)
+                    await LoadCalendarAsync();
             }
 
             ApplyLiveTickInMemory();
@@ -1115,5 +1156,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var annualCts = _annualCts;
         _annualCts = null;
         annualCts?.Cancel();
+
+        var calendarCts = _calendarCts;
+        _calendarCts = null;
+        calendarCts?.Cancel();
     }
 }

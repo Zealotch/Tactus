@@ -447,6 +447,50 @@ public sealed partial class MainViewModel
         }
     }
 
+    public async Task ExportOpenSessionsCsvAsync(string targetPath)
+    {
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => OpenDataExporter.ExportSessionsCsv(_db, targetPath, includeHidden: true));
+            StatusMessage = $"Exported sessions CSV to {Path.GetFileName(targetPath)}.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ExportOpenArchiveJsonAsync(string targetPath)
+    {
+        IsBusy = true;
+        try
+        {
+            var version = GetAppVersionString();
+            await Task.Run(() => OpenDataExporter.ExportFullArchiveJson(_db, targetPath, version));
+            StatusMessage = $"Exported full archive JSON to {Path.GetFileName(targetPath)}.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ExportOpenPlayLogMarkdownAsync(string targetPath)
+    {
+        IsBusy = true;
+        try
+        {
+            var includeHidden = ShowHidden;
+            await Task.Run(() => OpenDataExporter.ExportPlayLogMarkdown(_db, targetPath, includeHidden));
+            StatusMessage = $"Exported Play Log Markdown to {Path.GetFileName(targetPath)}.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     public async Task ExportCompleteBackupZipAsync(string targetPath)
     {
         IsBusy = true;

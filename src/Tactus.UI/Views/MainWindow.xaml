@@ -86,9 +86,12 @@
                                         <MenuItem Header="Export Complete Backup (.zip)..." Click="ExportCompleteBackup_Click" />
                                         <MenuItem Header="Restore Backup..." Click="RestoreBackup_Click" />
                                         <Separator />
-                                        <MenuItem Header="Export JSON..." Click="ExportBackup_Click" />
-                                        <MenuItem Header="Export Sessions (CSV)..." Click="ExportSessionsCsv_Click" />
-                                        <MenuItem Header="Export Summary (Markdown)..." Click="ExportSummaryMarkdown_Click" />
+                                        <MenuItem Header="Export Backup JSON..." Click="ExportBackup_Click" />
+                                        <MenuItem Header="Export Data">
+                                            <MenuItem Header="Sessions (.csv)..." Click="ExportOpenSessionsCsv_Click" />
+                                            <MenuItem Header="Full Data (.json)..." Click="ExportOpenArchiveJson_Click" />
+                                            <MenuItem Header="Play Log (.md)..." Click="ExportOpenPlayLogMarkdown_Click" />
+                                        </MenuItem>
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
@@ -974,6 +977,7 @@
                                                   SetCustomIconRequested="SetCustomIcon_Click"
                                                   EditRuleRequested="EditRuleButton_Click"
                                                   RelocateFolderRequested="RelocateFolder_Click"
+                                                  ExportGameCardRequested="ExportGameCard_Click"
                                                   MergeIntoRequested="MergeIntoButton_Click"
                                                   DeleteGameRequested="DeleteGameButton_Click"
                                                   LogManualSessionRequested="LogManualSession_Click"

@@ -243,6 +243,8 @@
                                         <MenuItem Header="Relocate Folder..."
                                                   IsEnabled="{Binding HasExePath}"
                                                   Click="RelocateFolder_Click" />
+                                        <MenuItem Header="Export Game Card (.png)..."
+                                                  Click="ExportGameCard_Click" />
                                         <Separator />
                                         <MenuItem Header="Set Custom Icon..." Click="SetCustomIcon_Click" />
                                         <MenuItem Header="Reset Custom Icon" Command="{Binding ResetCustomIconCommand}" />

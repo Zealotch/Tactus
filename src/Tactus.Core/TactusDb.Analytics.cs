@@ -811,6 +811,8 @@ public sealed partial class TactusDb
         }
 
         var hourlyBreakdown = new List<HourlyActivityEntry>(24);
+        var timeOfDaySeconds = new long[4];
+        var timeOfDayCounts = new int[4];
         for (int h = 0; h < 24; h++)
         {
             var (sec, cnt) = hourlyTotals[h];
@@ -821,7 +823,13 @@ public sealed partial class TactusDb
                 SessionCount = cnt,
                 RelativeBarRatio = maxHourlySeconds > 0 ? (double)sec / maxHourlySeconds : 0.0
             });
+
+            var todIdx = GetTimeOfDayBucketIndex(h);
+            timeOfDaySeconds[todIdx] += sec;
+            timeOfDayCounts[todIdx] += cnt;
         }
+
+        var timeOfDay = BuildTimeOfDayProfile(timeOfDaySeconds, timeOfDayCounts);
 
         var topGames = gameTotals
             .Where(static kvp => kvp.Value.Seconds > 0)
@@ -858,9 +866,269 @@ public sealed partial class TactusDb
             DayOfWeekBreakdown = breakdown,
             HourlyBreakdown = hourlyBreakdown,
             PeakHour = peakHour,
+            TimeOfDay = timeOfDay,
             TopGames = topGames
         };
     }
+
+    private static int GetTimeOfDayBucketIndex(int hour) => hour switch
+    {
+        >= 6 and < 12 => 0,
+        >= 12 and < 18 => 1,
+        >= 18 and < 24 => 2,
+        _ => 3
+    };
+
+    private static TimeOfDayProfile BuildTimeOfDayProfile(long[] bucketSeconds, int[] bucketCounts)
+    {
+        ReadOnlySpan<string> labels = ["Morning", "Afternoon", "Evening", "Late Night"];
+        ReadOnlySpan<string> ranges = ["06:00–11:59", "12:00–17:59", "18:00–23:59", "00:00–05:59"];
+
+        long totalSeconds = 0;
+        int totalSessions = 0;
+        long maxSeconds = 0;
+        int peakIndex = -1;
+
+        for (int i = 0; i < 4; i++)
+        {
+            totalSeconds += bucketSeconds[i];
+            totalSessions += bucketCounts[i];
+            if (bucketSeconds[i] > maxSeconds)
+            {
+                maxSeconds = bucketSeconds[i];
+                peakIndex = i;
+            }
+        }
+
+        var buckets = new List<TimeOfDayBucket>(4);
+        for (int i = 0; i < 4; i++)
+        {
+            buckets.Add(new TimeOfDayBucket
+            {
+                Label = labels[i],
+                RangeText = ranges[i],
+                TotalSeconds = bucketSeconds[i],
+                SessionCount = bucketCounts[i],
+                SharePercent = totalSeconds > 0 ? (double)bucketSeconds[i] * 100.0 / totalSeconds : 0.0,
+                BarRatio = maxSeconds > 0 ? (double)bucketSeconds[i] / maxSeconds : 0.0
+            });
+        }
+
+        return new TimeOfDayProfile
+        {
+            Buckets = buckets,
+            PeakBucketLabel = totalSessions > 0 && peakIndex >= 0 && maxSeconds > 0 ? labels[peakIndex] : null,
+            TotalSeconds = totalSeconds
+        };
+    }
+
+    public TimeOfDayProfile GetTimeOfDayProfile(
+        DateOnly startDateLocal,
+        DateOnly endDateLocal,
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        if (endDateLocal < startDateLocal)
+            throw new ArgumentException("endDateLocal cannot be earlier than startDateLocal.", nameof(endDateLocal));
+
+        var liveNowUtc = utcNow?.ToUniversalTime();
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+        var startBoundUtc = new DateTimeOffset(startDateLocal.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var endBoundUtc = new DateTimeOffset(endDateLocal.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+        var bucketSeconds = new long[4];
+        var bucketCounts = new int[4];
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+            FROM Sessions s
+            INNER JOIN Games g ON g.Id = s.GameId
+            WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+              AND s.StartedAtUtc >= @startBound
+              AND s.StartedAtUtc < @endBound;
+            """;
+        cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+        cmd.Parameters.AddWithValue("@startBound", FormatUtc(startBoundUtc));
+        cmd.Parameters.AddWithValue("@endBound", FormatUtc(endBoundUtc));
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var startedUtc = ParseUtc(reader.GetString(0));
+            var storedDuration = reader.GetInt64(1);
+            var isOpen = reader.GetInt64(2) != 0;
+            var duration = liveNowUtc.HasValue
+                ? GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen, liveNowUtc.Value)
+                : Math.Max(0L, storedDuration);
+
+            var localDt = TimeZoneInfo.ConvertTime(startedUtc, tz).DateTime;
+            var localDate = DateOnly.FromDateTime(localDt);
+            if (localDate < startDateLocal || localDate > endDateLocal)
+                continue;
+
+            var idx = GetTimeOfDayBucketIndex(localDt.Hour);
+            bucketSeconds[idx] += duration;
+            bucketCounts[idx]++;
+        }
+
+        return BuildTimeOfDayProfile(bucketSeconds, bucketCounts);
+    }
+
+    public MonthlyCalendarReport GetMonthlyCalendar(
+        int year,
+        int month,
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        if (year < 1 || year > 9999)
+            throw new ArgumentOutOfRangeException(nameof(year), "Year must be between 1 and 9999.");
+        if (month < 1 || month > 12)
+            throw new ArgumentOutOfRangeException(nameof(month), "Month must be between 1 and 12.");
+
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var todayLocal = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(nowUtc, tz).DateTime);
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+
+        var firstOfMonth = new DateOnly(year, month, 1);
+        var mondayOffset = ((int)firstOfMonth.DayOfWeek + 6) % 7;
+        var gridStart = firstOfMonth.AddDays(-mondayOffset);
+        var gridEnd = gridStart.AddDays(41);
+
+        var startBoundUtc = new DateTimeOffset(gridStart.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var endBoundUtc = new DateTimeOffset(gridEnd.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+        var sessionsByDate = new Dictionary<DateOnly, List<CalendarDaySessionEntry>>();
+        long monthTotalSeconds = 0;
+        int monthTotalSessions = 0;
+        var monthActiveDays = new HashSet<DateOnly>();
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT s.Id, s.GameId, g.DisplayName, s.StartedAtUtc, s.EndedAtUtc, s.DurationSeconds, s.IsOpen, s.EndReason, s.Note
+            FROM Sessions s
+            INNER JOIN Games g ON g.Id = s.GameId
+            WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+              AND s.StartedAtUtc >= @startBound
+              AND s.StartedAtUtc < @endBound
+            ORDER BY s.StartedAtUtc ASC, s.Id ASC;
+            """;
+        cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+        cmd.Parameters.AddWithValue("@startBound", FormatUtc(startBoundUtc));
+        cmd.Parameters.AddWithValue("@endBound", FormatUtc(endBoundUtc));
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var sessionId = reader.GetInt64(0);
+            var gameId = reader.GetInt64(1);
+            var gameName = reader.GetString(2);
+            var startedUtc = ParseUtc(reader.GetString(3));
+            var endedUtc = ParseUtc(reader.GetString(4));
+            var storedDuration = reader.GetInt64(5);
+            var isOpen = reader.GetInt64(6) != 0;
+            var endReason = reader.IsDBNull(7) ? (SessionEndReason?)null : EnumStorage.ParseSessionEndReason(reader.GetString(7));
+            var note = reader.IsDBNull(8) ? null : reader.GetString(8);
+
+            var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, tz);
+            var localDate = DateOnly.FromDateTime(startedLocal.DateTime);
+            if (localDate < gridStart || localDate > gridEnd)
+                continue;
+
+            var duration = GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen, nowUtc);
+            var effectiveEndedUtc = isOpen ? startedUtc.AddSeconds(duration) : endedUtc;
+            var endedLocal = TimeZoneInfo.ConvertTime(effectiveEndedUtc, tz);
+
+            if (!sessionsByDate.TryGetValue(localDate, out var list))
+            {
+                list = [];
+                sessionsByDate[localDate] = list;
+            }
+
+            list.Add(new CalendarDaySessionEntry
+            {
+                SessionId = sessionId,
+                GameId = gameId,
+                GameDisplayName = gameName,
+                StartedAtLocal = startedLocal,
+                EndedAtLocal = endedLocal,
+                DurationSeconds = duration,
+                IsOpen = isOpen,
+                EndReason = endReason,
+                Note = note
+            });
+
+            if (localDate.Year == year && localDate.Month == month)
+            {
+                monthTotalSeconds += duration;
+                monthTotalSessions++;
+                if (duration > 0)
+                    monthActiveDays.Add(localDate);
+            }
+        }
+
+        var days = new List<CalendarDayCell>(42);
+        for (int i = 0; i < 42; i++)
+        {
+            var date = gridStart.AddDays(i);
+            var isCurrentMonth = date.Year == year && date.Month == month;
+            if (sessionsByDate.TryGetValue(date, out var daySessions))
+            {
+                long daySeconds = 0;
+                foreach (var s in daySessions)
+                    daySeconds += s.DurationSeconds;
+
+                days.Add(new CalendarDayCell
+                {
+                    Date = date,
+                    IsCurrentMonth = isCurrentMonth,
+                    IsToday = date == todayLocal,
+                    TotalSeconds = daySeconds,
+                    SessionCount = daySessions.Count,
+                    IntensityLevel = ComputeCalendarIntensityLevel(daySeconds),
+                    Sessions = daySessions
+                });
+            }
+            else
+            {
+                days.Add(new CalendarDayCell
+                {
+                    Date = date,
+                    IsCurrentMonth = isCurrentMonth,
+                    IsToday = date == todayLocal,
+                    TotalSeconds = 0,
+                    SessionCount = 0,
+                    IntensityLevel = 0,
+                    Sessions = []
+                });
+            }
+        }
+
+        return new MonthlyCalendarReport
+        {
+            Year = year,
+            Month = month,
+            TotalSeconds = monthTotalSeconds,
+            TotalSessions = monthTotalSessions,
+            ActiveDays = monthActiveDays.Count,
+            Days = days
+        };
+    }
+
+    private static int ComputeCalendarIntensityLevel(long totalSeconds) => totalSeconds switch
+    {
+        <= 0 => 0,
+        < 1800 => 1,
+        < 5400 => 2,
+        < 10800 => 3,
+        _ => 4
+    };
 
     public IReadOnlyList<WeeklyActivityEntry> GetGameWeeklyActivity(long gameId, int weeks = 12, DateTimeOffset? utcNow = null)
     {
@@ -1147,6 +1415,16 @@ public sealed partial class TactusDb
 
         var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
         var tz = localTimeZone ?? TimeZoneInfo.Local;
+        return GetAnnualRecapCore(year, includeHidden, nowUtc, tz, computeYoY: true);
+    }
+
+    private AnnualRecapReport GetAnnualRecapCore(
+        int year,
+        bool includeHidden,
+        DateTimeOffset nowUtc,
+        TimeZoneInfo tz,
+        bool computeYoY)
+    {
         var localNow = TimeZoneInfo.ConvertTime(nowUtc, tz);
         var includeOpenSessions = year == localNow.Year;
         var includeHiddenParam = includeHidden ? 1L : 0L;
@@ -1161,6 +1439,8 @@ public sealed partial class TactusDb
         var activeDates = new HashSet<DateOnly>();
         var monthlyTotals = new long[12];
         var monthlyCounts = new int[12];
+        var timeOfDaySeconds = new long[4];
+        var timeOfDayCounts = new int[4];
         var weekdayTotals = new Dictionary<DayOfWeek, (long Seconds, int Count)>(7);
         foreach (var dow in OrderedWeekdays)
             weekdayTotals[dow] = (0, 0);
@@ -1215,6 +1495,10 @@ public sealed partial class TactusDb
                 var monthIdx = localDate.Month - 1;
                 monthlyTotals[monthIdx] += duration;
                 monthlyCounts[monthIdx]++;
+
+                var todIdx = GetTimeOfDayBucketIndex(startedLocal.Hour);
+                timeOfDaySeconds[todIdx] += duration;
+                timeOfDayCounts[todIdx]++;
 
                 var dow = localDate.DayOfWeek;
                 var wd = weekdayTotals[dow];
@@ -1381,6 +1665,36 @@ public sealed partial class TactusDb
             return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName);
         });
 
+        var timeOfDay = BuildTimeOfDayProfile(timeOfDaySeconds, timeOfDayCounts);
+        var weekendSeconds = weekdayTotals[DayOfWeek.Saturday].Seconds + weekdayTotals[DayOfWeek.Sunday].Seconds;
+        var archetypes = ComputePlaystyleArchetypes(
+            totalSeconds,
+            totalSessions,
+            gameTotals.Count,
+            timeOfDay,
+            weekendSeconds,
+            topGames.Count > 0 ? topGames[0] : null);
+
+        AnnualYoYComparison? yoy = null;
+        if (computeYoY && year > 1)
+        {
+            var prev = GetAnnualRecapCore(year - 1, includeHidden, nowUtc, tz, computeYoY: false);
+            if (prev.TotalSeconds > 0)
+            {
+                var deltaSeconds = totalSeconds - prev.TotalSeconds;
+                var deltaPercent = (double)deltaSeconds * 100.0 / prev.TotalSeconds;
+                yoy = new AnnualYoYComparison
+                {
+                    PreviousYear = year - 1,
+                    PreviousTotalSeconds = prev.TotalSeconds,
+                    DeltaSeconds = deltaSeconds,
+                    DeltaPercent = deltaPercent,
+                    PreviousTotalSessions = prev.TotalSessions,
+                    PreviousTopGameName = prev.TopGames.Count > 0 ? prev.TopGames[0].DisplayName : null
+                };
+            }
+        }
+
         return new AnnualRecapReport
         {
             Year = year,
@@ -1394,8 +1708,140 @@ public sealed partial class TactusDb
             LongestSession = longestSession,
             MonthlyActivity = monthlyActivity,
             TopGames = topGames,
-            CompletedGames = completedGames
+            CompletedGames = completedGames,
+            TimeOfDay = timeOfDay,
+            Archetypes = archetypes,
+            YearOverYear = yoy
         };
+    }
+
+    private static IReadOnlyList<PlaystyleArchetype> ComputePlaystyleArchetypes(
+        long totalSeconds,
+        int totalSessions,
+        int playedGamesCount,
+        TimeOfDayProfile timeOfDay,
+        long weekendSeconds,
+        AnnualTopGame? topGame)
+    {
+        if (totalSessions <= 0)
+            return [];
+
+        var list = new List<PlaystyleArchetype>(3);
+
+        if (totalSeconds > 0 && timeOfDay.Buckets.Count == 4)
+        {
+            var morningShare = timeOfDay.Buckets[0].SharePercent;
+            var afternoonShare = timeOfDay.Buckets[1].SharePercent;
+            var eveningShare = timeOfDay.Buckets[2].SharePercent;
+            var lateNightShare = timeOfDay.Buckets[3].SharePercent;
+            var daytimeShare = morningShare + afternoonShare;
+            var weekendShare = (double)weekendSeconds * 100.0 / totalSeconds;
+
+            if (lateNightShare >= 35.0)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "night-owl",
+                    Title = "Night Owl",
+                    Reason = $"{Math.Round(lateNightShare):0}% of playtime happened late at night (00:00–05:59).",
+                    Category = "Tempo"
+                });
+            }
+            else if (weekendShare >= 50.0 && totalSessions >= 2)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "weekend-warrior",
+                    Title = "Weekend Warrior",
+                    Reason = $"{Math.Round(weekendShare):0}% of playtime happened on Saturday and Sunday.",
+                    Category = "Tempo"
+                });
+            }
+            else if (eveningShare >= 45.0)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "evening-regular",
+                    Title = "Evening Regular",
+                    Reason = $"{Math.Round(eveningShare):0}% of playtime happened during evening hours (18:00–23:59).",
+                    Category = "Tempo"
+                });
+            }
+            else if (daytimeShare >= 50.0)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "daytime-player",
+                    Title = "Daytime Player",
+                    Reason = $"{Math.Round(daytimeShare):0}% of playtime happened during daytime hours (06:00–17:59).",
+                    Category = "Tempo"
+                });
+            }
+        }
+
+        var avgSeconds = totalSeconds / totalSessions;
+        var avgLabel = avgSeconds >= 3600
+            ? $"{avgSeconds / 3600}h {(avgSeconds % 3600) / 60}m"
+            : avgSeconds >= 60
+                ? $"{avgSeconds / 60}m"
+                : $"{avgSeconds}s";
+
+        if (avgSeconds >= 5400)
+        {
+            list.Add(new PlaystyleArchetype
+            {
+                Id = "marathoner",
+                Title = "Marathoner",
+                Reason = $"Average session length of {avgLabel} shows deep, extended sittings.",
+                Category = "Pattern"
+            });
+        }
+        else if (avgSeconds >= 1800)
+        {
+            list.Add(new PlaystyleArchetype
+            {
+                Id = "steady-grinder",
+                Title = "Steady Grinder",
+                Reason = $"Average session length of {avgLabel} keeps a steady, consistent rhythm.",
+                Category = "Pattern"
+            });
+        }
+        else
+        {
+            list.Add(new PlaystyleArchetype
+            {
+                Id = "quick-sprinter",
+                Title = "Quick Sprinter",
+                Reason = $"Average session length of {avgLabel} favors brisk, focused sessions.",
+                Category = "Pattern"
+            });
+        }
+
+        if (topGame is not null && totalSeconds > 0)
+        {
+            if (playedGamesCount >= 2 && topGame.SharePercent >= 60.0)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "loyalist",
+                    Title = "Loyalist",
+                    Reason = $"{topGame.DisplayName} made up {Math.Round(topGame.SharePercent):0}% of your playtime across {playedGamesCount} games.",
+                    Category = "Focus"
+                });
+            }
+            else if (playedGamesCount >= 5 && topGame.SharePercent < 40.0)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "variety-explorer",
+                    Title = "Variety Explorer",
+                    Reason = $"Spread across {playedGamesCount} titles with no single game exceeding 40%.",
+                    Category = "Focus"
+                });
+            }
+        }
+
+        return list;
     }
 
 }

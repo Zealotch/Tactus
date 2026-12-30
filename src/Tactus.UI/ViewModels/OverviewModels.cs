@@ -419,6 +419,7 @@ public sealed class AnnualCompletedGameItemViewModel
         YearPlaytimeText = entry.YearPlaytimeSeconds > 0 ? Formatters.FormatDuration(entry.YearPlaytimeSeconds) : string.Empty;
     }
 
+    public string GameIdText => GameId.ToString(CultureInfo.InvariantCulture);
     public long GameId { get; }
     public string DisplayName { get; }
     public string CompletedDateText { get; }
@@ -426,4 +427,151 @@ public sealed class AnnualCompletedGameItemViewModel
     public string RatingText { get; }
     public bool HasYearPlaytime { get; }
     public string YearPlaytimeText { get; }
+}
+
+public sealed class TimeOfDayBucketViewModel
+{
+    public TimeOfDayBucketViewModel(TimeOfDayBucket bucket, bool isPeak)
+    {
+        Label = bucket.Label;
+        RangeText = bucket.RangeText;
+        TotalSeconds = bucket.TotalSeconds;
+        SessionCount = bucket.SessionCount;
+        DurationText = Formatters.FormatDuration(bucket.TotalSeconds);
+        SharePercentText = bucket.SharePercent <= 0
+            ? "0%"
+            : bucket.SharePercent < 0.5
+                ? "<1%"
+                : $"{Math.Round(bucket.SharePercent):0}%";
+        BarRatio = bucket.BarRatio > 0 ? Math.Clamp(bucket.BarRatio, 0.04, 1.0) : 0.0;
+        IsPeak = isPeak;
+        HasActivity = bucket.TotalSeconds > 0;
+        ToolTipText = bucket.SessionCount == 0
+            ? $"{bucket.Label} ({bucket.RangeText}) • No activity"
+            : $"{bucket.Label} ({bucket.RangeText}) • {DurationText} ({SharePercentText}) • {bucket.SessionCount} {(bucket.SessionCount == 1 ? "session" : "sessions")}";
+    }
+
+    public string Label { get; }
+    public string RangeText { get; }
+    public long TotalSeconds { get; }
+    public int SessionCount { get; }
+    public string DurationText { get; }
+    public string SharePercentText { get; }
+    public double BarRatio { get; }
+    public bool IsPeak { get; }
+    public bool HasActivity { get; }
+    public string ToolTipText { get; }
+}
+
+public sealed class PlaystyleArchetypeViewModel
+{
+    public PlaystyleArchetypeViewModel(PlaystyleArchetype archetype)
+    {
+        Id = archetype.Id;
+        Title = archetype.Title;
+        Reason = archetype.Reason;
+        Category = archetype.Category;
+    }
+
+    public string Id { get; }
+    public string Title { get; }
+    public string Reason { get; }
+    public string Category { get; }
+}
+
+public sealed class CalendarDaySessionViewModel
+{
+    public CalendarDaySessionViewModel(CalendarDaySessionEntry entry)
+    {
+        SessionId = entry.SessionId;
+        GameId = entry.GameId;
+        GameDisplayName = entry.GameDisplayName;
+        var startStr = entry.StartedAtLocal.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var endStr = entry.IsOpen
+            ? "LIVE"
+            : entry.EndedAtLocal.ToString("HH:mm", CultureInfo.InvariantCulture);
+        TimeRangeText = $"{startStr} – {endStr}";
+        DurationText = entry.IsOpen
+            ? Formatters.FormatLiveSessionDuration(entry.DurationSeconds)
+            : Formatters.FormatSessionDuration(entry.DurationSeconds);
+        IsOpen = entry.IsOpen;
+        StatusText = entry.IsOpen
+            ? "Open"
+            : entry.EndReason switch
+            {
+                SessionEndReason.SystemSuspend => "Sleep",
+                SessionEndReason.AppShutdown => "AppShutdown",
+                SessionEndReason.CrashRecovery => "CrashRecovery",
+                SessionEndReason.Manual => "Manual",
+                SessionEndReason.Normal => "Normal",
+                _ => "Closed"
+            };
+        StatusKind = entry.IsOpen
+            ? "Open"
+            : entry.EndReason switch
+            {
+                SessionEndReason.Manual => "Manual",
+                SessionEndReason.SystemSuspend => "Sleep",
+                SessionEndReason.CrashRecovery => "Danger",
+                _ => "Normal"
+            };
+        Note = entry.Note;
+        HasNote = !string.IsNullOrWhiteSpace(entry.Note);
+    }
+
+    public long SessionId { get; }
+    public long GameId { get; }
+    public string GameDisplayName { get; }
+    public string TimeRangeText { get; }
+    public string DurationText { get; }
+    public bool IsOpen { get; }
+    public string StatusText { get; }
+    public string StatusKind { get; }
+    public string? Note { get; }
+    public bool HasNote { get; }
+}
+
+public sealed class CalendarDayCellViewModel : ObservableObject
+{
+    private bool _isSelected;
+
+    public CalendarDayCellViewModel(CalendarDayCell cell)
+    {
+        Date = cell.Date;
+        DayNumberText = cell.Date.Day.ToString(CultureInfo.InvariantCulture);
+        IsCurrentMonth = cell.IsCurrentMonth;
+        IsToday = cell.IsToday;
+        TotalSeconds = cell.TotalSeconds;
+        SessionCount = cell.SessionCount;
+        IntensityLevel = cell.IntensityLevel;
+        HasActivity = cell.TotalSeconds > 0 || cell.SessionCount > 0;
+        DurationShortText = cell.TotalSeconds > 0 ? Formatters.FormatDuration(cell.TotalSeconds) : string.Empty;
+        Sessions = cell.Sessions.Select(static s => new CalendarDaySessionViewModel(s)).ToList();
+        ToolTipText = cell.SessionCount == 0
+            ? $"{cell.Date.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture)} • No activity"
+            : $"{cell.Date.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture)} • {Formatters.FormatSessionDuration(cell.TotalSeconds)} • {cell.SessionCount} {(cell.SessionCount == 1 ? "session" : "sessions")}";
+    }
+
+    public DateOnly Date { get; }
+    public string DayNumberText { get; }
+    public bool IsCurrentMonth { get; }
+    public bool IsToday { get; }
+    public long TotalSeconds { get; }
+    public int SessionCount { get; }
+    public int IntensityLevel { get; }
+    public bool HasActivity { get; }
+    public string DurationShortText { get; }
+    public string ToolTipText { get; }
+    public IReadOnlyList<CalendarDaySessionViewModel> Sessions { get; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+}
+
+public sealed record PosterAspectOption(PosterAspectPreset Preset, string Label, string FileSuffix)
+{
+    public override string ToString() => Label;
 }

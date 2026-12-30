@@ -123,6 +123,8 @@ public sealed partial class MainViewModel
                     _ = LoadRecapAsync();
                 else if (IsOverviewSelected && IsOverviewAnnualTab)
                     _ = LoadAnnualRecapAsync();
+                else if (IsOverviewSelected && IsOverviewCalendarTab)
+                    _ = LoadCalendarAsync();
             }
         }
     }

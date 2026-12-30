@@ -13,6 +13,7 @@ public partial class OverviewView : UserControl
     public UIElement ActivityPanel => OverviewActivityPanel;
     public UIElement RecapPanel => OverviewRecapPanel;
     public UIElement AnnualPanel => OverviewAnnualPanel;
+    public UIElement CalendarPanel => OverviewCalendarPanel;
 
     public event RoutedEventHandler? ExportRecapRequested;
     public event RoutedEventHandler? ExportAnnualPosterRequested;
