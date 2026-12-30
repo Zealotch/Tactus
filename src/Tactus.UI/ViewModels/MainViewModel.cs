@@ -101,6 +101,7 @@ public sealed class GameListItemViewModel : ObservableObject
         _liveOpenSeconds = clamped;
         OnPropertyChanged(nameof(TotalSeconds));
         OnPropertyChanged(nameof(TotalPlaytimeText));
+        OnPropertyChanged(nameof(LiveBadgeText));
     }
 
     public long Id => Game.Id;
@@ -112,6 +113,7 @@ public sealed class GameListItemViewModel : ObservableObject
     public bool IsHidden => Game.IsHidden;
     public bool IsTrackingPaused => Game.IsTrackingPaused;
     public bool IsCurrentlyPlaying => Summary.IsCurrentlyPlaying;
+    public string LiveBadgeText => $"LIVE {Formatters.FormatLiveSessionDuration(_liveOpenSeconds)}";
     public long TotalSeconds => _baseClosedRecordedSeconds + _liveOpenSeconds + Game.ManualOffsetSeconds;
     public DateTimeOffset? LastPlayedUtc => Summary.LastPlayedUtc;
     public string TotalPlaytimeText => Formatters.FormatDuration(TotalSeconds);
@@ -332,7 +334,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _last7DaysText = "0m";
     private string _last30DaysText = "0m";
     private bool _isSelectedPlaying;
+    private string _selectedLiveSessionDurationText = "LIVE 0s";
     private bool _isSelectedTrackingPaused;
+    private bool _isRescanningWatchedFolders;
+    private List<GameListItemViewModel> _selectedGames = [];
+    private bool _isBulkTagInputVisible;
+    private string _bulkTagInput = string.Empty;
     private bool _isSelectedPossibleBootstrapper;
     private string _completedAtBadgeText = string.Empty;
     private bool _hasCompletedAt;
@@ -477,6 +484,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AddSuggestedTagCommand = new RelayCommand(AddSuggestedTagParameter);
         ToggleSessionHasNotesFilterCommand = new RelayCommand(() => SessionFilterHasNotesOnly = !SessionFilterHasNotesOnly);
         ResetSessionFilterCommand = new RelayCommand(ResetSessionFilters);
+        RemoveWatchedFolderCommand = new AsyncRelayCommand(RemoveWatchedFolderParameterAsync, _ => !IsBusy && !IsRescanningWatchedFolders);
+        BulkSetStatusCommand = new AsyncRelayCommand(BulkSetStatusParameterAsync, _ => HasBulkSelection && !IsBusy);
+        BulkToggleHiddenCommand = new AsyncRelayCommand(BulkToggleHiddenAsync, () => HasBulkSelection && !IsBusy);
+        ToggleBulkTagInputCommand = new RelayCommand(() =>
+        {
+            IsBulkTagInputVisible = !IsBulkTagInputVisible;
+            if (!IsBulkTagInputVisible)
+                BulkTagInput = string.Empty;
+        }, () => HasBulkSelection);
+        ApplyBulkTagCommand = new AsyncRelayCommand(ApplyBulkTagAsync, () => HasBulkSelection && !IsBusy && !string.IsNullOrWhiteSpace(BulkTagInput));
+        ClearBulkSelectionCommand = new RelayCommand(() => BulkSelectionClearRequested?.Invoke(this, EventArgs.Empty), () => HasBulkSelection);
 
         _liveTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -515,6 +533,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<AnnualMonthBarViewModel> AnnualMonths { get; } = [];
     public ObservableCollection<AnnualTopGameItemViewModel> AnnualTopGames { get; } = [];
     public ObservableCollection<AnnualCompletedGameItemViewModel> AnnualCompletedGames { get; } = [];
+    public ObservableCollection<WatchedFolderItem> WatchedFolders { get; } = [];
+
+    public event EventHandler? BulkSelectionClearRequested;
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
     public IReadOnlyList<RatingOption> RatingOptions { get; }
@@ -553,6 +574,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand AddSuggestedTagCommand { get; }
     public RelayCommand ToggleSessionHasNotesFilterCommand { get; }
     public RelayCommand ResetSessionFilterCommand { get; }
+    public AsyncRelayCommand RemoveWatchedFolderCommand { get; }
+    public AsyncRelayCommand BulkSetStatusCommand { get; }
+    public AsyncRelayCommand BulkToggleHiddenCommand { get; }
+    public RelayCommand ToggleBulkTagInputCommand { get; }
+    public AsyncRelayCommand ApplyBulkTagCommand { get; }
+    public RelayCommand ClearBulkSelectionCommand { get; }
 
     public GameListItemViewModel? SelectedGameItem
     {
@@ -568,6 +595,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
 
                 OnPropertyChanged(nameof(HasSelectedGame));
+                OnPropertyChanged(nameof(CanMergeSelectedGame));
                 OnPropertyChanged(nameof(IsDossierVisible));
                 OnPropertyChanged(nameof(IsNoSelectionFallbackVisible));
                 CancelFolderSizeCalculation();
@@ -735,7 +763,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _allGames = items;
             _activeOpenSessions = openSessions;
             RebuildAvailableTagFilters();
+            RefreshWatchedFolders();
             OnPropertyChanged(nameof(HasGames));
+            OnPropertyChanged(nameof(CanMergeSelectedGame));
             OnPropertyChanged(nameof(LibrarySummaryText));
 
             _suppressDetailAutoLoad = true;
@@ -993,6 +1023,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var detailLiveOpen = liveOpenByGameId.TryGetValue(SelectedGameItem.Id, out var d) ? d : 0L;
+        SelectedLiveSessionDurationText = $"LIVE {Formatters.FormatLiveSessionDuration(detailLiveOpen)}";
         var liveRecorded = _baseDetailClosedRecordedSeconds + detailLiveOpen;
         var liveTotal = liveRecorded + _baseDetailManualOffsetSeconds;
         RecordedPlaytimeText = Formatters.FormatDuration(liveRecorded);

@@ -9,6 +9,23 @@ using Tactus.UI.Services;
 
 namespace Tactus.UI.ViewModels;
 
+public sealed record MergeGameCandidateInfo(
+    Game Game,
+    int SessionCount,
+    int RuleCount,
+    long TotalSeconds,
+    bool IsCurrentlyPlaying)
+{
+    public string DisplayName => IsCurrentlyPlaying ? $"{Game.DisplayName} (LIVE)" : Game.DisplayName;
+}
+
+public sealed record MergeGameDialogData(
+    string SourceDisplayName,
+    int SourceSessionCount,
+    int SourceRuleCount,
+    long SourceTotalSeconds,
+    IReadOnlyList<MergeGameCandidateInfo> Candidates);
+
 public sealed partial class MainViewModel
 {
     public BitmapSource? DetailIcon
@@ -188,7 +205,17 @@ public sealed partial class MainViewModel
     public string LongestSessionText { get => _longestSessionText; private set => SetProperty(ref _longestSessionText, value); }
     public string Last7DaysText { get => _last7DaysText; private set => SetProperty(ref _last7DaysText, value); }
     public string Last30DaysText { get => _last30DaysText; private set => SetProperty(ref _last30DaysText, value); }
-    public bool IsSelectedPlaying { get => _isSelectedPlaying; private set => SetProperty(ref _isSelectedPlaying, value); }
+    public bool IsSelectedPlaying
+    {
+        get => _isSelectedPlaying;
+        private set
+        {
+            if (SetProperty(ref _isSelectedPlaying, value))
+                OnPropertyChanged(nameof(CanMergeSelectedGame));
+        }
+    }
+    public string SelectedLiveSessionDurationText { get => _selectedLiveSessionDurationText; private set => SetProperty(ref _selectedLiveSessionDurationText, value); }
+    public bool CanMergeSelectedGame => HasSelectedGame && _allGames.Count >= 2 && !IsSelectedPlaying;
     public bool IsSelectedTrackingPaused
     {
         get => _isSelectedTrackingPaused;
@@ -299,6 +326,52 @@ public sealed partial class MainViewModel
             .Select(g => g.Game)
             .OrderBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    public async Task<MergeGameDialogData?> GetMergeDialogDataAsync()
+    {
+        if (SelectedGameItem is null || IsSelectedPlaying)
+            return null;
+
+        var sourceItem = SelectedGameItem;
+        var otherItems = _allGames
+            .Where(g => g.Id != sourceItem.Id)
+            .OrderBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (otherItems.Count == 0)
+            return null;
+
+        return await Task.Run(() =>
+        {
+            var allRules = _db.GetAllRules();
+            var ruleCounts = allRules
+                .GroupBy(static r => r.GameId)
+                .ToDictionary(static g => g.Key, static g => g.Count());
+
+            var sourceSessions = _db.GetSessionsByGameId(sourceItem.Id).Count;
+            var sourceRules = ruleCounts.TryGetValue(sourceItem.Id, out var sr) ? sr : 1;
+
+            var candidates = new List<MergeGameCandidateInfo>(otherItems.Count);
+            foreach (var item in otherItems)
+            {
+                var sessCount = _db.GetSessionsByGameId(item.Id).Count;
+                var rCount = ruleCounts.TryGetValue(item.Id, out var rc) ? rc : 1;
+                candidates.Add(new MergeGameCandidateInfo(
+                    item.Game,
+                    sessCount,
+                    rCount,
+                    item.TotalSeconds,
+                    item.IsCurrentlyPlaying));
+            }
+
+            return new MergeGameDialogData(
+                sourceItem.DisplayName,
+                sourceSessions,
+                sourceRules,
+                sourceItem.TotalSeconds,
+                candidates);
+        });
     }
 
 
@@ -432,6 +505,7 @@ public sealed partial class MainViewModel
             Last7DaysText = Formatters.FormatDuration(stats.Last7DaysSeconds);
             Last30DaysText = Formatters.FormatDuration(stats.Last30DaysSeconds);
             IsSelectedPlaying = stats.IsCurrentlyPlaying;
+            SelectedLiveSessionDurationText = $"LIVE {Formatters.FormatLiveSessionDuration(detailOpenAtSnapshot)}";
             IsSelectedPossibleBootstrapper = stats.IsPossibleBootstrapper;
 
             _loadedSessions.Clear();
@@ -608,6 +682,92 @@ public sealed partial class MainViewModel
         catch (Exception ex)
         {
             StatusMessage = $"Failed to merge sessions: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task TrimSessionEndAsync(SessionItemViewModel sessionItem, int trimSeconds)
+    {
+        if (SelectedGameItem is null || sessionItem.IsOpen)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => _db.TrimSessionEnd(sessionItem.SessionId, trimSeconds));
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Session trimmed.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Trim failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task SplitSessionAsync(SessionItemViewModel sessionItem, int firstPartSeconds)
+    {
+        if (SelectedGameItem is null || sessionItem.IsOpen)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count + 1);
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => _db.SplitSession(sessionItem.SessionId, firstPartSeconds));
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Session split into 2 parts.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Split failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task DiscardActiveSessionAsync()
+    {
+        if (SelectedGameItem is null || !IsSelectedPlaying)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            bool sentIpc = await Task.Run(() => _daemonBridge.IsDaemonRunning() && _daemonBridge.SendDiscardActiveSession(gameId));
+            if (sentIpc)
+            {
+                await Task.Delay(180);
+                await Task.Run(() =>
+                {
+                    if (_db.GetOpenSessions().Any(s => s.GameId == gameId))
+                        _db.DeleteOpenSession(gameId);
+                });
+            }
+            else
+            {
+                await Task.Run(() => _db.DeleteOpenSession(gameId));
+            }
+
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Active session discarded.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to discard active session: {ex.Message}";
         }
         finally
         {
@@ -846,6 +1006,7 @@ public sealed partial class MainViewModel
             Last7DaysText = "0m";
             Last30DaysText = "0m";
             IsSelectedPlaying = false;
+            SelectedLiveSessionDurationText = "LIVE 0s";
             IsSelectedTrackingPaused = false;
             IsSelectedPossibleBootstrapper = false;
             CompletedAtBadgeText = string.Empty;
@@ -1285,25 +1446,27 @@ public sealed partial class MainViewModel
         await ChangeIconAsync(exePath);
     }
 
-    public async Task MergeSelectedIntoAsync(long targetGameId)
+    public async Task MergeSelectedIntoAsync(long targetGameId, string? targetDisplayName = null)
     {
         if (SelectedGameItem is null)
             return;
 
         var source = SelectedGameItem.Game;
+        var targetName = targetDisplayName;
         IsBusy = true;
         try
         {
             await Task.Run(() =>
             {
-                _db.MergeGame(source.Id, targetGameId);
+                _db.MergeGames(source.Id, targetGameId);
                 _iconCacheService.TryDeleteIcon(source.IconCachePath);
-                _iconCacheService.TransferCustomGameIconOnMerge(source.Id, targetGameId);
+                _iconCacheService.DeleteCustomGameIcon(source.Id);
+                targetName ??= _db.GetGameById(targetGameId)?.DisplayName ?? "target game";
             });
 
             _daemonBridge.SignalConfigReload();
-            StatusMessage = $"Merged '{source.DisplayName}' into target game.";
             await RefreshAsync(targetGameId);
+            StatusMessage = $"Merged into {targetName}.";
         }
         catch (Exception ex)
         {

@@ -23,6 +23,7 @@ public sealed class SessionTracker
     private readonly IUnbiasedClock _unbiasedClock;
     private readonly ISystemClock _systemClock;
     private readonly Dictionary<long, ActiveSession> _activeSessions = [];
+    private readonly Dictionary<int, long> _suppressedPids = [];
     private TimeSpan? _lastUnbiasedTime;
     private DateTimeOffset? _lastHealthyTickUtc;
 
@@ -38,10 +39,82 @@ public sealed class SessionTracker
     }
 
     public int ActiveSessionCount => _activeSessions.Count;
+    public int SuppressedPidCount => _suppressedPids.Count;
+    public bool IsPidSuppressed(int pid) => _suppressedPids.ContainsKey(pid);
     public bool IsSuspended { get; private set; }
     public bool IsGloballyPaused { get; private set; }
     public IReadOnlySet<long> GetActiveGameIds() =>
         _activeSessions.Count == 0 ? EmptyGameIds : new HashSet<long>(_activeSessions.Keys);
+
+    public bool DiscardActiveSession(long gameId, IReadOnlyCollection<int>? currentMatchedPids = null)
+    {
+        if (currentMatchedPids is not null)
+        {
+            foreach (var pid in currentMatchedPids)
+            {
+                if (pid > 0)
+                    _suppressedPids[pid] = gameId;
+            }
+        }
+
+        if (_activeSessions.TryGetValue(gameId, out var active))
+        {
+            _activeSessions.Remove(gameId);
+            _db.DeleteOpenSession(active.SessionId, gameId);
+            return true;
+        }
+
+        return _db.DeleteOpenSession(gameId);
+    }
+
+    public void ProcessTick<TPidCollection>(
+        IReadOnlyDictionary<long, TPidCollection> matchedPidsByGameId,
+        IReadOnlySet<int> runningPids)
+        where TPidCollection : IEnumerable<int>
+    {
+        ArgumentNullException.ThrowIfNull(matchedPidsByGameId);
+        ArgumentNullException.ThrowIfNull(runningPids);
+
+        if (_suppressedPids.Count > 0)
+        {
+            List<int>? exitedPids = null;
+            foreach (var pid in _suppressedPids.Keys)
+            {
+                if (!runningPids.Contains(pid))
+                {
+                    exitedPids ??= [];
+                    exitedPids.Add(pid);
+                }
+            }
+
+            if (exitedPids is not null)
+            {
+                foreach (var pid in exitedPids)
+                    _suppressedPids.Remove(pid);
+            }
+        }
+
+        if (matchedPidsByGameId.Count == 0)
+        {
+            ProcessTick(EmptyGameIds);
+            return;
+        }
+
+        var filteredGameIds = new HashSet<long>();
+        foreach (var (gameId, pids) in matchedPidsByGameId)
+        {
+            foreach (var pid in pids)
+            {
+                if (!_suppressedPids.ContainsKey(pid))
+                {
+                    filteredGameIds.Add(gameId);
+                    break;
+                }
+            }
+        }
+
+        ProcessTick(filteredGameIds);
+    }
 
     public IReadOnlyList<ActiveSessionSnapshot> GetActiveSessionSnapshots()
     {

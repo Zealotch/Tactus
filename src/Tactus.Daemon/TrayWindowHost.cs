@@ -38,6 +38,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private readonly Action _onToggleTrackingOverlay;
     private readonly Action _onToggleSessionEndOverlay;
     private readonly Action _onTestOverlay;
+    private readonly Action<long> _onDiscardActiveSession;
     private readonly Action _onSystemSuspend;
     private readonly Action _onSystemResume;
     private readonly Action _onSessionShutdown;
@@ -66,6 +67,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         Action onToggleTrackingOverlay,
         Action onToggleSessionEndOverlay,
         Action onTestOverlay,
+        Action<long> onDiscardActiveSession,
         Action onSystemSuspend,
         Action onSystemResume,
         Action onSessionShutdown,
@@ -79,6 +81,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         _onToggleTrackingOverlay = onToggleTrackingOverlay;
         _onToggleSessionEndOverlay = onToggleSessionEndOverlay;
         _onTestOverlay = onTestOverlay;
+        _onDiscardActiveSession = onDiscardActiveSession;
         _onSystemSuspend = onSystemSuspend;
         _onSystemResume = onSystemResume;
         _onSessionShutdown = onSessionShutdown;
@@ -518,6 +521,13 @@ internal sealed unsafe class TrayWindowHost : IDisposable
             case NativeMethods.WM_TACTUS_TEST_OVERLAY:
                 _onTestOverlay();
                 return 0;
+            case NativeMethods.WM_TACTUS_DISCARD_ACTIVE_SESSION:
+            {
+                long gameId = ((long)(uint)lParam << 32) | (uint)wParam;
+                if (gameId > 0)
+                    _onDiscardActiveSession(gameId);
+                return 0;
+            }
             case NativeMethods.WM_POWERBROADCAST:
             {
                 if (wParam == NativeMethods.PBT_APMSUSPEND)

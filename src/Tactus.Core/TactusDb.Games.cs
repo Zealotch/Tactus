@@ -970,7 +970,10 @@ public sealed partial class TactusDb
     }
 
 
-    public void MergeGame(long sourceGameId, long targetGameId)
+    public void MergeGame(long sourceGameId, long targetGameId) =>
+        MergeGames(sourceGameId, targetGameId);
+
+    public GameMergeResult MergeGames(long sourceGameId, long targetGameId)
     {
         if (sourceGameId == targetGameId)
             throw new ArgumentException("Source and target game IDs must differ.");
@@ -978,48 +981,134 @@ public sealed partial class TactusDb
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction(deferred: false);
 
-        long sourceOffset;
-        using (var checkSource = conn.CreateCommand())
+        Game? sourceGame = null;
+        Game? targetGame = null;
+
+        using (var loadGames = conn.CreateCommand())
         {
-            checkSource.Transaction = tx;
-            checkSource.CommandText = "SELECT ManualOffsetSeconds FROM Games WHERE Id = @id;";
-            checkSource.Parameters.AddWithValue("@id", sourceGameId);
-            var scalar = checkSource.ExecuteScalar();
-            if (scalar is null or DBNull)
-                throw new KeyNotFoundException($"Source game {sourceGameId} does not exist.");
-            sourceOffset = (long)scalar;
+            loadGames.Transaction = tx;
+            loadGames.CommandText = """
+                SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
+                       ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
+                       InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
+                FROM Games
+                WHERE Id IN (@sourceId, @targetId);
+                """;
+            loadGames.Parameters.AddWithValue("@sourceId", sourceGameId);
+            loadGames.Parameters.AddWithValue("@targetId", targetGameId);
+
+            using var reader = loadGames.ExecuteReader();
+            while (reader.Read())
+            {
+                var g = ReadGame(reader);
+                if (g.Id == sourceGameId)
+                    sourceGame = g;
+                else if (g.Id == targetGameId)
+                    targetGame = g;
+            }
         }
 
-        using (var checkTarget = conn.CreateCommand())
+        if (sourceGame is null)
+            throw new KeyNotFoundException($"Source game {sourceGameId} does not exist.");
+        if (targetGame is null)
+            throw new KeyNotFoundException($"Target game {targetGameId} does not exist.");
+
+        using (var openCheck = conn.CreateCommand())
         {
-            checkTarget.Transaction = tx;
-            checkTarget.CommandText = "SELECT 1 FROM Games WHERE Id = @id;";
-            checkTarget.Parameters.AddWithValue("@id", targetGameId);
-            var scalar = checkTarget.ExecuteScalar();
-            if (scalar is null or DBNull)
-                throw new KeyNotFoundException($"Target game {targetGameId} does not exist.");
+            openCheck.Transaction = tx;
+            openCheck.CommandText = """
+                SELECT COUNT(*)
+                FROM Sessions
+                WHERE GameId IN (@sourceId, @targetId) AND IsOpen = 1;
+                """;
+            openCheck.Parameters.AddWithValue("@sourceId", sourceGameId);
+            openCheck.Parameters.AddWithValue("@targetId", targetGameId);
+            var openCount = (long)openCheck.ExecuteScalar()!;
+            if (openCount > 0)
+                throw new InvalidOperationException("Cannot merge games while either game has an active open session.");
         }
 
+        int movedSessions;
         using (var moveSessions = conn.CreateCommand())
         {
             moveSessions.Transaction = tx;
             moveSessions.CommandText = "UPDATE Sessions SET GameId = @targetId WHERE GameId = @sourceId;";
             moveSessions.Parameters.AddWithValue("@sourceId", sourceGameId);
             moveSessions.Parameters.AddWithValue("@targetId", targetGameId);
-            moveSessions.ExecuteNonQuery();
+            movedSessions = moveSessions.ExecuteNonQuery();
         }
 
-        using (var addOffset = conn.CreateCommand())
+        var targetRules = GetRulesForGame(conn, tx, targetGameId);
+        var sourceRules = GetRulesForGame(conn, tx, sourceGameId);
+
+        static string BuildRuleKey(GameRule rule) =>
+            $"{rule.MatchMode}|{(rule.ExePath ?? string.Empty).ToLowerInvariant()}|{rule.ExeName.ToLowerInvariant()}|{(rule.TitleRegex ?? string.Empty).ToLowerInvariant()}";
+
+        var seenRuleKeys = new HashSet<string>(StringComparer.Ordinal);
+        var seenDirectExePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tr in targetRules)
         {
-            addOffset.Transaction = tx;
-            addOffset.CommandText = """
+            seenRuleKeys.Add(BuildRuleKey(tr));
+            if (tr.TitleRegex is null && !string.IsNullOrWhiteSpace(tr.ExePath))
+                seenDirectExePaths.Add(tr.ExePath);
+        }
+
+        int addedRules = 0;
+        foreach (var sr in sourceRules)
+        {
+            var key = BuildRuleKey(sr);
+            bool isDirectDup = sr.TitleRegex is null &&
+                               !string.IsNullOrWhiteSpace(sr.ExePath) &&
+                               seenDirectExePaths.Contains(sr.ExePath);
+
+            if (isDirectDup || !seenRuleKeys.Add(key))
+            {
+                using var delRule = conn.CreateCommand();
+                delRule.Transaction = tx;
+                delRule.CommandText = "DELETE FROM GameRules WHERE Id = @ruleId;";
+                delRule.Parameters.AddWithValue("@ruleId", sr.Id);
+                delRule.ExecuteNonQuery();
+            }
+            else
+            {
+                if (sr.TitleRegex is null && !string.IsNullOrWhiteSpace(sr.ExePath))
+                    seenDirectExePaths.Add(sr.ExePath);
+
+                using var moveRule = conn.CreateCommand();
+                moveRule.Transaction = tx;
+                moveRule.CommandText = "UPDATE GameRules SET GameId = @targetId WHERE Id = @ruleId;";
+                moveRule.Parameters.AddWithValue("@targetId", targetGameId);
+                moveRule.Parameters.AddWithValue("@ruleId", sr.Id);
+                moveRule.ExecuteNonQuery();
+                addedRules++;
+            }
+        }
+
+        long combinedOffset = checked(targetGame.ManualOffsetSeconds + sourceGame.ManualOffsetSeconds);
+        string mergedTags = LibraryFilter.AddTag(targetGame.TagsCsv, sourceGame.TagsCsv);
+        string mergedNotes = MergeGameNotes(targetGame.Notes, sourceGame.Notes);
+        DateTimeOffset? mergedCompletedAt = targetGame.CompletedAtUtc ?? sourceGame.CompletedAtUtc;
+        int? mergedRating = targetGame.PersonalRating ?? sourceGame.PersonalRating;
+
+        using (var updateTarget = conn.CreateCommand())
+        {
+            updateTarget.Transaction = tx;
+            updateTarget.CommandText = """
                 UPDATE Games
-                SET ManualOffsetSeconds = ManualOffsetSeconds + @sourceOffset
+                SET ManualOffsetSeconds = @offset,
+                    TagsCsv = @tagsCsv,
+                    Notes = @notes,
+                    CompletedAtUtc = @completedAt,
+                    PersonalRating = @rating
                 WHERE Id = @targetId;
                 """;
-            addOffset.Parameters.AddWithValue("@sourceOffset", sourceOffset);
-            addOffset.Parameters.AddWithValue("@targetId", targetGameId);
-            addOffset.ExecuteNonQuery();
+            updateTarget.Parameters.AddWithValue("@offset", combinedOffset);
+            updateTarget.Parameters.AddWithValue("@tagsCsv", mergedTags);
+            updateTarget.Parameters.AddWithValue("@notes", mergedNotes);
+            updateTarget.Parameters.AddWithValue("@completedAt", mergedCompletedAt.HasValue ? FormatUtc(mergedCompletedAt.Value) : DBNull.Value);
+            updateTarget.Parameters.AddWithValue("@rating", (object?)mergedRating ?? DBNull.Value);
+            updateTarget.Parameters.AddWithValue("@targetId", targetGameId);
+            updateTarget.ExecuteNonQuery();
         }
 
         using (var deleteSource = conn.CreateCommand())
@@ -1030,7 +1119,135 @@ public sealed partial class TactusDb
             deleteSource.ExecuteNonQuery();
         }
 
+        SyncPrimaryRuleToGame(conn, tx, targetGameId);
         tx.Commit();
+        return new GameMergeResult(movedSessions, addedRules, combinedOffset);
+    }
+
+    private static string MergeGameNotes(string? targetNotes, string? sourceNotes)
+    {
+        var a = string.IsNullOrWhiteSpace(targetNotes) ? null : targetNotes.Trim();
+        var b = string.IsNullOrWhiteSpace(sourceNotes) ? null : sourceNotes.Trim();
+
+        if (a is null && b is null)
+            return string.Empty;
+        if (a is null)
+            return b!;
+        if (b is null || string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+            return a;
+
+        return $"{a}\n\n{b}";
+    }
+
+    public int BulkUpdateStatus(IEnumerable<long> gameIds, GameStatus status, DateTimeOffset? utcNow = null)
+    {
+        ArgumentNullException.ThrowIfNull(gameIds);
+        var ids = gameIds.Where(static id => id > 0).Distinct().ToList();
+        if (ids.Count == 0)
+            return 0;
+
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        int updated = 0;
+        foreach (var id in ids)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            if (status == GameStatus.Completed)
+            {
+                cmd.CommandText = """
+                    UPDATE Games
+                    SET Status = @status,
+                        CompletedAtUtc = COALESCE(CompletedAtUtc, @completedAt)
+                    WHERE Id = @id;
+                    """;
+                cmd.Parameters.AddWithValue("@completedAt", FormatUtc(nowUtc));
+            }
+            else
+            {
+                cmd.CommandText = """
+                    UPDATE Games
+                    SET Status = @status,
+                        CompletedAtUtc = NULL
+                    WHERE Id = @id;
+                    """;
+            }
+
+            cmd.Parameters.AddWithValue("@status", status.ToDbString());
+            cmd.Parameters.AddWithValue("@id", id);
+            updated += cmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return updated;
+    }
+
+    public int BulkAddTag(IEnumerable<long> gameIds, string tag)
+    {
+        ArgumentNullException.ThrowIfNull(gameIds);
+        if (string.IsNullOrWhiteSpace(tag))
+            throw new ArgumentException("Tag cannot be empty.", nameof(tag));
+
+        var ids = gameIds.Where(static id => id > 0).Distinct().ToList();
+        if (ids.Count == 0)
+            return 0;
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        int updated = 0;
+        foreach (var id in ids)
+        {
+            string? existingTags = null;
+            using (var readCmd = conn.CreateCommand())
+            {
+                readCmd.Transaction = tx;
+                readCmd.CommandText = "SELECT TagsCsv FROM Games WHERE Id = @id;";
+                readCmd.Parameters.AddWithValue("@id", id);
+                var scalar = readCmd.ExecuteScalar();
+                if (scalar is null or DBNull)
+                    continue;
+                existingTags = Convert.ToString(scalar, CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+
+            var nextTags = LibraryFilter.AddTag(existingTags, tag);
+            using var updateCmd = conn.CreateCommand();
+            updateCmd.Transaction = tx;
+            updateCmd.CommandText = "UPDATE Games SET TagsCsv = @tagsCsv WHERE Id = @id;";
+            updateCmd.Parameters.AddWithValue("@tagsCsv", nextTags);
+            updateCmd.Parameters.AddWithValue("@id", id);
+            updated += updateCmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return updated;
+    }
+
+    public int BulkSetHidden(IEnumerable<long> gameIds, bool isHidden)
+    {
+        ArgumentNullException.ThrowIfNull(gameIds);
+        var ids = gameIds.Where(static id => id > 0).Distinct().ToList();
+        if (ids.Count == 0)
+            return 0;
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        int updated = 0;
+        foreach (var id in ids)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "UPDATE Games SET IsHidden = @isHidden WHERE Id = @id;";
+            cmd.Parameters.AddWithValue("@isHidden", isHidden ? 1L : 0L);
+            cmd.Parameters.AddWithValue("@id", id);
+            updated += cmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return updated;
     }
 
 

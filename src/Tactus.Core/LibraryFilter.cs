@@ -198,6 +198,57 @@ public static class LibraryFilter
 
         return false;
     }
+
+    public static bool IsExecutableTrackedByRules(string? exePath, IReadOnlyList<GameRule> existingRules)
+    {
+        var normalizedExe = PathNormalizer.NormalizeExePath(exePath);
+        if (normalizedExe is null || existingRules.Count == 0)
+            return false;
+
+        foreach (var rule in existingRules)
+        {
+            if (rule.MatchMode == RuleMatchMode.Folder && !string.IsNullOrWhiteSpace(rule.ExePath))
+            {
+                var folder = PathNormalizer.NormalizeFolderPath(rule.ExePath);
+                if (folder is not null)
+                {
+                    var prefix = folder.EndsWith('\\') ? folder : folder + '\\';
+                    if (normalizedExe.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            else if (rule.TitleRegex is null && !string.IsNullOrWhiteSpace(rule.ExePath))
+            {
+                var ruleExe = PathNormalizer.NormalizeExePath(rule.ExePath);
+                if (ruleExe is not null && string.Equals(normalizedExe, ruleExe, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static IReadOnlyList<string> FilterUntrackedExecutablePaths(
+        IEnumerable<string> discoveredExePaths,
+        IReadOnlyList<GameRule> existingRules)
+    {
+        ArgumentNullException.ThrowIfNull(discoveredExePaths);
+        ArgumentNullException.ThrowIfNull(existingRules);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var untracked = new List<string>();
+        foreach (var path in discoveredExePaths)
+        {
+            var normalized = PathNormalizer.NormalizeExePath(path);
+            if (normalized is null || !seen.Add(normalized))
+                continue;
+
+            if (!IsExecutableTrackedByRules(normalized, existingRules))
+                untracked.Add(path);
+        }
+
+        return untracked;
+    }
 }
 
 public readonly record struct SessionLedgerFilterCriteria(

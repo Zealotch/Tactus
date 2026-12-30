@@ -30,6 +30,7 @@ public sealed partial class DaemonBridge
 
     private const string StartupRunRegistrySubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const uint WM_TACTUS_TEST_OVERLAY = 0x8002;
+    private const uint WM_TACTUS_DISCARD_ACTIVE_SESSION = 0x8003;
     private const int SW_RESTORE = 9;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     private const int ERROR_INSUFFICIENT_BUFFER = 122;
@@ -296,6 +297,27 @@ public sealed partial class DaemonBridge
                 return false;
 
             return PostMessageW(hwnd, WM_TACTUS_TEST_OVERLAY, 0, 0);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public bool SendDiscardActiveSession(long gameId)
+    {
+        if (gameId <= 0)
+            return false;
+
+        try
+        {
+            var hwnd = FindWindowW(DaemonWindowClassName, null);
+            if (hwnd == 0)
+                return false;
+
+            var low = (nuint)(uint)(gameId & 0xFFFFFFFFL);
+            var high = (nint)(int)((ulong)gameId >> 32);
+            return PostMessageW(hwnd, WM_TACTUS_DISCARD_ACTIVE_SESSION, low, high);
         }
         catch
         {

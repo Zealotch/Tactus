@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
 
@@ -11,6 +12,7 @@ public sealed partial class TactusDb : IDisposable
     public const string ShowTrackingOverlaySettingKey = "ShowTrackingOverlay";
     public const string ShowSessionEndOverlaySettingKey = "ShowSessionEndOverlay";
     public const string OverlayCornerSettingKey = "OverlayCorner";
+    public const string WatchedFoldersSettingKey = "watched_folders";
     public const long MaxManualSessionDurationSeconds = 86400;
     public const int MaxSessionNoteLength = 240;
     public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
@@ -350,6 +352,112 @@ public sealed partial class TactusDb : IDisposable
     {
         using var conn = OpenConnection();
         SetOverlayCorner(conn, null, corner, updatedAtUtc);
+    }
+
+    public IReadOnlyList<string> GetWatchedFolders()
+    {
+        using var conn = OpenConnection();
+        return GetWatchedFolders(conn, null);
+    }
+
+    public bool AddWatchedFolder(string folderPath, DateTimeOffset? updatedAtUtc = null)
+    {
+        var normalized = NormalizeWatchedFolderPath(folderPath);
+        if (normalized is null)
+            throw new ArgumentException("Folder path cannot be empty.", nameof(folderPath));
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        var folders = GetWatchedFolders(conn, tx);
+        foreach (var existing in folders)
+        {
+            if (string.Equals(existing, normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                tx.Commit();
+                return false;
+            }
+        }
+
+        folders.Add(normalized);
+        var json = JsonSerializer.Serialize(folders, TactusJsonContext.Default.ListString);
+        SetSetting(conn, tx, WatchedFoldersSettingKey, json, updatedAtUtc);
+        tx.Commit();
+        return true;
+    }
+
+    public bool RemoveWatchedFolder(string folderPath, DateTimeOffset? updatedAtUtc = null)
+    {
+        var normalized = NormalizeWatchedFolderPath(folderPath);
+        if (normalized is null)
+            return false;
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        var folders = GetWatchedFolders(conn, tx);
+        var removed = folders.RemoveAll(f => string.Equals(f, normalized, StringComparison.OrdinalIgnoreCase));
+        if (removed == 0)
+        {
+            tx.Commit();
+            return false;
+        }
+
+        var json = JsonSerializer.Serialize(folders, TactusJsonContext.Default.ListString);
+        SetSetting(conn, tx, WatchedFoldersSettingKey, json, updatedAtUtc);
+        tx.Commit();
+        return true;
+    }
+
+    internal static List<string> GetWatchedFolders(SqliteConnection conn, SqliteTransaction? tx)
+    {
+        var raw = GetSetting(conn, tx, WatchedFoldersSettingKey);
+        if (string.IsNullOrWhiteSpace(raw))
+            return [];
+
+        List<string>? parsed;
+        try
+        {
+            parsed = JsonSerializer.Deserialize(raw, TactusJsonContext.Default.ListString);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+
+        if (parsed is null || parsed.Count == 0)
+            return [];
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>(parsed.Count);
+        foreach (var entry in parsed)
+        {
+            var norm = NormalizeWatchedFolderPath(entry);
+            if (norm is not null && seen.Add(norm))
+                result.Add(norm);
+        }
+
+        return result;
+    }
+
+    public static string? NormalizeWatchedFolderPath(string? folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+            return null;
+
+        try
+        {
+            var full = Path.GetFullPath(folderPath.Trim());
+            var root = Path.GetPathRoot(full);
+            if (!string.IsNullOrEmpty(root) && string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+                return full;
+
+            return Path.TrimEndingDirectorySeparator(full);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     internal static string? GetSetting(SqliteConnection conn, SqliteTransaction? tx, string key)

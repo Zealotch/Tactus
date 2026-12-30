@@ -15,6 +15,7 @@ public partial class GameDossierView : UserControl
     public UIElement DossierPanel => GameDossierPanel;
 
     public event RoutedEventHandler? LaunchGameRequested;
+    public event RoutedEventHandler? DiscardActiveSessionRequested;
     public event RoutedEventHandler? SetCustomIconRequested;
     public event RoutedEventHandler? EditRuleRequested;
     public event RoutedEventHandler? RelocateFolderRequested;
@@ -22,6 +23,7 @@ public partial class GameDossierView : UserControl
     public event RoutedEventHandler? DeleteGameRequested;
     public event RoutedEventHandler? LogManualSessionRequested;
     public event EventHandler<SessionItemViewModel>? MergeSessionRequested;
+    public event EventHandler<SessionItemViewModel>? TrimSplitSessionRequested;
     public event EventHandler<SessionItemViewModel>? EditSessionRequested;
     public event EventHandler<SessionItemViewModel>? DeleteSessionRequested;
     public event RoutedEventHandler? CopyPathRequested;
@@ -38,6 +40,9 @@ public partial class GameDossierView : UserControl
 
     private void LaunchGame_Click(object sender, RoutedEventArgs e) =>
         LaunchGameRequested?.Invoke(this, e);
+
+    private void DiscardActiveSession_Click(object sender, RoutedEventArgs e) =>
+        DiscardActiveSessionRequested?.Invoke(this, e);
 
     private void SetCustomIcon_Click(object sender, RoutedEventArgs e) =>
         SetCustomIconRequested?.Invoke(this, e);
@@ -61,6 +66,12 @@ public partial class GameDossierView : UserControl
     {
         if (sender is FrameworkElement { DataContext: SessionItemViewModel session } && session.CanMergeWithPrevious)
             MergeSessionRequested?.Invoke(this, session);
+    }
+
+    private void TrimSplitSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SessionItemViewModel session } && !session.IsOpen)
+            TrimSplitSessionRequested?.Invoke(this, session);
     }
 
     private void EditSession_Click(object sender, RoutedEventArgs e)

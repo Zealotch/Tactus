@@ -407,6 +407,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="30" />
                         </Grid.RowDefinitions>
 
@@ -683,8 +684,11 @@
                         </Border>
 
                         <Grid Grid.Row="2">
-                            <ListBox ItemsSource="{Binding FilteredGames}"
+                            <ListBox x:Name="LibraryListBox"
+                                     ItemsSource="{Binding FilteredGames}"
                                      SelectedItem="{Binding SelectedGameItem}"
+                                     SelectionMode="Extended"
+                                     SelectionChanged="LibraryListBox_SelectionChanged"
                                      Visibility="{Binding HasFilteredGames, Converter={StaticResource BoolToVis}}"
                                      VirtualizingPanel.IsVirtualizing="True"
                                      VirtualizingPanel.VirtualizationMode="Recycling"
@@ -743,10 +747,10 @@
                                                     <Ellipse Grid.Column="1"
                                                              Width="6"
                                                              Height="6"
-                                                             Fill="{StaticResource SignalLiveBrush}"
+                                                             Fill="{StaticResource AccentPrimaryBrush}"
                                                              Margin="6,1,0,0"
                                                              VerticalAlignment="Center"
-                                                             ToolTip="Currently playing"
+                                                             ToolTip="{Binding LiveBadgeText}"
                                                              Visibility="{Binding IsCurrentlyPlaying, Converter={StaticResource BoolToVis}}">
                                                         <Ellipse.Style>
                                                             <Style TargetType="Ellipse">
@@ -816,7 +820,22 @@
                                                            FontSize="11"
                                                            Foreground="{StaticResource TextMutedBrush}"
                                                            HorizontalAlignment="Right"
-                                                           Margin="0,2,0,0" />
+                                                           Margin="0,2,0,0"
+                                                           Visibility="{Binding IsCurrentlyPlaying, Converter={StaticResource InverseBoolToVis}}" />
+                                                <Border Background="{StaticResource AccentSoftBgBrush}"
+                                                        BorderBrush="#66E09F3E"
+                                                        BorderThickness="1"
+                                                        CornerRadius="2"
+                                                        Padding="5,0.5"
+                                                        Margin="0,2,0,0"
+                                                        HorizontalAlignment="Right"
+                                                        Visibility="{Binding IsCurrentlyPlaying, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="{Binding LiveBadgeText}"
+                                                               FontFamily="{StaticResource FontMono}"
+                                                               FontSize="9"
+                                                               FontWeight="Bold"
+                                                               Foreground="{StaticResource AccentPrimaryBrush}" />
+                                                </Border>
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>
@@ -844,6 +863,87 @@
                         </Grid>
 
                         <Border Grid.Row="3"
+                                Background="{StaticResource BgElevatedBrush}"
+                                BorderBrush="{StaticResource AccentPrimaryBrush}"
+                                BorderThickness="0,1,0,0"
+                                Padding="10,8"
+                                Visibility="{Binding HasBulkSelection, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button DockPanel.Dock="Right"
+                                            Content="Clear"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Command="{Binding ClearBulkSelectionCommand}"
+                                            FontSize="10.5"
+                                            Padding="6,1"
+                                            Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <TextBlock Text="{Binding BulkSelectionLabel}"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource AccentPrimaryBrush}"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button x:Name="BulkStatusButton"
+                                            Content="Status ▾"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Click="BulkStatusButton_Click"
+                                            FontSize="11"
+                                            Padding="8,3"
+                                            Margin="0,0,6,0">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Playing" Command="{Binding BulkSetStatusCommand}" CommandParameter="Playing" />
+                                                <MenuItem Header="Completed" Command="{Binding BulkSetStatusCommand}" CommandParameter="Completed" />
+                                                <MenuItem Header="On Hold" Command="{Binding BulkSetStatusCommand}" CommandParameter="OnHold" />
+                                                <MenuItem Header="Endless" Command="{Binding BulkSetStatusCommand}" CommandParameter="Endless" />
+                                                <Separator />
+                                                <MenuItem Header="None" Command="{Binding BulkSetStatusCommand}" CommandParameter="None" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+
+                                    <Button Content="+ Tag"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding ToggleBulkTagInputCommand}"
+                                            FontSize="11"
+                                            Padding="8,3"
+                                            Margin="0,0,6,0" />
+
+                                    <Button Content="{Binding BulkHideActionLabel}"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding BulkToggleHiddenCommand}"
+                                            FontSize="11"
+                                            Padding="8,3" />
+                                </WrapPanel>
+
+                                <Grid Margin="0,7,0,0"
+                                      Visibility="{Binding IsBulkTagInputVisible, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="BulkTagBox"
+                                             Grid.Column="0"
+                                             Text="{Binding BulkTagInput, UpdateSourceTrigger=PropertyChanged}"
+                                             PreviewKeyDown="BulkTagBox_PreviewKeyDown"
+                                             FontSize="11.5"
+                                             Padding="7,4"
+                                             ToolTip="Enter a tag name and press Enter" />
+                                    <Button Grid.Column="1"
+                                            Content="Add"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Command="{Binding ApplyBulkTagCommand}"
+                                            FontSize="11"
+                                            Padding="9,4"
+                                            Margin="6,0,0,0" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="4"
                                 BorderBrush="{StaticResource BorderSubtleBrush}"
                                 BorderThickness="0,1,0,0"
                                 Padding="12,0">
@@ -870,6 +970,7 @@
                         <controls:GameDossierView x:Name="GameDossierControl"
                                                   Visibility="{Binding IsDossierVisible, Converter={StaticResource BoolToVis}}"
                                                   LaunchGameRequested="LaunchGame_Click"
+                                                  DiscardActiveSessionRequested="DiscardActiveSession_Click"
                                                   SetCustomIconRequested="SetCustomIcon_Click"
                                                   EditRuleRequested="EditRuleButton_Click"
                                                   RelocateFolderRequested="RelocateFolder_Click"
@@ -877,6 +978,7 @@
                                                   DeleteGameRequested="DeleteGameButton_Click"
                                                   LogManualSessionRequested="LogManualSession_Click"
                                                   MergeSessionRequested="MergeSession_Requested"
+                                                  TrimSplitSessionRequested="TrimSplitSession_Requested"
                                                   EditSessionRequested="EditSession_Requested"
                                                   DeleteSessionRequested="DeleteSession_Requested"
                                                   CopyPathRequested="CopyExePath_Click" />

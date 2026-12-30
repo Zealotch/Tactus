@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -36,6 +37,7 @@ public partial class MainWindow : Window
         RestoreSavedPlacement();
         SourceInitialized += Window_SourceInitialized;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+        _viewModel.BulkSelectionClearRequested += ViewModel_BulkSelectionClearRequested;
     }
 
     private void RestoreSavedPlacement()
@@ -76,13 +78,76 @@ public partial class MainWindow : Window
     private void Window_Closed(object? sender, EventArgs e)
     {
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        _viewModel.BulkSelectionClearRequested -= ViewModel_BulkSelectionClearRequested;
         _viewModel.StopLiveTimer();
+    }
+
+    private void ViewModel_BulkSelectionClearRequested(object? sender, EventArgs e)
+    {
+        ClearLibraryMultiSelection();
+    }
+
+    private void ClearLibraryMultiSelection()
+    {
+        if (LibraryListBox is null)
+            return;
+
+        if (_viewModel.IsOverviewSelected)
+        {
+            LibraryListBox.SelectedItems.Clear();
+            _viewModel.UpdateSelectedGames([]);
+            return;
+        }
+
+        var current = _viewModel.SelectedGameItem;
+        LibraryListBox.SelectedItems.Clear();
+        if (current is not null && LibraryListBox.Items.Contains(current))
+            LibraryListBox.SelectedItem = current;
+        _viewModel.UpdateSelectedGames(current is not null ? [current] : []);
+    }
+
+    private void LibraryListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (LibraryListBox is null)
+            return;
+
+        var selected = LibraryListBox.SelectedItems.OfType<GameListItemViewModel>().ToList();
+        _viewModel.UpdateSelectedGames(selected);
+    }
+
+    private void BulkStatusButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (BulkStatusButton.ContextMenu is not null)
+        {
+            BulkStatusButton.ContextMenu.DataContext = _viewModel;
+            BulkStatusButton.ContextMenu.PlacementTarget = BulkStatusButton;
+            BulkStatusButton.ContextMenu.Placement = PlacementMode.Top;
+            BulkStatusButton.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private async void BulkTagBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            await _viewModel.ApplyBulkTagAsync();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            _viewModel.IsBulkTagInputVisible = false;
+            _viewModel.BulkTagInput = string.Empty;
+        }
     }
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (!IsLoaded)
             return;
+
+        if (e.PropertyName == nameof(MainViewModel.IsOverviewSelected) && _viewModel.IsOverviewSelected)
+            ClearLibraryMultiSelection();
 
         if (e.PropertyName is nameof(MainViewModel.IsOverviewSelected)
             or nameof(MainViewModel.SelectedOverviewTab)
@@ -164,6 +229,13 @@ public partial class MainWindow : Window
 
         if (modifiers == ModifierKeys.None && e.Key == Key.Escape)
         {
+            if (_viewModel.HasBulkSelection)
+            {
+                ClearLibraryMultiSelection();
+                e.Handled = true;
+                return;
+            }
+
             if (_viewModel.HasAnyActiveFilter)
             {
                 _viewModel.ClearAllFilters();
@@ -315,10 +387,49 @@ public partial class MainWindow : Window
     private async void OnboardingRunningProcesses_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(1);
     private async void OnboardingEmulatorRegex_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(2);
 
+    private async Task OpenAddGamesWithCandidatesAsync(IReadOnlyList<ScannedExeCandidate> candidates, string folderLabel)
+    {
+        using var vm = new AddGamesViewModel(
+            _viewModel.Database,
+            _viewModel.DaemonBridge,
+            _viewModel.IconCacheService,
+            _viewModel.FolderScanService,
+            _viewModel.RunningProcessService);
+
+        vm.LoadPreScannedCandidates(candidates, folderLabel);
+
+        var dialog = new AddGamesWindow(vm, initialTabIndex: 0)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
+
+        if (vm.GamesAdded)
+            await _viewModel.RefreshAsync();
+    }
+
     private void LaunchGame_Click(object sender, RoutedEventArgs e)
     {
         if (!_viewModel.TryLaunchSelectedGame(out var error) && !string.IsNullOrWhiteSpace(error))
             TactusMessageDialog.ShowError(this, "Launch Failed", $"Could not launch game:\n{error}");
+    }
+
+    private async void DiscardActiveSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedGameItem is null || !_viewModel.IsSelectedPlaying)
+            return;
+
+        var name = _viewModel.SelectedGameItem.DisplayName;
+        var confirmed = TactusMessageDialog.ShowConfirm(
+            this,
+            "Discard Active Session",
+            $"Discard the currently active session for '{name}'?\n\nNo playtime will be recorded for this run until you close and relaunch the game.",
+            confirmText: "Discard Session",
+            cancelText: "Cancel",
+            isDestructive: true);
+
+        if (confirmed)
+            await _viewModel.DiscardActiveSessionAsync();
     }
 
     private async void SetCustomIcon_Click(object sender, RoutedEventArgs e)
@@ -338,7 +449,7 @@ public partial class MainWindow : Window
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SettingsDialog(_viewModel)
+        var dialog = new SettingsDialog(_viewModel, OpenAddGamesWithCandidatesAsync)
         {
             Owner = this
         };
@@ -385,6 +496,28 @@ public partial class MainWindow : Window
 
         if (confirmed)
             await _viewModel.MergeSessionWithPreviousAsync(session);
+    }
+
+    private async void TrimSplitSession_Requested(object? sender, SessionItemViewModel session)
+    {
+        if (_viewModel.SelectedGameItem is null || session.IsOpen)
+            return;
+
+        var dialog = new SessionTrimSplitDialog(
+            _viewModel.SelectedGameItem.DisplayName,
+            session.StartedAtUtc,
+            session.DurationSeconds)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        if (dialog.ChosenAction == SessionTrimSplitAction.Trim)
+            await _viewModel.TrimSessionEndAsync(session, dialog.TrimSeconds);
+        else if (dialog.ChosenAction == SessionTrimSplitAction.Split)
+            await _viewModel.SplitSessionAsync(session, dialog.SplitFirstPartSeconds);
     }
 
     private async void EditSession_Requested(object? sender, SessionItemViewModel session)
@@ -459,32 +592,31 @@ public partial class MainWindow : Window
         if (_viewModel.SelectedGameItem is null)
             return;
 
-        var candidates = _viewModel.GetMergeTargetCandidates();
-        if (candidates.Count == 0)
+        if (_viewModel.IsSelectedPlaying)
+        {
+            TactusMessageDialog.ShowWarning(this, "Merge Game", "Cannot merge while this game has an active live session.");
+            return;
+        }
+
+        var data = await _viewModel.GetMergeDialogDataAsync();
+        if (data is null || data.Candidates.Count == 0)
         {
             TactusMessageDialog.ShowInfo(this, "Merge Game", "There are no other games to merge into.");
             return;
         }
 
-        var sourceName = _viewModel.SelectedGameItem.DisplayName;
-        var dialog = new MergeGameDialog(sourceName, candidates)
+        var dialog = new MergeGameDialog(
+            data.SourceDisplayName,
+            data.SourceSessionCount,
+            data.SourceRuleCount,
+            data.SourceTotalSeconds,
+            data.Candidates)
         {
             Owner = this
         };
 
-        if (dialog.ShowDialog() == true && dialog.SelectedTargetGame is not null)
-        {
-            var confirmed = TactusMessageDialog.ShowConfirm(
-                this,
-                "Confirm Merge",
-                $"Merge all sessions and manual offset from '{sourceName}' into '{dialog.SelectedTargetGame.DisplayName}'?\n\n'{sourceName}' will be permanently deleted.",
-                confirmText: "Merge & Delete",
-                cancelText: "Cancel",
-                isDestructive: true);
-
-            if (confirmed)
-                await _viewModel.MergeSelectedIntoAsync(dialog.SelectedTargetGame.Id);
-        }
+        if (dialog.ShowDialog() == true && dialog.SelectedTargetGame is { } target)
+            await _viewModel.MergeSelectedIntoAsync(target.Id, target.DisplayName);
     }
 
     private async void DeleteGameButton_Click(object sender, RoutedEventArgs e)

@@ -79,16 +79,16 @@
                                 </TextBlock>
                             </Grid>
 
-                            <Border Background="#1834D399"
-                                    BorderBrush="#5534D399"
+                            <Border Background="{StaticResource AccentSoftBgBrush}"
+                                    BorderBrush="#66E09F3E"
                                     BorderThickness="1"
-                                    CornerRadius="2"
-                                    Padding="6,1"
+                                    CornerRadius="3"
+                                    Padding="7,2"
                                     Margin="8,0,0,0"
                                     VerticalAlignment="Center"
                                     Visibility="{Binding IsSelectedPlaying, Converter={StaticResource BoolToVis}}">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse Width="5" Height="5" Fill="{StaticResource SignalLiveBrush}" Margin="0,0,5,0">
+                                    <Ellipse Width="5" Height="5" Fill="{StaticResource AccentPrimaryBrush}" Margin="0,0,5,0">
                                         <Ellipse.Style>
                                             <Style TargetType="Ellipse">
                                                 <Setter Property="Opacity" Value="1" />
@@ -99,8 +99,8 @@
                                                                 <Storyboard RepeatBehavior="Forever" AutoReverse="True">
                                                                     <DoubleAnimation Storyboard.TargetProperty="Opacity"
                                                                                      From="1.0"
-                                                                                     To="0.4"
-                                                                                     Duration="0:0:1.6" />
+                                                                                     To="0.35"
+                                                                                     Duration="0:0:1.4" />
                                                                 </Storyboard>
                                                             </BeginStoryboard>
                                                         </DataTrigger.EnterActions>
@@ -112,13 +112,48 @@
                                             </Style>
                                         </Ellipse.Style>
                                     </Ellipse>
-                                    <TextBlock Text="PLAYING NOW"
+                                    <TextBlock Text="{Binding SelectedLiveSessionDurationText}"
                                                FontFamily="{StaticResource FontMono}"
                                                FontSize="9.5"
                                                FontWeight="Bold"
-                                               Foreground="{StaticResource SignalLiveBrush}" />
+                                               Foreground="{StaticResource AccentPrimaryBrush}" />
                                 </StackPanel>
                             </Border>
+
+                            <Button Content="Discard Active"
+                                    Click="DiscardActiveSession_Click"
+                                    Visibility="{Binding IsSelectedPlaying, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="Discard this live session without saving playtime"
+                                    FontFamily="{StaticResource FontMono}"
+                                    FontSize="9.5"
+                                    Padding="7,2"
+                                    Margin="6,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Cursor="Hand"
+                                    FocusVisualStyle="{x:Null}">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd"
+                                                Background="Transparent"
+                                                BorderBrush="#48E05252"
+                                                BorderThickness="1"
+                                                CornerRadius="3"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#24E05252" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#88E05252" />
+                                                <Setter Property="Foreground" Value="#F7A1A1" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                                <Button.Foreground>
+                                    <SolidColorBrush Color="#E88B8B" />
+                                </Button.Foreground>
+                            </Button>
 
                             <Border Background="{StaticResource AccentSoftBgBrush}"
                                     BorderBrush="#55E09F3E"
@@ -213,7 +248,9 @@
                                         <MenuItem Header="Reset Custom Icon" Command="{Binding ResetCustomIconCommand}" />
                                         <MenuItem Header="Re-extract Icon from .exe" Command="{Binding ReExtractIconCommand}" />
                                         <Separator />
-                                        <MenuItem Header="Merge Into..." Click="MergeIntoButton_Click" />
+                                        <MenuItem Header="Merge into Another Game..."
+                                                  IsEnabled="{Binding CanMergeSelectedGame}"
+                                                  Click="MergeIntoButton_Click" />
                                         <MenuItem Header="Delete Game" Foreground="#F38B8B" Click="DeleteGameButton_Click" />
                                     </ContextMenu>
                                 </Button.ContextMenu>
@@ -468,10 +505,10 @@
                                 <StackPanel Grid.Row="0">
                                     <Grid Margin="12,5,8,6">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="134" />
+                                            <ColumnDefinition Width="130" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="96" />
-                                            <ColumnDefinition Width="92" />
+                                            <ColumnDefinition Width="86" />
+                                            <ColumnDefinition Width="154" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="STARTED" Style="{StaticResource MicroHeaderStyle}" />
                                         <TextBlock Grid.Column="1" Text="DURATION" Style="{StaticResource MicroHeaderStyle}" />
@@ -499,10 +536,10 @@
                                                         <StackPanel>
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="134" />
+                                                                    <ColumnDefinition Width="130" />
                                                                     <ColumnDefinition Width="*" />
-                                                                    <ColumnDefinition Width="96" />
-                                                                    <ColumnDefinition Width="92" />
+                                                                    <ColumnDefinition Width="86" />
+                                                                    <ColumnDefinition Width="154" />
                                                                 </Grid.ColumnDefinitions>
 
                                                             <TextBlock Grid.Column="0"
@@ -624,6 +661,42 @@
                                                                     </Button.Template>
                                                                     <Button.Foreground>
                                                                         <SolidColorBrush Color="#8E8A80" />
+                                                                    </Button.Foreground>
+                                                                </Button>
+
+                                                                <Button Content="Trim/Split"
+                                                                        Click="TrimSplitSession_Click"
+                                                                        Visibility="{Binding CanEdit, Converter={StaticResource BoolToVis}}"
+                                                                        ToolTip="Trim idle end time or split into 2 sessions"
+                                                                        VerticalAlignment="Center"
+                                                                        Height="20"
+                                                                        Padding="5,0"
+                                                                        Margin="0,0,4,0"
+                                                                        FontFamily="{StaticResource FontMono}"
+                                                                        FontSize="9.5"
+                                                                        Cursor="Hand"
+                                                                        FocusVisualStyle="{x:Null}">
+                                                                    <Button.Template>
+                                                                        <ControlTemplate TargetType="Button">
+                                                                            <Border x:Name="Bd"
+                                                                                    Background="Transparent"
+                                                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                                                    BorderThickness="1"
+                                                                                    CornerRadius="3"
+                                                                                    Padding="{TemplateBinding Padding}">
+                                                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                            </Border>
+                                                                            <ControlTemplate.Triggers>
+                                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                                </Trigger>
+                                                                            </ControlTemplate.Triggers>
+                                                                        </ControlTemplate>
+                                                                    </Button.Template>
+                                                                    <Button.Foreground>
+                                                                        <SolidColorBrush Color="#8F8C84" />
                                                                     </Button.Foreground>
                                                                 </Button>
 

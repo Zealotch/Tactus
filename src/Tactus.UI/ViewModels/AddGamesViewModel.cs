@@ -207,6 +207,7 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         SelectAllVisibleFolderCommand = new RelayCommand(SelectAllVisibleFolder, () => FilteredFolderCandidates.Count > 0);
         ClearFolderSelectionCommand = new RelayCommand(ClearFolderSelection, () => SelectedFolderCount > 0);
         AddSelectedFolderCommand = new AsyncRelayCommand(AddSelectedFolderAsync, () => SelectedFolderCount > 0 && !IsBusy);
+        RescanWatchedFoldersCommand = new AsyncRelayCommand(RescanWatchedFoldersAsync, () => HasWatchedFolders && !IsScanningFolder && !IsBusy);
 
         RefreshProcessesCommand = new AsyncRelayCommand(RefreshProcessesAsync);
         AddSelectedProcessesCommand = new AsyncRelayCommand(AddSelectedProcessesAsync, () => SelectedProcessCount > 0 && !IsBusy);
@@ -235,6 +236,8 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public RelayCommand SelectAllVisibleFolderCommand { get; }
     public RelayCommand ClearFolderSelectionCommand { get; }
     public AsyncRelayCommand AddSelectedFolderCommand { get; }
+    public AsyncRelayCommand RescanWatchedFoldersCommand { get; }
+    public bool HasWatchedFolders => _db.GetWatchedFolders().Count > 0;
     public AsyncRelayCommand RefreshProcessesCommand { get; }
     public AsyncRelayCommand AddSelectedProcessesCommand { get; }
     public RelayCommand UseInEmulatorTabCommand { get; }
@@ -268,6 +271,7 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isBusy, value))
             {
                 AddSelectedFolderCommand.RaiseCanExecuteChanged();
+                RescanWatchedFoldersCommand.RaiseCanExecuteChanged();
                 AddSelectedProcessesCommand.RaiseCanExecuteChanged();
                 AddManualGameCommand.RaiseCanExecuteChanged();
                 ScanSteamCommand.RaiseCanExecuteChanged();
@@ -311,7 +315,11 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public bool IsScanningFolder
     {
         get => _isScanningFolder;
-        private set => SetProperty(ref _isScanningFolder, value);
+        private set
+        {
+            if (SetProperty(ref _isScanningFolder, value))
+                RescanWatchedFoldersCommand.RaiseCanExecuteChanged();
+        }
     }
 
     public int SelectedFolderCount => _allFolderCandidates.Count(c => c.IsSelected);
@@ -553,6 +561,77 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public int SelectedSteamCount => _allSteamCandidates.Count(c => c.IsSelected);
     public string ImportSelectedSteamLabel => $"Import Selected ({SelectedSteamCount})";
 
+    public void LoadPreScannedCandidates(IReadOnlyList<ScannedExeCandidate> candidates, string folderSummaryLabel, string? statusMessage = null)
+    {
+        SelectedTabIndex = 0;
+        SelectedFolderPath = folderSummaryLabel;
+        _allFolderCandidates = candidates
+            .Select(c => new ScanCandidateItem(c, NotifyFolderSelectionChanged))
+            .ToList();
+        HideSteamInFolder = false;
+        ApplyFolderFilter();
+        NotifyFolderSelectionChanged();
+        StatusMessage = statusMessage ?? $"Found {_allFolderCandidates.Count} new executable{(_allFolderCandidates.Count == 1 ? "" : "s")} in watched folders.";
+    }
+
+    public async Task RescanWatchedFoldersAsync()
+    {
+        var watched = await Task.Run(() => _db.GetWatchedFolders());
+        if (watched.Count == 0)
+        {
+            StatusMessage = "No watched folders configured.";
+            return;
+        }
+
+        _scanCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _scanCts = cts;
+        var token = cts.Token;
+
+        SelectedFolderPath = watched.Count == 1 ? watched[0] : $"{watched.Count} watched folders";
+        IsScanningFolder = true;
+        StatusMessage = "Scanning watched folders...";
+        try
+        {
+            var rules = await Task.Run(() => _db.GetAllRules(), token);
+            var scanResult = await _folderScanService.ScanWatchedFoldersAsync(watched, rules, token);
+
+            _allFolderCandidates = scanResult.Candidates
+                .Select(c => new ScanCandidateItem(c, NotifyFolderSelectionChanged))
+                .ToList();
+            ApplyFolderFilter();
+            NotifyFolderSelectionChanged();
+
+            if (_allFolderCandidates.Count == 0)
+            {
+                StatusMessage = "No new games found in watched folders.";
+            }
+            else
+            {
+                var exeSuffix = _allFolderCandidates.Count == 1 ? "" : "s";
+                StatusMessage = scanResult.SkippedDirectoryCount > 0
+                    ? $"Found {_allFolderCandidates.Count} new executable{exeSuffix} ({scanResult.SkippedDirectoryCount} unreadable folder{(scanResult.SkippedDirectoryCount == 1 ? "" : "s")} skipped)."
+                    : $"Found {_allFolderCandidates.Count} new executable{exeSuffix} in watched folders.";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Rescan failed: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_scanCts, cts))
+            {
+                _scanCts = null;
+                IsScanningFolder = false;
+            }
+            cts.Dispose();
+        }
+    }
+
     public async Task ScanFolderAsync(string folderPath)
     {
         _scanCts?.Cancel();
@@ -565,8 +644,8 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         StatusMessage = "Scanning folder...";
         try
         {
-            var existingPaths = await Task.Run(GetExistingNormalizedExePaths, token);
-            var scanResult = await _folderScanService.ScanFolderAsync(folderPath, existingPaths, token);
+            var existingRules = await Task.Run(() => _db.GetAllRules(), token);
+            var scanResult = await _folderScanService.ScanFolderAsync(folderPath, existingRules, token);
 
             _allFolderCandidates = scanResult.Candidates
                 .Select(c => new ScanCandidateItem(c, NotifyFolderSelectionChanged))
@@ -1119,10 +1198,10 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     private HashSet<string> GetExistingNormalizedExePaths()
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var game in _db.GetAllGames(includeHidden: true))
+        foreach (var rule in _db.GetAllRules())
         {
-            if (game.TitleRegex is null && !string.IsNullOrWhiteSpace(game.ExePath))
-                set.Add(game.ExePath);
+            if (rule.TitleRegex is null && !string.IsNullOrWhiteSpace(rule.ExePath))
+                set.Add(rule.ExePath);
         }
 
         return set;

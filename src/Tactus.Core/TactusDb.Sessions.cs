@@ -142,6 +142,33 @@ public sealed partial class TactusDb
         return deleted > 0;
     }
 
+    public bool DeleteOpenSession(long gameId)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "DELETE FROM Sessions WHERE GameId = @gameId AND IsOpen = 1;";
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        var deleted = cmd.ExecuteNonQuery();
+        tx.Commit();
+        return deleted > 0;
+    }
+
+    public bool DeleteOpenSession(long sessionId, long gameId)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "DELETE FROM Sessions WHERE Id = @id AND GameId = @gameId AND IsOpen = 1;";
+        cmd.Parameters.AddWithValue("@id", sessionId);
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        var deleted = cmd.ExecuteNonQuery();
+        tx.Commit();
+        return deleted > 0;
+    }
+
     public bool UpdateClosedSessionDuration(long sessionId, long newDurationSeconds)
     {
         if (newDurationSeconds <= 0 || newDurationSeconds > MaxManualSessionDurationSeconds)
@@ -238,6 +265,151 @@ public sealed partial class TactusDb
 
         tx.Commit();
         return updated > 0;
+    }
+
+    public Session TrimSessionEnd(long sessionId, int trimSeconds)
+    {
+        if (trimSeconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(trimSeconds), "Trim duration must be greater than zero.");
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        Session? session = null;
+        using (var selectCmd = conn.CreateCommand())
+        {
+            selectCmd.Transaction = tx;
+            selectCmd.CommandText = """
+                SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
+                FROM Sessions
+                WHERE Id = @id;
+                """;
+            selectCmd.Parameters.AddWithValue("@id", sessionId);
+
+            using var reader = selectCmd.ExecuteReader();
+            if (reader.Read())
+                session = ReadSession(reader);
+        }
+
+        if (session is null)
+            throw new KeyNotFoundException($"Session {sessionId} does not exist.");
+
+        if (session.IsOpen)
+            throw new InvalidOperationException("Cannot trim an active open session.");
+
+        var newDuration = session.DurationSeconds - trimSeconds;
+        if (newDuration < 1)
+            throw new ArgumentOutOfRangeException(nameof(trimSeconds), "Trim amount leaves less than 1 second of playtime.");
+
+        var candidateEnd = session.EndedAtUtc.AddSeconds(-trimSeconds);
+        var minEnd = session.StartedAtUtc.AddSeconds(1);
+        var newEndedAt = candidateEnd < minEnd ? minEnd : candidateEnd;
+
+        using (var updateCmd = conn.CreateCommand())
+        {
+            updateCmd.Transaction = tx;
+            updateCmd.CommandText = """
+                UPDATE Sessions
+                SET DurationSeconds = @duration,
+                    EndedAtUtc = @endedAt
+                WHERE Id = @id AND IsOpen = 0;
+                """;
+            updateCmd.Parameters.AddWithValue("@id", sessionId);
+            updateCmd.Parameters.AddWithValue("@duration", newDuration);
+            updateCmd.Parameters.AddWithValue("@endedAt", FormatUtc(newEndedAt));
+
+            if (updateCmd.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("Session could not be trimmed.");
+        }
+
+        tx.Commit();
+
+        return session with
+        {
+            DurationSeconds = newDuration,
+            EndedAtUtc = newEndedAt
+        };
+    }
+
+    public long SplitSession(long sessionId, int firstPartSeconds)
+    {
+        if (firstPartSeconds < 1)
+            throw new ArgumentOutOfRangeException(nameof(firstPartSeconds), "First part duration must be at least 1 second.");
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        Session? session = null;
+        using (var selectCmd = conn.CreateCommand())
+        {
+            selectCmd.Transaction = tx;
+            selectCmd.CommandText = """
+                SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
+                FROM Sessions
+                WHERE Id = @id;
+                """;
+            selectCmd.Parameters.AddWithValue("@id", sessionId);
+
+            using var reader = selectCmd.ExecuteReader();
+            if (reader.Read())
+                session = ReadSession(reader);
+        }
+
+        if (session is null)
+            throw new KeyNotFoundException($"Session {sessionId} does not exist.");
+
+        if (session.IsOpen)
+            throw new InvalidOperationException("Cannot split an active open session.");
+
+        if (session.DurationSeconds < 2)
+            throw new InvalidOperationException("Session must be at least 2 seconds long to split.");
+
+        if (firstPartSeconds >= session.DurationSeconds)
+            throw new ArgumentOutOfRangeException(nameof(firstPartSeconds), "Split point must be less than the total session duration.");
+
+        var splitPointUtc = session.StartedAtUtc.AddSeconds(firstPartSeconds);
+        var secondPartSeconds = session.DurationSeconds - firstPartSeconds;
+        var secondEndedAtUtc = session.EndedAtUtc > splitPointUtc
+            ? session.EndedAtUtc
+            : splitPointUtc.AddSeconds(secondPartSeconds);
+        var endReasonStr = (session.EndReason ?? SessionEndReason.Normal).ToDbString();
+
+        using (var updateCmd = conn.CreateCommand())
+        {
+            updateCmd.Transaction = tx;
+            updateCmd.CommandText = """
+                UPDATE Sessions
+                SET EndedAtUtc = @endedAt,
+                    DurationSeconds = @duration
+                WHERE Id = @id AND IsOpen = 0;
+                """;
+            updateCmd.Parameters.AddWithValue("@id", sessionId);
+            updateCmd.Parameters.AddWithValue("@endedAt", FormatUtc(splitPointUtc));
+            updateCmd.Parameters.AddWithValue("@duration", (long)firstPartSeconds);
+
+            if (updateCmd.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("Session could not be split.");
+        }
+
+        long part2Id;
+        using (var insertCmd = conn.CreateCommand())
+        {
+            insertCmd.Transaction = tx;
+            insertCmd.CommandText = """
+                INSERT INTO Sessions (GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note)
+                VALUES (@gameId, @startedAt, @endedAt, @duration, 0, @endReason, NULL);
+                SELECT last_insert_rowid();
+                """;
+            insertCmd.Parameters.AddWithValue("@gameId", session.GameId);
+            insertCmd.Parameters.AddWithValue("@startedAt", FormatUtc(splitPointUtc));
+            insertCmd.Parameters.AddWithValue("@endedAt", FormatUtc(secondEndedAtUtc));
+            insertCmd.Parameters.AddWithValue("@duration", secondPartSeconds);
+            insertCmd.Parameters.AddWithValue("@endReason", endReasonStr);
+            part2Id = (long)insertCmd.ExecuteScalar()!;
+        }
+
+        tx.Commit();
+        return part2Id;
     }
 
     public long AddManualSession(long gameId, DateTimeOffset startedAt, long durationSeconds, DateTimeOffset? utcNow = null, string? note = null)

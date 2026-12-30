@@ -46,6 +46,7 @@ public sealed record CompleteBackupRestoreResult
 [JsonSerializable(typeof(TactusBackupPayload))]
 [JsonSerializable(typeof(CompleteBackupManifest))]
 [JsonSerializable(typeof(GogGameManifest))]
+[JsonSerializable(typeof(List<string>))]
 internal partial class TactusJsonContext : JsonSerializerContext
 {
 }

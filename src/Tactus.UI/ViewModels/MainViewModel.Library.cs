@@ -270,4 +270,136 @@ public sealed partial class MainViewModel
         ShowToast($"Filtered library by tag: {trimmed}");
     }
 
+    public int SelectedGamesCount => _selectedGames.Count;
+    public bool HasBulkSelection => _selectedGames.Count > 1;
+    public string BulkSelectionLabel => $"{_selectedGames.Count} selected";
+    public bool BulkShouldUnhide => _selectedGames.Count > 0 && _selectedGames.All(static g => g.IsHidden);
+    public string BulkHideActionLabel => BulkShouldUnhide ? "Unhide" : "Hide";
+
+    public bool IsBulkTagInputVisible
+    {
+        get => _isBulkTagInputVisible;
+        set => SetProperty(ref _isBulkTagInputVisible, value);
+    }
+
+    public string BulkTagInput
+    {
+        get => _bulkTagInput;
+        set
+        {
+            if (SetProperty(ref _bulkTagInput, value))
+                ApplyBulkTagCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public void UpdateSelectedGames(IReadOnlyList<GameListItemViewModel> selectedItems)
+    {
+        _selectedGames = selectedItems.ToList();
+        if (_selectedGames.Count <= 1)
+        {
+            IsBulkTagInputVisible = false;
+            BulkTagInput = string.Empty;
+        }
+
+        OnPropertyChanged(nameof(SelectedGamesCount));
+        OnPropertyChanged(nameof(HasBulkSelection));
+        OnPropertyChanged(nameof(BulkSelectionLabel));
+        OnPropertyChanged(nameof(BulkShouldUnhide));
+        OnPropertyChanged(nameof(BulkHideActionLabel));
+        BulkSetStatusCommand.RaiseCanExecuteChanged();
+        BulkToggleHiddenCommand.RaiseCanExecuteChanged();
+        ToggleBulkTagInputCommand.RaiseCanExecuteChanged();
+        ApplyBulkTagCommand.RaiseCanExecuteChanged();
+        ClearBulkSelectionCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task BulkSetStatusParameterAsync(object? parameter)
+    {
+        GameStatus status;
+        if (parameter is GameStatus s)
+            status = s;
+        else if (parameter is string raw && Enum.TryParse<GameStatus>(raw, ignoreCase: true, out var parsed))
+            status = parsed;
+        else
+            return;
+
+        await BulkUpdateStatusAsync(status);
+    }
+
+    public async Task BulkUpdateStatusAsync(GameStatus status)
+    {
+        var ids = _selectedGames.Select(static g => g.Id).Distinct().ToList();
+        if (ids.Count == 0)
+            return;
+
+        IsBusy = true;
+        try
+        {
+            var updated = await Task.Run(() => _db.BulkUpdateStatus(ids, status));
+            BulkSelectionClearRequested?.Invoke(this, EventArgs.Empty);
+            await RefreshAsync(SelectedGameItem?.Id);
+            StatusMessage = $"Updated {updated} {(updated == 1 ? "game" : "games")}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Bulk status update failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ApplyBulkTagAsync()
+    {
+        var tag = BulkTagInput.Trim();
+        var ids = _selectedGames.Select(static g => g.Id).Distinct().ToList();
+        if (ids.Count == 0 || string.IsNullOrWhiteSpace(tag))
+            return;
+
+        IsBusy = true;
+        try
+        {
+            var updated = await Task.Run(() => _db.BulkAddTag(ids, tag));
+            IsBulkTagInputVisible = false;
+            BulkTagInput = string.Empty;
+            BulkSelectionClearRequested?.Invoke(this, EventArgs.Empty);
+            await RefreshAsync(SelectedGameItem?.Id);
+            StatusMessage = $"Updated {updated} {(updated == 1 ? "game" : "games")}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Bulk tag update failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task BulkToggleHiddenAsync()
+    {
+        var ids = _selectedGames.Select(static g => g.Id).Distinct().ToList();
+        if (ids.Count == 0)
+            return;
+
+        var targetHidden = !BulkShouldUnhide;
+        IsBusy = true;
+        try
+        {
+            var updated = await Task.Run(() => _db.BulkSetHidden(ids, targetHidden));
+            BulkSelectionClearRequested?.Invoke(this, EventArgs.Empty);
+            await RefreshAsync(SelectedGameItem?.Id);
+            StatusMessage = $"Updated {updated} {(updated == 1 ? "game" : "games")}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Bulk visibility update failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
 }

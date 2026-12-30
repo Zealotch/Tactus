@@ -47,6 +47,7 @@ internal static unsafe partial class NativeMethods
     public const uint WM_POWERBROADCAST = 0x0218;
     public const uint WM_APP = 0x8000;
     public const uint WM_TACTUS_TEST_OVERLAY = WM_APP + 2;
+    public const uint WM_TACTUS_DISCARD_ACTIVE_SESSION = WM_APP + 3;
 
     public const nuint PBT_APMSUSPEND = 0x0004;
     public const nuint PBT_APMRESUMESUSPEND = 0x0007;

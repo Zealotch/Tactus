@@ -126,7 +126,59 @@ public sealed class FolderScanService
         IReadOnlySet<string> existingNormalizedExePaths,
         CancellationToken cancellationToken = default)
     {
-        return Task.Run(() => ScanFolderCore(rootFolder, existingNormalizedExePaths, cancellationToken), cancellationToken);
+        return Task.Run(() => ScanFolderCore(rootFolder, existingNormalizedExePaths, existingRules: null, cancellationToken), cancellationToken);
+    }
+
+    public Task<FolderScanResult> ScanFolderAsync(
+        string rootFolder,
+        IReadOnlyList<GameRule> existingRules,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() => ScanFolderCore(rootFolder, existingNormalizedExePaths: null, existingRules, cancellationToken), cancellationToken);
+    }
+
+    public Task<FolderScanResult> ScanWatchedFoldersAsync(
+        IReadOnlyList<string> watchedFolders,
+        IReadOnlyList<GameRule> existingRules,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() =>
+        {
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var combined = new List<ScannedExeCandidate>();
+            int totalSkipped = 0;
+
+            foreach (var folder in watchedFolders)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+                    continue;
+
+                var result = ScanFolderCore(folder, existingNormalizedExePaths: null, existingRules, cancellationToken);
+                totalSkipped += result.SkippedDirectoryCount;
+                foreach (var candidate in result.Candidates)
+                {
+                    var norm = PathNormalizer.NormalizeExePath(candidate.ExePath);
+                    if (norm is not null && seenPaths.Add(norm))
+                        combined.Add(candidate);
+                }
+            }
+
+            combined.Sort(static (a, b) =>
+            {
+                var nameCmp = StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName);
+                if (nameCmp != 0)
+                    return nameCmp;
+
+                var shippingCmp = GetUnrealShippingPriority(b.ExePath).CompareTo(GetUnrealShippingPriority(a.ExePath));
+                if (shippingCmp != 0)
+                    return shippingCmp;
+
+                return StringComparer.OrdinalIgnoreCase.Compare(a.ExePath, b.ExePath);
+            });
+
+            return new FolderScanResult(combined, totalSkipped);
+        }, cancellationToken);
     }
 
     public Task<DirectorySizeResult> CalculateDirectorySizeAsync(string exePath, CancellationToken cancellationToken = default)
@@ -187,7 +239,8 @@ public sealed class FolderScanService
 
     private FolderScanResult ScanFolderCore(
         string rootFolder,
-        IReadOnlySet<string> existingNormalizedExePaths,
+        IReadOnlySet<string>? existingNormalizedExePaths,
+        IReadOnlyList<GameRule>? existingRules,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(rootFolder) || !Directory.Exists(rootFolder))
@@ -233,7 +286,11 @@ public sealed class FolderScanService
                     continue;
                 }
 
-                if (normalized is null || existingNormalizedExePaths.Contains(normalized))
+                if (normalized is null)
+                    continue;
+                if (existingNormalizedExePaths is not null && existingNormalizedExePaths.Contains(normalized))
+                    continue;
+                if (existingRules is not null && LibraryFilter.IsExecutableTrackedByRules(normalized, existingRules))
                     continue;
 
                 string displayName;

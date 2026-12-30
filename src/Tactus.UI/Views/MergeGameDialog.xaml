@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Merge Game"
         Icon="pack://application:,,,/Assets/tactus.ico"
-        Width="470"
+        Width="490"
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStyle="None"
@@ -47,7 +47,7 @@
                                 <ImageBrush ImageSource="pack://application:,,,/Assets/tactus-icon.png" Stretch="UniformToFill" />
                             </Border.Background>
                         </Border>
-                        <TextBlock Text="MERGE GAME"
+                        <TextBlock Text="MERGE INTO ANOTHER GAME"
                                    FontSize="11"
                                    FontWeight="SemiBold"
                                    Foreground="{StaticResource TextPrimaryBrush}"
@@ -59,15 +59,85 @@
             <StackPanel Margin="20,18">
                 <TextBlock x:Name="PromptText"
                            Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="12.5"
                            TextWrapping="Wrap"
-                           Margin="0,0,0,14" />
+                           Margin="0,0,0,12" />
 
                 <TextBlock Text="Target Game" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
-                <ComboBox x:Name="TargetCombo" DisplayMemberPath="DisplayName" Margin="0,0,0,18" />
+                <ComboBox x:Name="TargetCombo"
+                          DisplayMemberPath="DisplayName"
+                          SelectionChanged="TargetCombo_SelectionChanged"
+                          Margin="0,0,0,14" />
+
+                <Border Background="{StaticResource BgSurfaceBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="5"
+                        Padding="13,11"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="MERGE IMPACT" Style="{StaticResource MicroHeaderStyle}" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="SESSIONS" Style="{StaticResource MicroHeaderStyle}" />
+                                <TextBlock x:Name="ImpactSessionsText"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="RULES" Style="{StaticResource MicroHeaderStyle}" />
+                                <TextBlock x:Name="ImpactRulesText"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="COMBINED TIME" Style="{StaticResource MicroHeaderStyle}" />
+                                <TextBlock x:Name="ImpactTotalTimeText"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource AccentPrimaryBrush}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="Tags, notes, and manual offset will also be combined safely in a single transaction."
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="WarningBanner"
+                        Background="#1AE05252"
+                        BorderBrush="#48E05252"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="10,8"
+                        Margin="0,0,0,16">
+                    <TextBlock x:Name="WarningText"
+                               FontSize="11.5"
+                               Foreground="#F3A28B"
+                               TextWrapping="Wrap" />
+                </Border>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="Cancel" Style="{StaticResource GhostButtonStyle}" IsCancel="True" Margin="0,0,8,0" />
-                    <Button Content="Merge" Style="{StaticResource PrimaryButtonStyle}" IsDefault="True" Click="Merge_Click" />
+                    <Button x:Name="MergeButton"
+                            Content="Merge &amp; Delete Source"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            IsDefault="True"
+                            Click="Merge_Click" />
                 </StackPanel>
             </StackPanel>
         </StackPanel>

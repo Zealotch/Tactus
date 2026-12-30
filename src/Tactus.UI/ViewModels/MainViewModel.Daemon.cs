@@ -9,6 +9,11 @@ using Tactus.UI.Services;
 
 namespace Tactus.UI.ViewModels;
 
+public sealed record WatchedFolderItem(string FolderPath, bool Exists)
+{
+    public bool IsMissing => !Exists;
+}
+
 public sealed partial class MainViewModel
 {
 
@@ -85,6 +90,86 @@ public sealed partial class MainViewModel
     public bool IsOverlayCornerBottomRight => OverlayCorner == OverlayCorner.BottomRight;
     public bool IsOverlayCornerBottomLeft => OverlayCorner == OverlayCorner.BottomLeft;
 
+    public bool HasWatchedFolders => WatchedFolders.Count > 0;
+
+    public bool IsRescanningWatchedFolders
+    {
+        get => _isRescanningWatchedFolders;
+        private set
+        {
+            if (SetProperty(ref _isRescanningWatchedFolders, value))
+                RemoveWatchedFolderCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public void RefreshWatchedFolders()
+    {
+        try
+        {
+            var folders = _db.GetWatchedFolders();
+            WatchedFolders.Clear();
+            foreach (var folder in folders)
+                WatchedFolders.Add(new WatchedFolderItem(folder, Directory.Exists(folder)));
+            OnPropertyChanged(nameof(HasWatchedFolders));
+        }
+        catch
+        {
+        }
+    }
+
+    public async Task AddWatchedFolderAsync(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+            return;
+
+        try
+        {
+            var added = await Task.Run(() => _db.AddWatchedFolder(folderPath));
+            RefreshWatchedFolders();
+            StatusMessage = added ? "Watched folder added." : "Folder is already watched.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not add watched folder: {ex.Message}";
+        }
+    }
+
+    private async Task RemoveWatchedFolderParameterAsync(object? parameter)
+    {
+        if (parameter is not string folderPath || string.IsNullOrWhiteSpace(folderPath))
+            return;
+
+        try
+        {
+            var removed = await Task.Run(() => _db.RemoveWatchedFolder(folderPath));
+            RefreshWatchedFolders();
+            if (removed)
+                StatusMessage = "Watched folder removed.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not remove watched folder: {ex.Message}";
+        }
+    }
+
+    public async Task<FolderScanResult> ScanWatchedFoldersForNewGamesAsync()
+    {
+        var folders = WatchedFolders.Select(static w => w.FolderPath).ToList();
+        if (folders.Count == 0)
+            return new FolderScanResult([], 0);
+
+        IsRescanningWatchedFolders = true;
+        try
+        {
+            var existingRules = await Task.Run(() => _db.GetAllRules());
+            return await _folderScanService.ScanWatchedFoldersAsync(folders, existingRules);
+        }
+        finally
+        {
+            IsRescanningWatchedFolders = false;
+        }
+    }
+
 
     private async Task RunAutoBackupInBackgroundAsync()
     {
@@ -107,6 +192,7 @@ public sealed partial class MainViewModel
             IsTrackingOverlayEnabled = _db.IsTrackingOverlayEnabled();
             IsSessionEndOverlayEnabled = _db.IsSessionEndOverlayEnabled();
             OverlayCorner = _db.GetOverlayCorner();
+            RefreshWatchedFolders();
         }
         catch
         {

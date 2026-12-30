@@ -82,7 +82,14 @@
                                     Content="Choose Folder..."
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Click="ChooseFolder_Click"
-                                    Margin="0,0,10,0" />
+                                    Margin="0,0,8,0" />
+                            <Button DockPanel.Dock="Left"
+                                    Content="Rescan Watched"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding RescanWatchedFoldersCommand}"
+                                    Visibility="{Binding HasWatchedFolders, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,0,10,0"
+                                    ToolTip="Scan all watched folders for untracked executables" />
                             <TextBox Text="{Binding SelectedFolderPath, Mode=OneWay}"
                                      FontFamily="{StaticResource FontMono}"
                                      FontSize="12"

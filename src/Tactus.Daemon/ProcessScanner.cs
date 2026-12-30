@@ -34,6 +34,9 @@ internal sealed unsafe class ProcessScanner
     private readonly uint _currentProcessId = NativeMethods.GetCurrentProcessId();
     private readonly HashSet<long> _activeGameIds = [];
     private readonly Dictionary<long, uint> _activePidByGameId = [];
+    private readonly Dictionary<long, List<int>> _activePidsByGameId = [];
+    private readonly Stack<List<int>> _pidListPool = [];
+    private readonly HashSet<int> _runningPids = [];
     private readonly List<CandidateProcess> _candidates = [];
     private readonly HashSet<uint> _regexTargetPids = [];
     private readonly Dictionary<uint, List<string>> _titlesByPid = [];
@@ -45,10 +48,23 @@ internal sealed unsafe class ProcessScanner
     public bool TryGetActivePid(long gameId, out uint pid) =>
         _activePidByGameId.TryGetValue(gameId, out pid);
 
+    public IReadOnlyDictionary<long, List<int>> ActivePidsByGameId => _activePidsByGameId;
+    public IReadOnlySet<int> RunningPids => _runningPids;
+
+    public IReadOnlyList<int> GetActivePids(long gameId) =>
+        _activePidsByGameId.TryGetValue(gameId, out var list) ? list : [];
+
     public HashSet<long> ScanActiveGames(RuleMatcher matcher)
     {
         _activeGameIds.Clear();
         _activePidByGameId.Clear();
+        foreach (var list in _activePidsByGameId.Values)
+        {
+            list.Clear();
+            _pidListPool.Push(list);
+        }
+        _activePidsByGameId.Clear();
+        _runningPids.Clear();
 
         var trackedExeNames = matcher.TrackedExeNames;
         var hasFolderRules = matcher.HasFolderRules;
@@ -77,6 +93,9 @@ internal sealed unsafe class ProcessScanner
                         uint pid = entry.th32ProcessID;
                         if (pid == _currentProcessId || pid == 0)
                             continue;
+
+                        if (pid <= int.MaxValue)
+                            _runningPids.Add((int)pid);
 
                         ReadOnlySpan<char> fullSpan = new(entry.szExeFile, 260);
                         int nullIdx = fullSpan.IndexOf('\0');
@@ -164,6 +183,16 @@ internal sealed unsafe class ProcessScanner
                 {
                     _activeGameIds.Add(matchedGameId.Value);
                     _activePidByGameId.TryAdd(matchedGameId.Value, candidate.Pid);
+                    if (candidate.Pid <= int.MaxValue)
+                    {
+                        if (!_activePidsByGameId.TryGetValue(matchedGameId.Value, out var pidList))
+                        {
+                            pidList = _pidListPool.Count > 0 ? _pidListPool.Pop() : [];
+                            _activePidsByGameId[matchedGameId.Value] = pidList;
+                        }
+
+                        pidList.Add((int)candidate.Pid);
+                    }
                 }
             }
         }

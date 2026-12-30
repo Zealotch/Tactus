@@ -211,6 +211,11 @@ public sealed record RelocateFolderResult
     public string? NewPrimaryPath { get; init; }
 }
 
+public readonly record struct GameMergeResult(
+    int MovedSessions,
+    int AddedRules,
+    long CombinedOffsetSeconds);
+
 public sealed record LibrarySummary
 {
     public int GameCount { get; init; }

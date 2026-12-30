@@ -195,8 +195,8 @@ internal static unsafe class Program
                         return;
 
                     var beforeIds = tracker.GetActiveGameIds();
-                    var activeGameIds = scanner.ScanActiveGames(matcher);
-                    tracker.ProcessTick(activeGameIds);
+                    scanner.ScanActiveGames(matcher);
+                    tracker.ProcessTick(scanner.ActivePidsByGameId, scanner.RunningPids);
                     var afterIds = tracker.GetActiveGameIds();
 
                     if (matcher.HasPreservedPausedRules && afterIds.Count < beforeIds.Count)
@@ -332,6 +332,23 @@ internal static unsafe class Program
                 }
             }
 
+            void DiscardActiveSessionSafe(long gameId)
+            {
+                try
+                {
+                    var matchedPids = scanner.GetActivePids(gameId);
+                    tracker.DiscardActiveSession(gameId, matchedPids);
+                    monitorCacheByGameId.Remove(gameId);
+                    overlayHost?.HideImmediate();
+                    activeTickCounter = 0;
+                    RefreshTooltipSafe();
+                }
+                catch (Exception ex)
+                {
+                    LogError("DiscardActiveSession", ex);
+                }
+            }
+
             void SuspendSafe()
             {
                 try
@@ -395,6 +412,7 @@ internal static unsafe class Program
                     ToggleTrackingOverlaySafe,
                     ToggleSessionEndOverlaySafe,
                     TestOverlaySafe,
+                    DiscardActiveSessionSafe,
                     SuspendSafe,
                     ResumeSafe,
                     ShutdownSessionSafe,
