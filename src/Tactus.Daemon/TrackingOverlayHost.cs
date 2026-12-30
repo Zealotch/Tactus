@@ -20,18 +20,18 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
     private const nuint TIMER_ID_FADE_OUT = 11;
 
     private const uint FadeInTickMs = 20;
-    private const int FadeInStepAlpha = 42;
+    private const int FadeInStepAlpha = 43;
     private const uint HoldDurationMs = 3500;
     private const uint FadeOutTickMs = 20;
-    private const int FadeOutStepAlpha = 21;
-    private const byte PeakAlpha = 248;
+    private const int FadeOutStepAlpha = 24;
+    private const byte PeakAlpha = 255;
 
     private const uint ColorBackground = 0x00121313;
     private const uint ColorBorder = 0x00303434;
     private const uint ColorAmber = 0x003E9FE0;
     private const uint ColorSavedAccent = 0x00B0C94E;
-    private const uint ColorMutedLabel = 0x00888E8E;
-    private const uint ColorPrimaryText = 0x00EEF2F2;
+    private const uint ColorMutedLabel = 0x00848A8A;
+    private const uint ColorPrimaryText = 0x00EFF3F3;
 
     private static TrackingOverlayHost? _activeInstance;
 
@@ -154,7 +154,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             0,
             0,
             260,
-            54,
+            48,
             0,
             0,
             _hInstance,
@@ -168,7 +168,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             : ResolveEffectiveDpiForHwnd(_hwnd);
         _dpiScale = resolvedDpi > 0 ? resolvedDpi / 96.0 : 1.0;
 
-        _height = Scale(54);
+        _height = Scale(48);
         int maxPillWidth96 = kind == OverlayPillKind.SessionSaved ? 430 : 370;
         _width = MeasurePillWidth(_hwnd, _headerText, _subtitleText, maxPillWidth96);
 
@@ -184,7 +184,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             margin,
             corner);
 
-        int cornerDiameter = Scale(12);
+        int cornerDiameter = Scale(6);
         nint region = NativeMethods.CreateRoundRectRgn(0, 0, _width + 1, _height + 1, cornerDiameter, cornerDiameter);
         if (region != 0)
         {
@@ -349,8 +349,8 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         nint oldFont = 0;
         try
         {
-            eyebrowFont = CreateUiFont(11, NativeMethods.FW_SEMIBOLD);
-            headlineFont = CreateUiFont(14, NativeMethods.FW_SEMIBOLD);
+            eyebrowFont = CreateUiFont(10, NativeMethods.FW_BOLD);
+            headlineFont = CreateUiFont(14, NativeMethods.FW_MEDIUM);
 
             int eyebrowWidth = 0;
             if (eyebrowFont != 0)
@@ -486,14 +486,14 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             oldBrush = NativeMethods.SelectObject(hdc, bgBrush);
             oldPen = NativeMethods.SelectObject(hdc, borderPen);
 
-            int cornerDiameter = Scale(12);
+            int cornerDiameter = Scale(6);
             NativeMethods.RoundRect(hdc, 0, 0, _width, _height, cornerDiameter, cornerDiameter);
 
             accentBrush = NativeMethods.CreateSolidBrush(_accentColor);
             var barLeft = Scale(12);
             var barWidth = Scale(3);
-            var barTop = Scale(11);
-            var barBottom = Math.Max(barTop + 4, _height - Scale(11));
+            var barTop = Scale(10);
+            var barBottom = Math.Max(barTop + 4, _height - Scale(10));
             var barRect = new NativeMethods.RECT
             {
                 Left = barLeft,
@@ -508,12 +508,12 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             int textLeft = Scale(24);
             int textRight = Math.Max(textLeft + 16, _width - Scale(18));
 
-            headerFont = CreateUiFont(11, NativeMethods.FW_SEMIBOLD);
+            headerFont = CreateUiFont(10, NativeMethods.FW_BOLD);
             oldFont = NativeMethods.SelectObject(hdc, headerFont);
             NativeMethods.SetTextColor(hdc, ColorMutedLabel);
 
-            int topPad = Scale(10);
-            int eyebrowBottom = topPad + Scale(14);
+            int topPad = Scale(9);
+            int eyebrowBottom = topPad + Scale(12);
             var headerRect = new NativeMethods.RECT
             {
                 Left = textLeft,
@@ -528,12 +528,12 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
                 ref headerRect,
                 NativeMethods.DT_LEFT | NativeMethods.DT_VCENTER | NativeMethods.DT_SINGLELINE | NativeMethods.DT_NOPREFIX);
 
-            titleFont = CreateUiFont(14, NativeMethods.FW_SEMIBOLD);
+            titleFont = CreateUiFont(14, NativeMethods.FW_MEDIUM);
             NativeMethods.SelectObject(hdc, titleFont);
             NativeMethods.SetTextColor(hdc, ColorPrimaryText);
 
             int headlineTop = eyebrowBottom + Scale(2);
-            int headlineBottom = Math.Max(headlineTop + Scale(16), _height - Scale(10));
+            int headlineBottom = Math.Max(headlineTop + Scale(16), _height - Scale(8));
             var titleRect = new NativeMethods.RECT
             {
                 Left = textLeft,

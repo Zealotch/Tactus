@@ -109,6 +109,7 @@ public sealed record Game
     public long? InstallSizeBytes { get; init; }
     public DateTimeOffset? InstallSizeUpdatedAtUtc { get; init; }
     public DateTimeOffset? CompletedAtUtc { get; init; }
+    public int? PersonalRating { get; init; }
 }
 
 public sealed record Session
@@ -304,4 +305,21 @@ public sealed record DatabaseOptimizationResult
     public long BytesBefore { get; init; }
     public long BytesAfter { get; init; }
     public long SavedBytes { get; init; }
+}
+
+public sealed record BreakdownEntry
+{
+    public required string Key { get; init; }
+    public required string Label { get; init; }
+    public int GameCount { get; init; }
+    public long TotalSeconds { get; init; }
+    public double SharePercent { get; init; }
+    public double BarRatio { get; init; }
+}
+
+public sealed record LibraryBreakdownSummary
+{
+    public long TotalPlaytimeSeconds { get; init; }
+    public IReadOnlyList<BreakdownEntry> ByStatus { get; init; } = [];
+    public IReadOnlyList<BreakdownEntry> ByTag { get; init; } = [];
 }

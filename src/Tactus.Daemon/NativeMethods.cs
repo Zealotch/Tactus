@@ -82,6 +82,7 @@ internal static unsafe partial class NativeMethods
 
     public const int TRANSPARENT = 1;
     public const int PS_SOLID = 0;
+    public const int FW_MEDIUM = 500;
     public const int FW_SEMIBOLD = 600;
     public const int FW_BOLD = 700;
     public const uint DEFAULT_CHARSET = 1;

@@ -192,7 +192,7 @@ public sealed class V06DaemonPrecisionTests
     {
         using var scope = new TempDbScope();
 
-        Assert.Equal(7, scope.Db.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, scope.Db.GetSchemaVersion());
         Assert.True(scope.Db.IsSessionEndOverlayEnabled());
         Assert.Equal(OverlayCorner.TopRight, scope.Db.GetOverlayCorner());
 

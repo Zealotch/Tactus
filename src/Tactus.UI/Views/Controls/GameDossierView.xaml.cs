@@ -14,6 +14,7 @@ public partial class GameDossierView : UserControl
 
     public UIElement DossierPanel => GameDossierPanel;
 
+    public event RoutedEventHandler? LaunchGameRequested;
     public event RoutedEventHandler? SetCustomIconRequested;
     public event RoutedEventHandler? EditRuleRequested;
     public event RoutedEventHandler? RelocateFolderRequested;
@@ -34,6 +35,9 @@ public partial class GameDossierView : UserControl
             OverflowMenuButton.ContextMenu.IsOpen = true;
         }
     }
+
+    private void LaunchGame_Click(object sender, RoutedEventArgs e) =>
+        LaunchGameRequested?.Invoke(this, e);
 
     private void SetCustomIcon_Click(object sender, RoutedEventArgs e) =>
         SetCustomIconRequested?.Invoke(this, e);

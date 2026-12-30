@@ -6,7 +6,7 @@ namespace Tactus.Core;
 
 public sealed partial class TactusDb : IDisposable
 {
-    public const int CurrentSchemaVersion = 7;
+    public const int CurrentSchemaVersion = 8;
     public const string GlobalTrackingPausedSettingKey = "GlobalTrackingPaused";
     public const string ShowTrackingOverlaySettingKey = "ShowTrackingOverlay";
     public const string ShowSessionEndOverlaySettingKey = "ShowSessionEndOverlay";
@@ -259,6 +259,31 @@ public sealed partial class TactusDb : IDisposable
                 PRAGMA user_version = 7;
                 """;
             settingsCmd.ExecuteNonQuery();
+        }
+
+        if (version < 8)
+        {
+            var gameCols = GetTableColumnNames(conn, tx, "Games");
+            if (!gameCols.Contains("CompletedAtUtc"))
+            {
+                using var alterCompleted = conn.CreateCommand();
+                alterCompleted.Transaction = tx;
+                alterCompleted.CommandText = "ALTER TABLE Games ADD COLUMN CompletedAtUtc TEXT NULL;";
+                alterCompleted.ExecuteNonQuery();
+            }
+
+            if (!gameCols.Contains("PersonalRating"))
+            {
+                using var alterRating = conn.CreateCommand();
+                alterRating.Transaction = tx;
+                alterRating.CommandText = "ALTER TABLE Games ADD COLUMN PersonalRating INTEGER NULL;";
+                alterRating.ExecuteNonQuery();
+            }
+
+            using var bumpCmd = conn.CreateCommand();
+            bumpCmd.Transaction = tx;
+            bumpCmd.CommandText = "PRAGMA user_version = 8;";
+            bumpCmd.ExecuteNonQuery();
         }
 
         tx.Commit();

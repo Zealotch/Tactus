@@ -127,3 +127,76 @@ public static class LibraryFilter
         return false;
     }
 }
+
+public readonly record struct SessionLedgerFilterCriteria(
+    int? YearLocal = null,
+    bool HasNotesOnly = false)
+{
+    public bool IsActive => YearLocal.HasValue || HasNotesOnly;
+}
+
+public sealed record SessionLedgerEntry(
+    Session Session,
+    bool CanMergeWithPrevious,
+    Session? MergeTargetPrevious);
+
+public static class SessionLedgerFilter
+{
+    public static IReadOnlyList<int> ExtractAvailableYearsLocal(
+        IEnumerable<Session> sessions,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var years = new HashSet<int>();
+        foreach (var session in sessions)
+        {
+            var localDt = TimeZoneInfo.ConvertTime(session.StartedAtUtc, tz).DateTime;
+            years.Add(localDt.Year);
+        }
+
+        return years.OrderByDescending(static y => y).ToList();
+    }
+
+    public static IReadOnlyList<SessionLedgerEntry> FilterAndEvaluateMerge(
+        IReadOnlyList<Session> orderedSessions,
+        SessionLedgerFilterCriteria criteria,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        ArgumentNullException.ThrowIfNull(orderedSessions);
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var filtered = new List<Session>(orderedSessions.Count);
+
+        foreach (var session in orderedSessions)
+        {
+            if (criteria.YearLocal.HasValue)
+            {
+                var localYear = TimeZoneInfo.ConvertTime(session.StartedAtUtc, tz).Year;
+                if (localYear != criteria.YearLocal.Value)
+                    continue;
+            }
+
+            if (criteria.HasNotesOnly && string.IsNullOrWhiteSpace(session.Note))
+                continue;
+
+            filtered.Add(session);
+        }
+
+        var allowMerge = !criteria.IsActive;
+        var result = new List<SessionLedgerEntry>(filtered.Count);
+        for (int i = 0; i < filtered.Count; i++)
+        {
+            var current = filtered[i];
+            Session? targetPrevious = null;
+            if (allowMerge && !current.IsOpen && i + 1 < filtered.Count && !filtered[i + 1].IsOpen)
+                targetPrevious = filtered[i + 1];
+
+            result.Add(new SessionLedgerEntry(
+                current,
+                CanMergeWithPrevious: targetPrevious is not null,
+                MergeTargetPrevious: targetPrevious));
+        }
+
+        return result;
+    }
+}

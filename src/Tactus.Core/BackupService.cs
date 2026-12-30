@@ -125,12 +125,12 @@ public sealed class BackupService
                     INSERT INTO Games (
                         Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                         ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                        InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
+                        InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
                     )
                     VALUES (
                         @id, @displayName, @exePath, @exeName, @titleRegex, @developer,
                         @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
-                        @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode, @completedAt
+                        @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode, @completedAt, @personalRating
                     );
                     """;
                 insertGame.Parameters.AddWithValue("@id", game.Id);
@@ -273,6 +273,8 @@ public sealed class BackupService
                 throw new InvalidDataException($"Game {game.Id} has negative ManualOffsetSeconds.");
             if (game.InstallSizeBytes is < 0)
                 throw new InvalidDataException($"Game {game.Id} has negative InstallSizeBytes.");
+            if (game.PersonalRating is < 1 or > 10)
+                throw new InvalidDataException($"Game {game.Id} has invalid PersonalRating {game.PersonalRating}.");
 
             if (!string.IsNullOrWhiteSpace(game.TitleRegex))
             {
@@ -357,7 +359,7 @@ public sealed class BackupService
         }
     }
 
-    public void ExportCompleteBackupZip(string destinationZipPath, string dataDirectory, string appVersion = "0.6.0-dev")
+    public void ExportCompleteBackupZip(string destinationZipPath, string dataDirectory, string appVersion = "0.7.0-dev")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationZipPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);

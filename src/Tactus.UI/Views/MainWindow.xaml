@@ -860,6 +860,7 @@
 
                         <controls:GameDossierView x:Name="GameDossierControl"
                                                   Visibility="{Binding IsDossierVisible, Converter={StaticResource BoolToVis}}"
+                                                  LaunchGameRequested="LaunchGame_Click"
                                                   SetCustomIconRequested="SetCustomIcon_Click"
                                                   EditRuleRequested="EditRuleButton_Click"
                                                   RelocateFolderRequested="RelocateFolder_Click"

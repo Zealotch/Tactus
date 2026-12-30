@@ -299,6 +299,12 @@ public partial class MainWindow : Window
     private async void OnboardingRunningProcesses_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(1);
     private async void OnboardingEmulatorRegex_Click(object sender, RoutedEventArgs e) => await OpenAddGamesDialogAsync(2);
 
+    private void LaunchGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.TryLaunchSelectedGame(out var error) && !string.IsNullOrWhiteSpace(error))
+            TactusMessageDialog.ShowError(this, "Launch Failed", $"Could not launch game:\n{error}");
+    }
+
     private async void SetCustomIcon_Click(object sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedGameItem is null)

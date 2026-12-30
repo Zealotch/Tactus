@@ -195,7 +195,7 @@ public sealed class V05FeaturesTests : IDisposable
     [Fact]
     public void TrackingOverlaySetting_DefaultsToTrue_AndPersistsAcrossReopen()
     {
-        Assert.Equal(7, _db.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, _db.GetSchemaVersion());
         Assert.True(_db.IsTrackingOverlayEnabled());
 
         _db.SetTrackingOverlayEnabled(false);

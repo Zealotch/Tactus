@@ -116,7 +116,7 @@ public sealed partial class TactusDb
             ? """
               SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
                      g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
-                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc,
+                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc, g.PersonalRating,
                      COALESCE(SUM(CASE WHEN s.IsOpen = 0 THEN s.DurationSeconds ELSE 0 END), 0),
                      MAX(s.EndedAtUtc),
                      COALESCE(MAX(s.IsOpen), 0)
@@ -128,7 +128,7 @@ public sealed partial class TactusDb
             : """
               SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
                      g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
-                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc,
+                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc, g.PersonalRating,
                      COALESCE(SUM(CASE WHEN s.IsOpen = 0 THEN s.DurationSeconds ELSE 0 END), 0),
                      MAX(s.EndedAtUtc),
                      COALESCE(MAX(s.IsOpen), 0)
@@ -144,10 +144,10 @@ public sealed partial class TactusDb
         while (reader.Read())
         {
             var game = ReadGame(reader);
-            var closedRecorded = reader.GetInt64(18);
-            var isPlaying = reader.GetInt64(20) != 0;
+            var closedRecorded = reader.GetInt64(19);
+            var isPlaying = reader.GetInt64(21) != 0;
             var openRecorded = openSecondsByGame.TryGetValue(game.Id, out var o) ? o : 0L;
-            var lastPlayed = reader.IsDBNull(19) ? (DateTimeOffset?)null : ParseUtc(reader.GetString(19));
+            var lastPlayed = reader.IsDBNull(20) ? (DateTimeOffset?)null : ParseUtc(reader.GetString(20));
             if (isPlaying && liveNowUtc.HasValue && (!lastPlayed.HasValue || liveNowUtc.Value > lastPlayed.Value))
                 lastPlayed = liveNowUtc.Value;
 
@@ -937,6 +937,138 @@ public sealed partial class TactusDb
         return result;
     }
 
+    public LibraryBreakdownSummary GetLibraryBreakdowns(
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null)
+    {
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var includeHiddenParam = includeHidden ? 1L : 0L;
 
+        using var conn = OpenConnection();
+
+        var games = new Dictionary<long, (GameStatus Status, string TagsCsv, long TotalSeconds)>();
+        using (var gamesCmd = conn.CreateCommand())
+        {
+            gamesCmd.CommandText = """
+                SELECT Id, Status, TagsCsv, ManualOffsetSeconds
+                FROM Games
+                WHERE (@includeHidden = 1 OR IsHidden = 0);
+                """;
+            gamesCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = gamesCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var id = reader.GetInt64(0);
+                var status = EnumStorage.ParseGameStatus(reader.GetString(1));
+                var tagsCsv = reader.GetString(2);
+                var offset = reader.GetInt64(3);
+                games[id] = (status, tagsCsv, offset);
+            }
+        }
+
+        using (var sessCmd = conn.CreateCommand())
+        {
+            sessCmd.CommandText = """
+                SELECT s.GameId, s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+                FROM Sessions s
+                INNER JOIN Games g ON g.Id = s.GameId
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0);
+                """;
+            sessCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = sessCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var gameId = reader.GetInt64(0);
+                if (!games.TryGetValue(gameId, out var acc))
+                    continue;
+
+                var startedUtc = ParseUtc(reader.GetString(1));
+                var stored = reader.GetInt64(2);
+                var isOpen = reader.GetInt64(3) != 0;
+                var duration = GetEffectiveSessionDurationSeconds(stored, startedUtc, isOpen, nowUtc);
+                games[gameId] = (acc.Status, acc.TagsCsv, acc.TotalSeconds + duration);
+            }
+        }
+
+        long totalPlaytimeSeconds = 0;
+        var statusBuckets = new Dictionary<GameStatus, (int Count, long Seconds)>();
+        var tagBuckets = new Dictionary<string, (string Label, int Count, long Seconds)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (_, info) in games)
+        {
+            totalPlaytimeSeconds += info.TotalSeconds;
+
+            if (statusBuckets.TryGetValue(info.Status, out var sb))
+                statusBuckets[info.Status] = (sb.Count + 1, sb.Seconds + info.TotalSeconds);
+            else
+                statusBuckets[info.Status] = (1, info.TotalSeconds);
+
+            var parsedTags = LibraryFilter.ParseTags(info.TagsCsv);
+            foreach (var tag in parsedTags)
+            {
+                if (tagBuckets.TryGetValue(tag, out var tb))
+                    tagBuckets[tag] = (tb.Label, tb.Count + 1, tb.Seconds + info.TotalSeconds);
+                else
+                    tagBuckets[tag] = (tag, 1, info.TotalSeconds);
+            }
+        }
+
+        var orderedStatuses = statusBuckets
+            .OrderByDescending(static kvp => kvp.Value.Seconds)
+            .ThenByDescending(static kvp => kvp.Value.Count)
+            .ThenBy(static kvp => kvp.Key.ToDbString(), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        long maxStatusSeconds = orderedStatuses.Count > 0 ? orderedStatuses[0].Value.Seconds : 0;
+        var byStatus = new List<BreakdownEntry>(orderedStatuses.Count);
+        foreach (var (status, agg) in orderedStatuses)
+        {
+            var label = status switch
+            {
+                GameStatus.OnHold => "On Hold",
+                _ => status.ToDbString()
+            };
+            byStatus.Add(new BreakdownEntry
+            {
+                Key = status.ToDbString(),
+                Label = label,
+                GameCount = agg.Count,
+                TotalSeconds = agg.Seconds,
+                SharePercent = totalPlaytimeSeconds > 0 ? (double)agg.Seconds * 100.0 / totalPlaytimeSeconds : 0.0,
+                BarRatio = maxStatusSeconds > 0 ? (double)agg.Seconds / maxStatusSeconds : 0.0
+            });
+        }
+
+        var orderedTags = tagBuckets.Values
+            .OrderByDescending(static x => x.Seconds)
+            .ThenByDescending(static x => x.Count)
+            .ThenBy(static x => x.Label, StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
+
+        long maxTagSeconds = orderedTags.Count > 0 ? orderedTags[0].Seconds : 0;
+        var byTag = new List<BreakdownEntry>(orderedTags.Count);
+        foreach (var agg in orderedTags)
+        {
+            byTag.Add(new BreakdownEntry
+            {
+                Key = agg.Label,
+                Label = agg.Label,
+                GameCount = agg.Count,
+                TotalSeconds = agg.Seconds,
+                SharePercent = totalPlaytimeSeconds > 0 ? (double)agg.Seconds * 100.0 / totalPlaytimeSeconds : 0.0,
+                BarRatio = maxTagSeconds > 0 ? (double)agg.Seconds / maxTagSeconds : 0.0
+            });
+        }
+
+        return new LibraryBreakdownSummary
+        {
+            TotalPlaytimeSeconds = totalPlaytimeSeconds,
+            ByStatus = byStatus,
+            ByTag = byTag
+        };
+    }
 
 }

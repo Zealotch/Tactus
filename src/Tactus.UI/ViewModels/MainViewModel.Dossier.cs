@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -45,6 +46,48 @@ public sealed partial class MainViewModel
                 MarkDirty();
         }
     }
+
+    public RatingOption EditPersonalRating
+    {
+        get => _editPersonalRating;
+        set
+        {
+            var next = value ?? RatingOptions[0];
+            if (SetProperty(ref _editPersonalRating, next))
+                MarkDirty();
+        }
+    }
+
+    public SessionYearFilterOption SelectedSessionYearFilter
+    {
+        get => _selectedSessionYearFilter;
+        set
+        {
+            var next = value ?? (SessionYearFilterOptions.Count > 0 ? SessionYearFilterOptions[0] : new SessionYearFilterOption(null, "All Years"));
+            if (SetProperty(ref _selectedSessionYearFilter, next))
+                OnSessionLedgerFilterChanged();
+        }
+    }
+
+    public bool SessionFilterHasNotesOnly
+    {
+        get => _sessionFilterHasNotesOnly;
+        set
+        {
+            if (SetProperty(ref _sessionFilterHasNotesOnly, value))
+                OnSessionLedgerFilterChanged();
+        }
+    }
+
+    public bool HasSessionYearFilter
+    {
+        get => _hasSessionYearFilter;
+        private set => SetProperty(ref _hasSessionYearFilter, value);
+    }
+
+    public bool IsSessionLedgerFilterActive => _selectedSessionYearFilter.Year.HasValue || _sessionFilterHasNotesOnly;
+    public bool ShowEmptySessionsMessage => _totalSessionCount == 0;
+    public bool ShowFilteredEmptySessionsMessage => _totalSessionCount > 0 && IsSessionLedgerFilterActive && RecentSessions.Count == 0;
 
     public string EditTagsCsv
     {
@@ -125,12 +168,14 @@ public sealed partial class MainViewModel
                 NotifySessionPaginationChanged();
         }
     }
-    public int RemainingSessionCount => Math.Max(0, _totalSessionCount - RecentSessions.Count);
-    public bool HasMoreSessions => RemainingSessionCount > 0;
+    public int RemainingSessionCount => Math.Max(0, _totalSessionCount - _loadedSessions.Count);
+    public bool HasMoreSessions => !IsSessionLedgerFilterActive && RemainingSessionCount > 0;
     public string LoadMoreSessionsText => $"Load {SessionPageSize} more ({RemainingSessionCount} remaining)";
-    public string SessionLedgerCountText => RecentSessions.Count < _totalSessionCount
-        ? $"{RecentSessions.Count} / {_totalSessionCount}"
-        : $"{_totalSessionCount} TOTAL";
+    public string SessionLedgerCountText => IsSessionLedgerFilterActive
+        ? $"{RecentSessions.Count} / {_totalSessionCount} SHOWN"
+        : RecentSessions.Count < _totalSessionCount
+            ? $"{RecentSessions.Count} / {_totalSessionCount}"
+            : $"{_totalSessionCount} TOTAL";
     public string AverageSessionText { get => _averageSessionText; private set => SetProperty(ref _averageSessionText, value); }
     public string LongestSessionText { get => _longestSessionText; private set => SetProperty(ref _longestSessionText, value); }
     public string Last7DaysText { get => _last7DaysText; private set => SetProperty(ref _last7DaysText, value); }
@@ -203,6 +248,10 @@ public sealed partial class MainViewModel
     public bool IsSelectedRulePathBroken => !IsSelectedTrackingPaused && _selectedRuleHealth.IsBroken;
     public string BrokenRuleWarningText { get => _brokenRuleWarningText; private set => SetProperty(ref _brokenRuleWarningText, value); }
     public string? BrokenRuleTooltip { get => _brokenRuleTooltip; private set => SetProperty(ref _brokenRuleTooltip, value); }
+    public bool CanLaunchGame => HasSelectedGame && !string.IsNullOrWhiteSpace(_launchExecutablePath);
+    public string LaunchGameToolTip => CanLaunchGame && SelectedGameItem is not null
+        ? $"Launch {SelectedGameItem.DisplayName}"
+        : "No valid executable path linked";
     public bool HasExePath
     {
         get => _hasExePath;
@@ -252,6 +301,30 @@ public sealed partial class MainViewModel
         _detailCts = cts;
         var token = cts.Token;
 
+        var isDifferentGame = _loadedSessionsGameId != game.Id;
+        _loadedSessionsGameId = game.Id;
+        if (isDifferentGame)
+        {
+            _suppressSessionFilterReload = true;
+            try
+            {
+                _isAllSessionsLoadedForCurrentGame = false;
+                var allOpt = new SessionYearFilterOption(null, "All Years");
+                SessionYearFilterOptions.Clear();
+                SessionYearFilterOptions.Add(allOpt);
+                _selectedSessionYearFilter = allOpt;
+                _sessionFilterHasNotesOnly = false;
+                HasSessionYearFilter = false;
+                OnPropertyChanged(nameof(SelectedSessionYearFilter));
+                OnPropertyChanged(nameof(SessionFilterHasNotesOnly));
+                OnPropertyChanged(nameof(IsSessionLedgerFilterActive));
+            }
+            finally
+            {
+                _suppressSessionFilterReload = false;
+            }
+        }
+
         _isLoadingDetail = true;
         try
         {
@@ -259,6 +332,7 @@ public sealed partial class MainViewModel
             EditDisplayName = game.DisplayName;
             EditDeveloper = game.Developer ?? string.Empty;
             EditStatus = game.Status;
+            EditPersonalRating = FindRatingOption(game.PersonalRating);
             EditTagsCsv = game.TagsCsv;
             EditManualOffsetHours = (game.ManualOffsetSeconds / 3600).ToString();
             EditManualOffsetMinutes = ((game.ManualOffsetSeconds % 3600) / 60).ToString();
@@ -293,20 +367,25 @@ public sealed partial class MainViewModel
         }
 
         var fetchLimit = Math.Max(SessionPageSize, minSessionLimit ?? SessionPageSize);
+        var loadAllForFilter = IsSessionLedgerFilterActive;
 
         try
         {
-            var (stats, sessions, weeklyActivity, rules, ruleHealth, openSessions, snapshotUtc) = await Task.Run(() =>
+            var (stats, sessions, availableYears, weeklyActivity, rules, ruleHealth, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var nowUtc = DateTimeOffset.UtcNow;
                 var detailStats = _db.GetGameDetailStats(game.Id, nowUtc);
-                var recent = _db.GetSessionsForGame(game.Id, limit: fetchLimit, offset: 0);
+                var effectiveLimit = loadAllForFilter
+                    ? Math.Max(fetchLimit, Math.Max(detailStats.SessionCount, SessionPageSize))
+                    : fetchLimit;
+                var recent = _db.GetSessionsForGame(game.Id, limit: effectiveLimit, offset: 0);
+                var years = _db.GetSessionYearsForGame(game.Id);
                 var weekly = _db.GetGameWeeklyActivity(game.Id, weeks: 12, utcNow: nowUtc);
                 var gameRules = _db.GetRulesForGame(game.Id);
                 var health = RuleHealthChecker.EvaluateGameRuleHealth(gameRules);
                 var open = _db.GetOpenSessions().ToList();
-                return (detailStats, recent, weekly, gameRules, health, open, nowUtc);
+                return (detailStats, recent, years, weekly, gameRules, health, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
@@ -348,6 +427,8 @@ public sealed partial class MainViewModel
             _loadedSessions.Clear();
             _loadedSessions.AddRange(sessions);
             _totalSessionCount = stats.SessionCount;
+            _isAllSessionsLoadedForCurrentGame = _loadedSessions.Count >= _totalSessionCount;
+            RebuildSessionYearFilterOptions(availableYears);
             RebuildRecentSessions();
             PopulateWeeklyActivity(weeklyActivity);
             OnPropertyChanged(nameof(TotalSessionCount));
@@ -563,19 +644,134 @@ public sealed partial class MainViewModel
     private void RebuildRecentSessions()
     {
         RecentSessions.Clear();
-        long maxDuration = _loadedSessions.Count > 0 ? _loadedSessions.Max(s => s.DurationSeconds) : 0;
-        var items = new List<SessionItemViewModel>(_loadedSessions.Count);
-        foreach (var session in _loadedSessions)
-            items.Add(new SessionItemViewModel(session, maxDuration));
+        var criteria = new SessionLedgerFilterCriteria(
+            YearLocal: _selectedSessionYearFilter.Year,
+            HasNotesOnly: _sessionFilterHasNotesOnly);
 
-        for (int i = 0; i < items.Count - 1; i++)
+        var evaluated = SessionLedgerFilter.FilterAndEvaluateMerge(_loadedSessions, criteria);
+        long maxDuration = evaluated.Count > 0 ? evaluated.Max(e => e.Session.DurationSeconds) : 0;
+
+        var items = new List<SessionItemViewModel>(evaluated.Count);
+        foreach (var entry in evaluated)
+            items.Add(new SessionItemViewModel(entry.Session, maxDuration));
+
+        for (int i = 0; i < evaluated.Count; i++)
         {
-            if (!items[i].IsOpen && !items[i + 1].IsOpen)
+            if (evaluated[i].CanMergeWithPrevious && i + 1 < items.Count)
                 items[i].SetMergeTarget(items[i + 1]);
         }
 
         foreach (var item in items)
             RecentSessions.Add(item);
+
+        OnPropertyChanged(nameof(IsSessionLedgerFilterActive));
+        OnPropertyChanged(nameof(ShowEmptySessionsMessage));
+        OnPropertyChanged(nameof(ShowFilteredEmptySessionsMessage));
+    }
+
+    private void RebuildSessionYearFilterOptions(IReadOnlyList<int> years)
+    {
+        _suppressSessionFilterReload = true;
+        try
+        {
+            var previousYear = _selectedSessionYearFilter.Year;
+            var allOption = new SessionYearFilterOption(null, "All Years");
+            SessionYearFilterOptions.Clear();
+            SessionYearFilterOptions.Add(allOption);
+
+            SessionYearFilterOption? restored = null;
+            foreach (var year in years)
+            {
+                var opt = new SessionYearFilterOption(year, year.ToString(CultureInfo.InvariantCulture));
+                SessionYearFilterOptions.Add(opt);
+                if (previousYear.HasValue && previousYear.Value == year)
+                    restored = opt;
+            }
+
+            _selectedSessionYearFilter = restored ?? allOption;
+            HasSessionYearFilter = years.Count > 1;
+            OnPropertyChanged(nameof(SelectedSessionYearFilter));
+            OnPropertyChanged(nameof(IsSessionLedgerFilterActive));
+        }
+        finally
+        {
+            _suppressSessionFilterReload = false;
+        }
+    }
+
+    private void OnSessionLedgerFilterChanged()
+    {
+        if (_suppressSessionFilterReload)
+            return;
+
+        if (IsSessionLedgerFilterActive &&
+            !_isAllSessionsLoadedForCurrentGame &&
+            SelectedGameItem is not null &&
+            _totalSessionCount > _loadedSessions.Count)
+        {
+            _ = EnsureAllSessionsLoadedForFilterAsync(SelectedGameItem.Id);
+            return;
+        }
+
+        RebuildRecentSessions();
+        NotifySessionPaginationChanged();
+    }
+
+    private async Task EnsureAllSessionsLoadedForFilterAsync(long gameId)
+    {
+        try
+        {
+            var allSessions = await Task.Run(() =>
+                _db.GetSessionsForGame(gameId, limit: Math.Max(_totalSessionCount, 10000), offset: 0));
+            if (SelectedGameItem?.Id != gameId)
+                return;
+
+            _loadedSessions.Clear();
+            _loadedSessions.AddRange(allSessions);
+            _totalSessionCount = Math.Max(_totalSessionCount, _loadedSessions.Count);
+            _isAllSessionsLoadedForCurrentGame = true;
+            RebuildRecentSessions();
+            NotifySessionPaginationChanged();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to filter sessions: {ex.Message}";
+        }
+    }
+
+    private void ResetSessionFilters()
+    {
+        _suppressSessionFilterReload = true;
+        try
+        {
+            _selectedSessionYearFilter = SessionYearFilterOptions.Count > 0
+                ? SessionYearFilterOptions[0]
+                : new SessionYearFilterOption(null, "All Years");
+            _sessionFilterHasNotesOnly = false;
+            OnPropertyChanged(nameof(SelectedSessionYearFilter));
+            OnPropertyChanged(nameof(SessionFilterHasNotesOnly));
+        }
+        finally
+        {
+            _suppressSessionFilterReload = false;
+        }
+
+        RebuildRecentSessions();
+        NotifySessionPaginationChanged();
+    }
+
+    private RatingOption FindRatingOption(int? rating)
+    {
+        if (!rating.HasValue)
+            return RatingOptions[0];
+
+        foreach (var opt in RatingOptions)
+        {
+            if (opt.Value == rating.Value)
+                return opt;
+        }
+
+        return RatingOptions[0];
     }
 
     private void PopulateWeeklyActivity(IReadOnlyList<WeeklyActivityEntry> entries)
@@ -601,12 +797,17 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(HasMoreSessions));
         OnPropertyChanged(nameof(LoadMoreSessionsText));
         OnPropertyChanged(nameof(SessionLedgerCountText));
+        OnPropertyChanged(nameof(IsSessionLedgerFilterActive));
+        OnPropertyChanged(nameof(ShowEmptySessionsMessage));
+        OnPropertyChanged(nameof(ShowFilteredEmptySessionsMessage));
         LoadMoreSessionsCommand.RaiseCanExecuteChanged();
     }
 
     private void ClearDetail()
     {
         _detailCts?.Cancel();
+        _loadedSessionsGameId = null;
+        _isAllSessionsLoadedForCurrentGame = false;
         _isLoadingDetail = true;
         try
         {
@@ -614,6 +815,7 @@ public sealed partial class MainViewModel
             EditDisplayName = string.Empty;
             EditDeveloper = string.Empty;
             EditStatus = GameStatus.None;
+            EditPersonalRating = RatingOptions[0];
             EditTagsCsv = string.Empty;
             EditManualOffsetHours = "0";
             EditManualOffsetMinutes = "0";
@@ -688,6 +890,7 @@ public sealed partial class MainViewModel
             EditDisplayName = game.DisplayName;
             EditDeveloper = game.Developer ?? string.Empty;
             EditStatus = game.Status;
+            EditPersonalRating = FindRatingOption(game.PersonalRating);
             EditTagsCsv = game.TagsCsv;
             EditManualOffsetHours = (game.ManualOffsetSeconds / 3600).ToString();
             EditManualOffsetMinutes = ((game.ManualOffsetSeconds % 3600) / 60).ToString();
@@ -744,6 +947,7 @@ public sealed partial class MainViewModel
             DisplayName = trimmedName,
             Developer = string.IsNullOrWhiteSpace(EditDeveloper) ? null : EditDeveloper.Trim(),
             Status = EditStatus,
+            PersonalRating = EditPersonalRating.Value,
             TagsCsv = EditTagsCsv.Trim(),
             ManualOffsetSeconds = offsetSeconds,
             IsHidden = EditIsHidden,
@@ -892,7 +1096,45 @@ public sealed partial class MainViewModel
             BrokenRuleTooltip = null;
         }
 
+        _launchExecutablePath = RuleHealthChecker.ResolveLaunchExecutablePath(rules);
         OnPropertyChanged(nameof(IsSelectedRulePathBroken));
+        OnPropertyChanged(nameof(CanLaunchGame));
+        OnPropertyChanged(nameof(LaunchGameToolTip));
+    }
+
+    public bool TryLaunchSelectedGame(out string? errorMessage)
+    {
+        errorMessage = null;
+        if (SelectedGameItem is null ||
+            string.IsNullOrWhiteSpace(_launchExecutablePath) ||
+            !File.Exists(_launchExecutablePath))
+        {
+            errorMessage = "No valid executable path linked.";
+            return false;
+        }
+
+        var exePath = _launchExecutablePath;
+        var displayName = SelectedGameItem.DisplayName;
+        try
+        {
+            var workingDir = Path.GetDirectoryName(exePath) ?? string.Empty;
+            using var _ = Process.Start(new ProcessStartInfo(exePath)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = workingDir
+            });
+            ShowToast($"Launching {displayName}...");
+            return true;
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            return false;
+        }
     }
 
     public async Task SetCustomIconAsync(string sourceImagePath)

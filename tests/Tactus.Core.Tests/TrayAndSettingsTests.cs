@@ -54,11 +54,11 @@ public sealed class TrayAndSettingsTests : IDisposable
 
         using var migratedDb = new TactusDb(dbPath);
         migratedDb.Initialize();
-        Assert.Equal(7, migratedDb.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, migratedDb.GetSchemaVersion());
         Assert.False(migratedDb.IsGlobalTrackingPaused());
 
         migratedDb.Initialize();
-        Assert.Equal(7, migratedDb.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, migratedDb.GetSchemaVersion());
 
         var games = migratedDb.GetAllGames(includeHidden: true);
         var game = Assert.Single(games);

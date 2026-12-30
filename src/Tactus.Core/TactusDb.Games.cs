@@ -24,12 +24,12 @@ public sealed partial class TactusDb
                 INSERT INTO Games (
                     DisplayName, ExePath, ExeName, TitleRegex, Developer,
                     ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                    InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
+                    InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
                 )
                 VALUES (
                     @displayName, @exePath, @exeName, @titleRegex, @developer,
                     @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
-                    @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode, @completedAt
+                    @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode, @completedAt, @personalRating
                 );
                 SELECT last_insert_rowid();
                 """;
@@ -99,7 +99,8 @@ public sealed partial class TactusDb
                     InstallSizeUpdatedAtUtc = @installSizeUpdatedAt,
                     IsTrackingPaused = @isTrackingPaused,
                     MatchMode = @matchMode,
-                    CompletedAtUtc = @completedAt
+                    CompletedAtUtc = @completedAt,
+                    PersonalRating = @personalRating
                 WHERE Id = @id;
                 """;
             cmd.Parameters.AddWithValue("@id", game.Id);
@@ -202,6 +203,8 @@ public sealed partial class TactusDb
             throw new ArgumentOutOfRangeException(nameof(game), "ManualOffsetSeconds cannot be negative.");
         if (game.InstallSizeBytes is < 0)
             throw new ArgumentOutOfRangeException(nameof(game), "InstallSizeBytes cannot be negative.");
+        if (game.PersonalRating is < 1 or > 10)
+            throw new ArgumentOutOfRangeException(nameof(game), "PersonalRating must be between 1 and 10.");
 
         var (normalizedPath, normalizedExeName, titleRegex, effectiveMode) = ValidateAndNormalizeRule(
             game.ExePath,
@@ -923,7 +926,7 @@ public sealed partial class TactusDb
         cmd.CommandText = """
             SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                    ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                   InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
+                   InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
             FROM Games
             WHERE Id = @id;
             """;
@@ -946,14 +949,14 @@ public sealed partial class TactusDb
             ? """
               SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                      ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
+                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
               FROM Games
               ORDER BY Id ASC;
               """
             : """
               SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                      ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc
+                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
               FROM Games
               WHERE IsHidden = 0
               ORDER BY Id ASC;
@@ -1058,6 +1061,7 @@ public sealed partial class TactusDb
         cmd.Parameters.AddWithValue("@isTrackingPaused", game.IsTrackingPaused ? 1L : 0L);
         cmd.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
         cmd.Parameters.AddWithValue("@completedAt", completedAtUtc.HasValue ? FormatUtc(completedAtUtc.Value) : DBNull.Value);
+        cmd.Parameters.AddWithValue("@personalRating", (object?)game.PersonalRating ?? DBNull.Value);
         if (createdAtUtc.HasValue)
             cmd.Parameters.AddWithValue("@createdAt", FormatUtc(createdAtUtc.Value));
     }
@@ -1082,7 +1086,8 @@ public sealed partial class TactusDb
         InstallSizeUpdatedAtUtc = reader.IsDBNull(14) ? null : ParseUtc(reader.GetString(14)),
         IsTrackingPaused = reader.GetInt64(15) != 0,
         MatchMode = EnumStorage.ParseRuleMatchMode(reader.GetString(16)),
-        CompletedAtUtc = reader.IsDBNull(17) ? null : ParseUtc(reader.GetString(17))
+        CompletedAtUtc = reader.IsDBNull(17) ? null : ParseUtc(reader.GetString(17)),
+        PersonalRating = reader.IsDBNull(18) ? null : (int)reader.GetInt64(18)
     };
 
     private static GameRule ReadGameRule(SqliteDataReader reader) => new()

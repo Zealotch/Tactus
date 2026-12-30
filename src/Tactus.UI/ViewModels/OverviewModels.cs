@@ -312,3 +312,33 @@ public sealed class WeeklyActivityBarViewModel
     public bool HasActivity { get; }
     public string ToolTipText { get; }
 }
+
+public sealed class BreakdownItemViewModel
+{
+    public BreakdownItemViewModel(BreakdownEntry entry)
+    {
+        Key = entry.Key;
+        Label = entry.Label;
+        GameCount = entry.GameCount;
+        GameCountText = entry.GameCount == 1 ? "1 game" : $"{entry.GameCount} games";
+        DurationText = Formatters.FormatDuration(entry.TotalSeconds);
+        HasPlaytime = entry.TotalSeconds > 0;
+        SharePercentText = entry.SharePercent <= 0
+            ? "0%"
+            : entry.SharePercent < 0.5
+                ? "<1%"
+                : $"{Math.Round(entry.SharePercent):0}%";
+        BarRatio = entry.BarRatio > 0 ? Math.Clamp(entry.BarRatio, 0.04, 1.0) : 0.0;
+        ToolTipText = $"{entry.Label} • {GameCountText} • {DurationText} ({SharePercentText}) — Click to filter library";
+    }
+
+    public string Key { get; }
+    public string Label { get; }
+    public int GameCount { get; }
+    public string GameCountText { get; }
+    public string DurationText { get; }
+    public bool HasPlaytime { get; }
+    public string SharePercentText { get; }
+    public double BarRatio { get; }
+    public string ToolTipText { get; }
+}

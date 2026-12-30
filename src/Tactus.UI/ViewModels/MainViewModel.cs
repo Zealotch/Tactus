@@ -39,6 +39,16 @@ public sealed record TagFilterOption(string? Value, string Label)
     public override string ToString() => Label;
 }
 
+public sealed record RatingOption(int? Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed record SessionYearFilterOption(int? Year, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public sealed class GameListItemViewModel : ObservableObject
 {
     private BitmapSource? _icon;
@@ -215,6 +225,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private List<GameListItemViewModel> _allGames = [];
     private List<Session> _activeOpenSessions = [];
     private readonly List<Session> _loadedSessions = [];
+    private long? _loadedSessionsGameId;
+    private bool _isAllSessionsLoadedForCurrentGame;
+    private bool _suppressSessionFilterReload;
+    private SessionYearFilterOption _selectedSessionYearFilter = new(null, "All Years");
+    private bool _sessionFilterHasNotesOnly;
+    private bool _hasSessionYearFilter;
     private int _totalSessionCount;
     private GameListItemViewModel? _selectedGameItem;
     private bool _isOverviewSelected;
@@ -275,6 +291,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _editDisplayName = string.Empty;
     private string _editDeveloper = string.Empty;
     private GameStatus _editStatus = GameStatus.None;
+    private RatingOption _editPersonalRating = new(null, "—");
     private string _editTagsCsv = string.Empty;
     private string _editManualOffsetHours = "0";
     private string _editManualOffsetMinutes = "0";
@@ -314,6 +331,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private RuleHealthReport _selectedRuleHealth = RuleHealthReport.EmptyHealthy;
     private string _brokenRuleWarningText = string.Empty;
     private string? _brokenRuleTooltip;
+    private string? _launchExecutablePath;
 
     private string _folderSizeText = "Not calculated";
     private string _calculateFolderSizeButtonText = "Calculate";
@@ -369,6 +387,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             new StatusFilterOption(GameStatus.Endless, "Endless"),
             new StatusFilterOption(GameStatus.None, "None")
         ];
+        RatingOptions =
+        [
+            new RatingOption(null, "—"),
+            new RatingOption(10, "10"),
+            new RatingOption(9, "9"),
+            new RatingOption(8, "8"),
+            new RatingOption(7, "7"),
+            new RatingOption(6, "6"),
+            new RatingOption(5, "5"),
+            new RatingOption(4, "4"),
+            new RatingOption(3, "3"),
+            new RatingOption(2, "2"),
+            new RatingOption(1, "1")
+        ];
+        _editPersonalRating = RatingOptions[0];
+        SessionYearFilterOptions.Add(_selectedSessionYearFilter);
         _selectedStatusFilter = StatusFilterOptions[0];
         _selectedTagFilter = new TagFilterOption(null, "No tags yet");
         AvailableTagFilters.Add(_selectedTagFilter);
@@ -400,6 +434,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StepRecapNextCommand = new RelayCommand(StepRecapNext, () => CanStepRecapNext);
         JumpToGameCommand = new RelayCommand(JumpToGameParameter);
         FilterByTagCommand = new RelayCommand(FilterByTag);
+        FilterLibraryByStatusCommand = new RelayCommand(FilterLibraryByStatus);
+        FilterLibraryByTagCommand = new RelayCommand(FilterLibraryByTag);
+        ToggleSessionHasNotesFilterCommand = new RelayCommand(() => SessionFilterHasNotesOnly = !SessionFilterHasNotesOnly);
+        ResetSessionFilterCommand = new RelayCommand(ResetSessionFilters);
 
         _liveTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -423,17 +461,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<GameListItemViewModel> FilteredGames { get; } = [];
     public ObservableCollection<TagFilterOption> AvailableTagFilters { get; } = [];
+    public ObservableCollection<SessionYearFilterOption> SessionYearFilterOptions { get; } = [];
     public ObservableCollection<SessionItemViewModel> RecentSessions { get; } = [];
     public ObservableCollection<WeeklyActivityBarViewModel> SelectedGameWeeklyActivity { get; } = [];
     public ObservableCollection<string> SelectedGameTags { get; } = [];
     public ObservableCollection<HeatmapWeekColumnViewModel> HeatmapWeeks { get; } = [];
     public ObservableCollection<TopGameItemViewModel> OverviewTopGames { get; } = [];
     public ObservableCollection<RecentActivityItemViewModel> OverviewRecentActivity { get; } = [];
+    public ObservableCollection<BreakdownItemViewModel> OverviewStatusBreakdowns { get; } = [];
+    public ObservableCollection<BreakdownItemViewModel> OverviewTagBreakdowns { get; } = [];
     public ObservableCollection<WeekdayBarItemViewModel> RecapWeekdays { get; } = [];
     public ObservableCollection<HourlyBarItemViewModel> RecapHours { get; } = [];
     public ObservableCollection<TopGameItemViewModel> RecapTopGames { get; } = [];
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
+    public IReadOnlyList<RatingOption> RatingOptions { get; }
     public IReadOnlyList<GameSortOption> SortOptions { get; } = Enum.GetValues<GameSortOption>();
     public IReadOnlyList<StatusFilterOption> StatusFilterOptions { get; }
 
@@ -464,6 +506,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand StepRecapNextCommand { get; }
     public RelayCommand JumpToGameCommand { get; }
     public RelayCommand FilterByTagCommand { get; }
+    public RelayCommand FilterLibraryByStatusCommand { get; }
+    public RelayCommand FilterLibraryByTagCommand { get; }
+    public RelayCommand ToggleSessionHasNotesFilterCommand { get; }
+    public RelayCommand ResetSessionFilterCommand { get; }
 
     public GameListItemViewModel? SelectedGameItem
     {

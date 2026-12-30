@@ -72,4 +72,29 @@ public static class RuleHealthChecker
 
         return new RuleHealthReport(status, checkedCount, missingPaths.Count, missingPaths);
     }
+
+    public static string? ResolveLaunchExecutablePath(
+        IEnumerable<GameRule> rules,
+        Func<string, bool>? fileExists = null)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+
+        var checkFile = fileExists ?? File.Exists;
+        foreach (var rule in rules)
+        {
+            if (rule.MatchMode != RuleMatchMode.Executable)
+                continue;
+
+            if (!string.IsNullOrWhiteSpace(rule.TitleRegex))
+                continue;
+
+            if (string.IsNullOrWhiteSpace(rule.ExePath) || !Path.IsPathRooted(rule.ExePath))
+                continue;
+
+            if (checkFile(rule.ExePath))
+                return rule.ExePath;
+        }
+
+        return null;
+    }
 }

@@ -468,6 +468,26 @@ public sealed partial class TactusDb
     public IReadOnlyList<Session> GetRecentSessions(long gameId, int limit = 20) =>
         GetSessionsForGame(gameId, limit, offset: 0);
 
+    public IReadOnlyList<int> GetSessionYearsForGame(long gameId, TimeZoneInfo? localTimeZone = null)
+    {
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var years = new HashSet<int>();
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT StartedAtUtc FROM Sessions WHERE GameId = @gameId;";
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var startedUtc = ParseUtc(reader.GetString(0));
+            years.Add(TimeZoneInfo.ConvertTime(startedUtc, tz).Year);
+        }
+
+        return years.OrderByDescending(static y => y).ToList();
+    }
+
 
     public IReadOnlyList<Session> GetOpenSessions()
     {
