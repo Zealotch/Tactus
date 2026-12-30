@@ -1,0 +1,1152 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows.Media.Imaging;
+using Tactus.Core;
+using Tactus.UI.Services;
+
+namespace Tactus.UI.ViewModels;
+
+public sealed partial class MainViewModel
+{
+    public BitmapSource? DetailIcon
+    {
+        get => _detailIcon;
+        private set => SetProperty(ref _detailIcon, value);
+    }
+
+    public string EditDisplayName
+    {
+        get => _editDisplayName;
+        set
+        {
+            if (SetProperty(ref _editDisplayName, value))
+                MarkDirty();
+        }
+    }
+
+    public string EditDeveloper
+    {
+        get => _editDeveloper;
+        set
+        {
+            if (SetProperty(ref _editDeveloper, value))
+                MarkDirty();
+        }
+    }
+
+    public GameStatus EditStatus
+    {
+        get => _editStatus;
+        set
+        {
+            if (SetProperty(ref _editStatus, value))
+                MarkDirty();
+        }
+    }
+
+    public string EditTagsCsv
+    {
+        get => _editTagsCsv;
+        set
+        {
+            if (SetProperty(ref _editTagsCsv, value))
+                MarkDirty();
+        }
+    }
+
+    public string EditManualOffsetHours
+    {
+        get => _editManualOffsetHours;
+        set
+        {
+            if (SetProperty(ref _editManualOffsetHours, value))
+                MarkDirty();
+        }
+    }
+
+    public string EditManualOffsetMinutes
+    {
+        get => _editManualOffsetMinutes;
+        set
+        {
+            if (SetProperty(ref _editManualOffsetMinutes, value))
+                MarkDirty();
+        }
+    }
+
+    public bool EditIsHidden
+    {
+        get => _editIsHidden;
+        set
+        {
+            if (SetProperty(ref _editIsHidden, value))
+                MarkDirty();
+        }
+    }
+
+    public string EditNotes
+    {
+        get => _editNotes;
+        set
+        {
+            if (SetProperty(ref _editNotes, value))
+                MarkDirty();
+        }
+    }
+
+    public bool HasUnsavedChanges
+    {
+        get => _hasUnsavedChanges;
+        private set
+        {
+            if (SetProperty(ref _hasUnsavedChanges, value))
+            {
+                SaveChangesCommand.RaiseCanExecuteChanged();
+                DiscardChangesCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string TotalPlaytimeText { get => _totalPlaytimeText; private set => SetProperty(ref _totalPlaytimeText, value); }
+    public bool HasPlaytime { get => _hasPlaytime; private set => SetProperty(ref _hasPlaytime, value); }
+    public string RecordedPlaytimeText { get => _recordedPlaytimeText; private set => SetProperty(ref _recordedPlaytimeText, value); }
+    public string ManualOffsetText { get => _manualOffsetText; private set => SetProperty(ref _manualOffsetText, value); }
+    public string FirstPlayedText { get => _firstPlayedText; private set => SetProperty(ref _firstPlayedText, value); }
+    public string LastPlayedText { get => _lastPlayedText; private set => SetProperty(ref _lastPlayedText, value); }
+    public string SessionCountText { get => _sessionCountText; private set => SetProperty(ref _sessionCountText, value); }
+    public int TotalSessionCount
+    {
+        get => _totalSessionCount;
+        private set
+        {
+            if (SetProperty(ref _totalSessionCount, value))
+                NotifySessionPaginationChanged();
+        }
+    }
+    public int RemainingSessionCount => Math.Max(0, _totalSessionCount - RecentSessions.Count);
+    public bool HasMoreSessions => RemainingSessionCount > 0;
+    public string LoadMoreSessionsText => $"Load {SessionPageSize} more ({RemainingSessionCount} remaining)";
+    public string SessionLedgerCountText => RecentSessions.Count < _totalSessionCount
+        ? $"{RecentSessions.Count} / {_totalSessionCount}"
+        : $"{_totalSessionCount} TOTAL";
+    public string AverageSessionText { get => _averageSessionText; private set => SetProperty(ref _averageSessionText, value); }
+    public string LongestSessionText { get => _longestSessionText; private set => SetProperty(ref _longestSessionText, value); }
+    public string Last7DaysText { get => _last7DaysText; private set => SetProperty(ref _last7DaysText, value); }
+    public string Last30DaysText { get => _last30DaysText; private set => SetProperty(ref _last30DaysText, value); }
+    public bool IsSelectedPlaying { get => _isSelectedPlaying; private set => SetProperty(ref _isSelectedPlaying, value); }
+    public bool IsSelectedTrackingPaused
+    {
+        get => _isSelectedTrackingPaused;
+        private set
+        {
+            if (SetProperty(ref _isSelectedTrackingPaused, value))
+            {
+                OnPropertyChanged(nameof(TrackingStateText));
+                OnPropertyChanged(nameof(ToggleTrackingButtonText));
+            }
+        }
+    }
+    public string TrackingStateText => IsSelectedTrackingPaused ? "Tracking: Paused" : "Tracking: Active";
+    public string ToggleTrackingButtonText => IsSelectedTrackingPaused ? "Resume Tracking" : "Pause Tracking";
+    public bool IsSelectedPossibleBootstrapper { get => _isSelectedPossibleBootstrapper; private set => SetProperty(ref _isSelectedPossibleBootstrapper, value); }
+    public string CompletedAtBadgeText { get => _completedAtBadgeText; private set => SetProperty(ref _completedAtBadgeText, value); }
+    public bool HasCompletedAt { get => _hasCompletedAt; private set => SetProperty(ref _hasCompletedAt, value); }
+    public bool HasSelectedGameTags => SelectedGameTags.Count > 0;
+
+    public string RuleExePath { get => _ruleExePath; private set => SetProperty(ref _ruleExePath, value); }
+    public string RuleExeName { get => _ruleExeName; private set => SetProperty(ref _ruleExeName, value); }
+    public string RuleTitleRegex { get => _ruleTitleRegex; private set => SetProperty(ref _ruleTitleRegex, value); }
+    public bool IsEmulatorRule
+    {
+        get => _isEmulatorRule;
+        private set
+        {
+            if (SetProperty(ref _isEmulatorRule, value))
+            {
+                OnPropertyChanged(nameof(HasPrimaryRuleBadge));
+                OnPropertyChanged(nameof(PrimaryRuleBadgeText));
+            }
+        }
+    }
+    public bool IsFolderRule
+    {
+        get => _isFolderRule;
+        private set
+        {
+            if (SetProperty(ref _isFolderRule, value))
+            {
+                OnPropertyChanged(nameof(HasPrimaryRuleBadge));
+                OnPropertyChanged(nameof(PrimaryRuleBadgeText));
+                ReExtractIconCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    public bool HasPrimaryRuleBadge => IsFolderRule || IsEmulatorRule;
+    public string PrimaryRuleBadgeText => IsFolderRule ? "[FOLDER]" : IsEmulatorRule ? "[TITLE]" : string.Empty;
+    public bool HasSelectedCustomIcon
+    {
+        get => _hasSelectedCustomIcon;
+        private set
+        {
+            if (SetProperty(ref _hasSelectedCustomIcon, value))
+                ResetCustomIconCommand.RaiseCanExecuteChanged();
+        }
+    }
+    public bool HasAdditionalRules => _selectedGameRules.Count > 1;
+    public string AdditionalRulesBadgeText { get => _additionalRulesBadgeText; private set => SetProperty(ref _additionalRulesBadgeText, value); }
+    public string? AllRulesTooltip { get => _allRulesTooltip; private set => SetProperty(ref _allRulesTooltip, value); }
+    public bool HasExePath
+    {
+        get => _hasExePath;
+        private set
+        {
+            if (SetProperty(ref _hasExePath, value))
+            {
+                OpenFolderCommand.RaiseCanExecuteChanged();
+                CalculateFolderSizeCommand.RaiseCanExecuteChanged();
+                ReExtractIconCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string FolderSizeText { get => _folderSizeText; private set => SetProperty(ref _folderSizeText, value); }
+    public string CalculateFolderSizeButtonText { get => _calculateFolderSizeButtonText; private set => SetProperty(ref _calculateFolderSizeButtonText, value); }
+    public string? FolderSizeTooltip { get => _folderSizeTooltip; private set => SetProperty(ref _folderSizeTooltip, value); }
+
+    public bool IsCalculatingFolderSize
+    {
+        get => _isCalculatingFolderSize;
+        private set
+        {
+            if (SetProperty(ref _isCalculatingFolderSize, value))
+                CalculateFolderSizeCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public IReadOnlyList<Game> GetMergeTargetCandidates()
+    {
+        if (SelectedGameItem is null)
+            return [];
+
+        var sourceId = SelectedGameItem.Id;
+        return _allGames
+            .Where(g => g.Id != sourceId)
+            .Select(g => g.Game)
+            .OrderBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+
+    private async Task LoadSelectedDetailAsync(Game game, int? minSessionLimit = null)
+    {
+        _detailCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _detailCts = cts;
+        var token = cts.Token;
+
+        _isLoadingDetail = true;
+        try
+        {
+            DetailIcon = SelectedGameItem?.Icon;
+            EditDisplayName = game.DisplayName;
+            EditDeveloper = game.Developer ?? string.Empty;
+            EditStatus = game.Status;
+            EditTagsCsv = game.TagsCsv;
+            EditManualOffsetHours = (game.ManualOffsetSeconds / 3600).ToString();
+            EditManualOffsetMinutes = ((game.ManualOffsetSeconds % 3600) / 60).ToString();
+            EditIsHidden = game.IsHidden;
+            EditNotes = game.Notes;
+            HasUnsavedChanges = false;
+
+            RuleExePath = game.ExePath ?? string.Empty;
+            RuleExeName = game.ExeName;
+            RuleTitleRegex = game.TitleRegex ?? string.Empty;
+            IsFolderRule = game.MatchMode == RuleMatchMode.Folder;
+            IsEmulatorRule = game.MatchMode == RuleMatchMode.TitleRegex || !string.IsNullOrWhiteSpace(game.TitleRegex);
+            HasExePath = !string.IsNullOrWhiteSpace(game.ExePath);
+            HasSelectedCustomIcon = _iconCacheService.HasCustomGameIcon(game.Id);
+            IsSelectedTrackingPaused = game.IsTrackingPaused;
+            if (game.Status == GameStatus.Completed && game.CompletedAtUtc.HasValue)
+            {
+                CompletedAtBadgeText = $"Completed {game.CompletedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+                HasCompletedAt = true;
+            }
+            else
+            {
+                CompletedAtBadgeText = string.Empty;
+                HasCompletedAt = false;
+            }
+            ApplyPersistedFolderSize(game);
+            PopulateSelectedGameTags(game.TagsCsv);
+        }
+        finally
+        {
+            _isLoadingDetail = false;
+        }
+
+        var fetchLimit = Math.Max(SessionPageSize, minSessionLimit ?? SessionPageSize);
+
+        try
+        {
+            var (stats, sessions, rules, openSessions, snapshotUtc) = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var nowUtc = DateTimeOffset.UtcNow;
+                var detailStats = _db.GetGameDetailStats(game.Id, nowUtc);
+                var recent = _db.GetSessionsForGame(game.Id, limit: fetchLimit, offset: 0);
+                var gameRules = _db.GetRulesForGame(game.Id);
+                var open = _db.GetOpenSessions().ToList();
+                return (detailStats, recent, gameRules, open, nowUtc);
+            }, token);
+
+            if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
+                return;
+
+            ApplySelectedGameRules(rules);
+
+            _activeOpenSessions = openSessions;
+            long detailOpenAtSnapshot = 0;
+            foreach (var open in openSessions)
+            {
+                if (open.GameId == game.Id)
+                    detailOpenAtSnapshot += TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, snapshotUtc);
+            }
+
+            _baseDetailClosedRecordedSeconds = Math.Max(0L, stats.RecordedSeconds - detailOpenAtSnapshot);
+            _baseDetailManualOffsetSeconds = game.ManualOffsetSeconds;
+            _baseDetailClosedLast7DaysSeconds = Math.Max(0L, stats.Last7DaysSeconds - detailOpenAtSnapshot);
+            _baseDetailClosedLast30DaysSeconds = Math.Max(0L, stats.Last30DaysSeconds - detailOpenAtSnapshot);
+            var totalSeconds = stats.RecordedSeconds + game.ManualOffsetSeconds;
+            TotalPlaytimeText = Formatters.FormatDuration(totalSeconds);
+            HasPlaytime = totalSeconds > 0;
+            RecordedPlaytimeText = Formatters.FormatDuration(stats.RecordedSeconds);
+            ManualOffsetText = Formatters.FormatDuration(game.ManualOffsetSeconds);
+            FirstPlayedText = Formatters.FormatLocalDateTime(stats.FirstPlayedUtc);
+            LastPlayedText = Formatters.FormatLastPlayed(stats.LastPlayedUtc);
+            SessionCountText = stats.SessionCount.ToString();
+            AverageSessionText = stats.SessionCount == 0
+                ? "—"
+                : Formatters.FormatSessionDuration(stats.AverageSessionSeconds);
+            LongestSessionText = stats.SessionCount == 0
+                ? "—"
+                : Formatters.FormatSessionDuration(stats.LongestSessionSeconds);
+            Last7DaysText = Formatters.FormatDuration(stats.Last7DaysSeconds);
+            Last30DaysText = Formatters.FormatDuration(stats.Last30DaysSeconds);
+            IsSelectedPlaying = stats.IsCurrentlyPlaying;
+            IsSelectedPossibleBootstrapper = stats.IsPossibleBootstrapper;
+
+            _loadedSessions.Clear();
+            _loadedSessions.AddRange(sessions);
+            _totalSessionCount = stats.SessionCount;
+            RebuildRecentSessions();
+            OnPropertyChanged(nameof(TotalSessionCount));
+            NotifySessionPaginationChanged();
+            ApplyLiveTickInMemory();
+            UpdateLiveTimerState();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed loading game details: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_detailCts, cts))
+                _detailCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private async Task LoadMoreSessionsAsync()
+    {
+        if (SelectedGameItem is null || !HasMoreSessions)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var offset = _loadedSessions.Count;
+
+        try
+        {
+            var nextPage = await Task.Run(() => _db.GetSessionsForGame(gameId, limit: SessionPageSize, offset: offset));
+            if (SelectedGameItem?.Id != gameId)
+                return;
+
+            if (nextPage.Count > 0)
+            {
+                var seenIds = new HashSet<long>(_loadedSessions.Select(s => s.Id));
+                foreach (var session in nextPage)
+                {
+                    if (seenIds.Add(session.Id))
+                        _loadedSessions.Add(session);
+                }
+
+                if (_loadedSessions.Count > _totalSessionCount)
+                {
+                    _totalSessionCount = _loadedSessions.Count;
+                    OnPropertyChanged(nameof(TotalSessionCount));
+                }
+
+                RebuildRecentSessions();
+            }
+            else if (_totalSessionCount > _loadedSessions.Count)
+            {
+                _totalSessionCount = _loadedSessions.Count;
+                OnPropertyChanged(nameof(TotalSessionCount));
+            }
+
+            NotifySessionPaginationChanged();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to load more sessions: {ex.Message}";
+        }
+    }
+
+    public async Task AddManualSessionAsync(DateTimeOffset startedAt, long durationSeconds, string? note = null)
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count + 1);
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => _db.AddManualSession(gameId, startedAt, durationSeconds, note: note));
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Manual session logged.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to log session: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task DeleteSessionAsync(SessionItemViewModel sessionItem)
+    {
+        if (SelectedGameItem is null || sessionItem.IsOpen)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            var deleted = await Task.Run(() => _db.DeleteClosedSession(sessionItem.SessionId));
+            if (!deleted)
+            {
+                StatusMessage = "Cannot delete an active or missing session.";
+                return;
+            }
+
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Session deleted.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to delete session: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task EditSessionAsync(SessionItemViewModel sessionItem, long newDurationSeconds, string? note)
+    {
+        if (SelectedGameItem is null || sessionItem.IsOpen)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            var updated = await Task.Run(() => _db.UpdateClosedSession(sessionItem.SessionId, newDurationSeconds, note));
+            if (!updated)
+            {
+                StatusMessage = "Cannot edit an active or missing session.";
+                return;
+            }
+
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Session updated.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to update session: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task ToggleTrackingPausedAsync()
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var displayName = SelectedGameItem.DisplayName;
+        var targetPaused = !IsSelectedTrackingPaused;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+
+        IsBusy = true;
+        try
+        {
+            var updated = await Task.Run(() => _db.SetGameTrackingPaused(gameId, targetPaused));
+            if (!updated)
+            {
+                StatusMessage = "Failed to update tracking state.";
+                return;
+            }
+
+            _daemonBridge.SignalConfigReload();
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = targetPaused
+                ? $"Tracking paused for {displayName}."
+                : $"Tracking resumed for {displayName}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to update tracking state: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void RebuildRecentSessions()
+    {
+        RecentSessions.Clear();
+        long maxDuration = _loadedSessions.Count > 0 ? _loadedSessions.Max(s => s.DurationSeconds) : 0;
+        foreach (var session in _loadedSessions)
+            RecentSessions.Add(new SessionItemViewModel(session, maxDuration));
+    }
+
+    private void NotifySessionPaginationChanged()
+    {
+        OnPropertyChanged(nameof(RemainingSessionCount));
+        OnPropertyChanged(nameof(HasMoreSessions));
+        OnPropertyChanged(nameof(LoadMoreSessionsText));
+        OnPropertyChanged(nameof(SessionLedgerCountText));
+        LoadMoreSessionsCommand.RaiseCanExecuteChanged();
+    }
+
+    private void ClearDetail()
+    {
+        _detailCts?.Cancel();
+        _isLoadingDetail = true;
+        try
+        {
+            DetailIcon = null;
+            EditDisplayName = string.Empty;
+            EditDeveloper = string.Empty;
+            EditStatus = GameStatus.None;
+            EditTagsCsv = string.Empty;
+            EditManualOffsetHours = "0";
+            EditManualOffsetMinutes = "0";
+            EditIsHidden = false;
+            EditNotes = string.Empty;
+            HasUnsavedChanges = false;
+
+            TotalPlaytimeText = "0m";
+            HasPlaytime = false;
+            RecordedPlaytimeText = "0m";
+            ManualOffsetText = "0m";
+            FirstPlayedText = "—";
+            LastPlayedText = "Never";
+            SessionCountText = "0";
+            AverageSessionText = "—";
+            LongestSessionText = "—";
+            Last7DaysText = "0m";
+            Last30DaysText = "0m";
+            IsSelectedPlaying = false;
+            IsSelectedTrackingPaused = false;
+            IsSelectedPossibleBootstrapper = false;
+            CompletedAtBadgeText = string.Empty;
+            HasCompletedAt = false;
+            _baseDetailClosedRecordedSeconds = 0;
+            _baseDetailManualOffsetSeconds = 0;
+            _baseDetailClosedLast7DaysSeconds = 0;
+            _baseDetailClosedLast30DaysSeconds = 0;
+
+            RuleExePath = string.Empty;
+            RuleExeName = string.Empty;
+            RuleTitleRegex = string.Empty;
+            IsFolderRule = false;
+            IsEmulatorRule = false;
+            HasExePath = false;
+            HasSelectedCustomIcon = false;
+            ApplySelectedGameRules([]);
+            FolderSizeText = "Not calculated";
+            CalculateFolderSizeButtonText = "Calculate";
+            FolderSizeTooltip = null;
+            SelectedGameTags.Clear();
+            OnPropertyChanged(nameof(HasSelectedGameTags));
+            _loadedSessions.Clear();
+            RecentSessions.Clear();
+            _totalSessionCount = 0;
+            OnPropertyChanged(nameof(TotalSessionCount));
+            NotifySessionPaginationChanged();
+        }
+        finally
+        {
+            _isLoadingDetail = false;
+        }
+    }
+
+    private void MarkDirty()
+    {
+        if (!_isLoadingDetail && HasSelectedGame)
+            HasUnsavedChanges = true;
+    }
+
+    private void DiscardChanges()
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var game = SelectedGameItem.Game;
+        _isLoadingDetail = true;
+        try
+        {
+            EditDisplayName = game.DisplayName;
+            EditDeveloper = game.Developer ?? string.Empty;
+            EditStatus = game.Status;
+            EditTagsCsv = game.TagsCsv;
+            EditManualOffsetHours = (game.ManualOffsetSeconds / 3600).ToString();
+            EditManualOffsetMinutes = ((game.ManualOffsetSeconds % 3600) / 60).ToString();
+            EditIsHidden = game.IsHidden;
+            EditNotes = game.Notes;
+            HasUnsavedChanges = false;
+            StatusMessage = "Changes discarded.";
+        }
+        finally
+        {
+            _isLoadingDetail = false;
+        }
+    }
+
+
+    public async Task SaveChangesAsync()
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var trimmedName = EditDisplayName.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedName))
+        {
+            StatusMessage = "Display name cannot be empty.";
+            return;
+        }
+
+        if (!long.TryParse(EditManualOffsetHours.Trim(), out var hours) || hours < 0 || hours > 1_000_000 ||
+            !long.TryParse(EditManualOffsetMinutes.Trim(), out var minutes) || minutes < 0 || minutes > 59)
+        {
+            StatusMessage = "Manual offset must be 0–1,000,000 hours and 0–59 minutes.";
+            return;
+        }
+
+        var current = SelectedGameItem.Game;
+        var originalHours = current.ManualOffsetSeconds / 3600;
+        var originalMinutes = (current.ManualOffsetSeconds % 3600) / 60;
+
+        long offsetSeconds;
+        try
+        {
+            offsetSeconds = hours == originalHours && minutes == originalMinutes
+                ? current.ManualOffsetSeconds
+                : checked(hours * 3600 + minutes * 60);
+        }
+        catch (OverflowException)
+        {
+            StatusMessage = "Manual offset value is too large.";
+            return;
+        }
+
+        var updated = current with
+        {
+            DisplayName = trimmedName,
+            Developer = string.IsNullOrWhiteSpace(EditDeveloper) ? null : EditDeveloper.Trim(),
+            Status = EditStatus,
+            TagsCsv = EditTagsCsv.Trim(),
+            ManualOffsetSeconds = offsetSeconds,
+            IsHidden = EditIsHidden,
+            Notes = EditNotes
+        };
+
+        try
+        {
+            await Task.Run(() => _db.UpdateGame(updated));
+            _daemonBridge.SignalConfigReload();
+            HasUnsavedChanges = false;
+            StatusMessage = $"Saved changes for {updated.DisplayName}.";
+            await RefreshAsync(updated.Id);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Save failed: {ex.Message}";
+        }
+    }
+
+    public async Task OnRulesChangedAsync()
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var displayName = SelectedGameItem.DisplayName;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        _daemonBridge.SignalConfigReload();
+        await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+        StatusMessage = $"Updated detection rules for {displayName}.";
+    }
+
+    public async Task RelocateSelectedGameFolderAsync(string newFolderPath)
+    {
+        if (SelectedGameItem is null || string.IsNullOrWhiteSpace(newFolderPath))
+            return;
+
+        var current = SelectedGameItem.Game;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            var result = await Task.Run(() => _db.RelocateGameFolder(current.Id, newFolderPath));
+
+            if (result.UpdatedRuleCount == 0)
+            {
+                StatusMessage = "No executable-based rules to relocate.";
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.NewPrimaryPath) && File.Exists(result.NewPrimaryPath))
+            {
+                try
+                {
+                    var newIconFile = await _iconCacheService.ImportCustomIconAsync(result.NewPrimaryPath);
+                    if (newIconFile is not null)
+                    {
+                        var latest = await Task.Run(() => _db.GetGameById(current.Id));
+                        if (latest is not null)
+                        {
+                            var oldIconFile = latest.IconCachePath;
+                            await Task.Run(() =>
+                            {
+                                _db.UpdateGame(latest with { IconCachePath = newIconFile });
+                                if (!string.Equals(oldIconFile, newIconFile, StringComparison.OrdinalIgnoreCase))
+                                    _iconCacheService.TryDeleteIcon(oldIconFile);
+                            });
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            _daemonBridge.SignalConfigReload();
+            await RefreshAsync(current.Id, preserveSessionCount: keepLimit);
+
+            var ruleLabel = result.UpdatedRuleCount == 1 ? "rule" : "rules";
+            StatusMessage = result.MissingExecutablePaths.Count == 0
+                ? $"Folder relocated ({result.UpdatedRuleCount} {ruleLabel} updated)."
+                : $"Folder relocated ({result.UpdatedRuleCount} {ruleLabel} updated, {result.MissingExecutablePaths.Count} executable not found).";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Relocate failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void ApplySelectedGameRules(IReadOnlyList<GameRule> rules)
+    {
+        _selectedGameRules = rules;
+        OnPropertyChanged(nameof(HasAdditionalRules));
+        AdditionalRulesBadgeText = rules.Count > 1 ? $"+{rules.Count - 1} more" : string.Empty;
+
+        if (rules.Count > 1)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"Tracking {rules.Count} rules:");
+            foreach (var r in rules)
+            {
+                var detail = r.MatchMode == RuleMatchMode.Folder
+                    ? $"[FOLDER] {r.ExePath}"
+                    : !string.IsNullOrWhiteSpace(r.TitleRegex)
+                        ? $"[TITLE] {r.ExeName}  /{r.TitleRegex}/"
+                        : r.ExePath ?? r.ExeName;
+                sb.Append("• ").AppendLine(detail);
+            }
+
+            AllRulesTooltip = sb.ToString().TrimEnd();
+        }
+        else
+        {
+            AllRulesTooltip = null;
+        }
+    }
+
+    public async Task SetCustomIconAsync(string sourceImagePath)
+    {
+        if (SelectedGameItem is null || string.IsNullOrWhiteSpace(sourceImagePath))
+            return;
+
+        var game = SelectedGameItem.Game;
+        IsBusy = true;
+        try
+        {
+            var saved = await _iconCacheService.SaveCustomGameIconAsync(game.Id, sourceImagePath);
+            if (!saved)
+            {
+                StatusMessage = "Could not decode image file for custom icon.";
+                return;
+            }
+
+            await RefreshGameIconInMemoryAsync(game.Id, game.IconCachePath);
+            StatusMessage = "Custom icon updated.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Custom icon update failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ResetCustomIconAsync()
+    {
+        if (SelectedGameItem is null || !HasSelectedCustomIcon)
+            return;
+
+        var game = SelectedGameItem.Game;
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => _iconCacheService.DeleteCustomGameIcon(game.Id));
+            await RefreshGameIconInMemoryAsync(game.Id, game.IconCachePath);
+            StatusMessage = "Custom icon reset.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not reset custom icon: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task RefreshGameIconInMemoryAsync(long gameId, string? iconCachePath)
+    {
+        var (icon, hasCustom) = await Task.Run(() => (
+            _iconCacheService.LoadGameIcon(gameId, iconCachePath),
+            _iconCacheService.HasCustomGameIcon(gameId)));
+
+        var item = _allGames.FirstOrDefault(g => g.Id == gameId);
+        if (item is not null)
+            item.Icon = icon;
+
+        if (SelectedGameItem?.Id == gameId)
+        {
+            DetailIcon = icon;
+            HasSelectedCustomIcon = hasCustom;
+        }
+
+        foreach (var top in OverviewTopGames)
+        {
+            if (top.GameId == gameId)
+                top.Icon = icon;
+        }
+
+        foreach (var top in RecapTopGames)
+        {
+            if (top.GameId == gameId)
+                top.Icon = icon;
+        }
+    }
+
+    public async Task ChangeIconAsync(string sourcePath)
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var current = SelectedGameItem.Game;
+        string? newIconFile = null;
+        var dbUpdated = false;
+        IsBusy = true;
+        try
+        {
+            newIconFile = await _iconCacheService.ImportCustomIconAsync(sourcePath);
+            if (newIconFile is null)
+            {
+                StatusMessage = "Could not extract or decode icon from selected file.";
+                return;
+            }
+
+            var oldIconFile = current.IconCachePath;
+            var updated = current with { IconCachePath = newIconFile };
+            await Task.Run(() =>
+            {
+                _db.UpdateGame(updated);
+                dbUpdated = true;
+                if (!string.Equals(oldIconFile, newIconFile, StringComparison.OrdinalIgnoreCase))
+                    _iconCacheService.TryDeleteIcon(oldIconFile);
+            });
+
+            _daemonBridge.SignalConfigReload();
+            StatusMessage = "Icon updated.";
+            await RefreshAsync(updated.Id);
+        }
+        catch (Exception ex)
+        {
+            if (!dbUpdated && newIconFile is not null)
+                _iconCacheService.TryDeleteIcon(newIconFile);
+            StatusMessage = $"Icon update failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task ReExtractIconAsync()
+    {
+        if (SelectedGameItem?.Game.ExePath is not { Length: > 0 } exePath || IsFolderRule)
+            return;
+
+        await ChangeIconAsync(exePath);
+    }
+
+    public async Task MergeSelectedIntoAsync(long targetGameId)
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var source = SelectedGameItem.Game;
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() =>
+            {
+                _db.MergeGame(source.Id, targetGameId);
+                _iconCacheService.TryDeleteIcon(source.IconCachePath);
+                _iconCacheService.TransferCustomGameIconOnMerge(source.Id, targetGameId);
+            });
+
+            _daemonBridge.SignalConfigReload();
+            StatusMessage = $"Merged '{source.DisplayName}' into target game.";
+            await RefreshAsync(targetGameId);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Merge failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task DeleteSelectedGameAsync()
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var target = SelectedGameItem.Game;
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() =>
+            {
+                _db.DeleteGame(target.Id);
+                _iconCacheService.TryDeleteIcon(target.IconCachePath);
+                _iconCacheService.DeleteCustomGameIcon(target.Id);
+            });
+
+            _daemonBridge.SignalConfigReload();
+            StatusMessage = $"Deleted '{target.DisplayName}'.";
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Delete failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+
+    private void PopulateSelectedGameTags(string? tagsCsv)
+    {
+        SelectedGameTags.Clear();
+        if (!string.IsNullOrWhiteSpace(tagsCsv))
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in tagsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (raw.Length > 0 && seen.Add(raw))
+                    SelectedGameTags.Add(raw);
+            }
+        }
+
+        OnPropertyChanged(nameof(HasSelectedGameTags));
+    }
+
+    private void ApplyPersistedFolderSize(Game? game)
+    {
+        if (game?.InstallSizeBytes is long sizeBytes)
+        {
+            FolderSizeText = Formatters.FormatBytes(sizeBytes);
+            FolderSizeTooltip = game.InstallSizeUpdatedAtUtc.HasValue
+                ? $"Last calculated: {Formatters.FormatLocalDateTime(game.InstallSizeUpdatedAtUtc)}"
+                : null;
+            CalculateFolderSizeButtonText = "Recalculate";
+        }
+        else
+        {
+            FolderSizeText = "Not calculated";
+            FolderSizeTooltip = null;
+            CalculateFolderSizeButtonText = "Calculate";
+        }
+    }
+
+
+    private void OpenFolder()
+    {
+        var exePath = SelectedGameItem?.Game.ExePath;
+        if (string.IsNullOrWhiteSpace(exePath))
+            return;
+
+        try
+        {
+            if (Directory.Exists(exePath))
+            {
+                using var _ = Process.Start(new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    UseShellExecute = true
+                });
+            }
+            else if (File.Exists(exePath))
+            {
+                using var _ = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"/select,\"{exePath}\"",
+                    UseShellExecute = true
+                });
+            }
+            else
+            {
+                var dir = Path.GetDirectoryName(exePath);
+                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+                {
+                    using var _ = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = dir,
+                        UseShellExecute = true
+                    });
+                }
+                else
+                {
+                    StatusMessage = "Game folder does not exist on disk.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to open folder: {ex.Message}";
+        }
+    }
+
+    private async Task CalculateFolderSizeAsync()
+    {
+        var exePath = SelectedGameItem?.Game.ExePath;
+        var gameId = SelectedGameItem?.Id;
+        if (string.IsNullOrWhiteSpace(exePath) || !gameId.HasValue)
+            return;
+
+        CancelFolderSizeCalculation();
+        var cts = new CancellationTokenSource();
+        _folderSizeCts = cts;
+        var token = cts.Token;
+
+        IsCalculatingFolderSize = true;
+        FolderSizeText = "Calculating...";
+        FolderSizeTooltip = null;
+        try
+        {
+            var result = await _folderScanService.CalculateDirectorySizeAsync(exePath, token);
+            if (!token.IsCancellationRequested)
+            {
+                var updatedAtUtc = DateTimeOffset.UtcNow;
+                await Task.Run(() => _db.UpdateGameInstallSize(gameId.Value, result.TotalBytes, updatedAtUtc), token);
+
+                var matchedItem = _allGames.FirstOrDefault(g => g.Id == gameId.Value);
+                matchedItem?.UpdateInstallSize(result.TotalBytes, updatedAtUtc);
+
+                if (SelectedGameItem?.Id == gameId.Value)
+                {
+                    FolderSizeText = string.IsNullOrWhiteSpace(result.FolderName)
+                        ? Formatters.FormatBytes(result.TotalBytes)
+                        : $"{Formatters.FormatBytes(result.TotalBytes)} ({result.FolderName})";
+                    FolderSizeTooltip = $"{result.RootDirectory}\nLast calculated: {Formatters.FormatLocalDateTime(updatedAtUtc)}";
+                    CalculateFolderSizeButtonText = "Recalculate";
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (SelectedGameItem?.Id == gameId.Value)
+                ApplyPersistedFolderSize(SelectedGameItem.Game);
+        }
+        catch (Exception ex)
+        {
+            if (SelectedGameItem?.Id == gameId.Value)
+            {
+                FolderSizeText = $"Error: {ex.Message}";
+                FolderSizeTooltip = null;
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_folderSizeCts, cts))
+            {
+                _folderSizeCts = null;
+                IsCalculatingFolderSize = false;
+            }
+
+            cts.Dispose();
+        }
+    }
+
+
+    private void CancelFolderSizeCalculation()
+    {
+        var cts = _folderSizeCts;
+        _folderSizeCts = null;
+        cts?.Cancel();
+        IsCalculatingFolderSize = false;
+    }
+
+}

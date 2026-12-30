@@ -1,0 +1,269 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows.Media.Imaging;
+using Tactus.Core;
+using Tactus.UI.Services;
+
+namespace Tactus.UI.ViewModels;
+
+public sealed partial class MainViewModel
+{
+    public string LibrarySummaryText
+    {
+        get
+        {
+            var scope = ShowHidden ? _allGames : _allGames.Where(static g => !g.IsHidden);
+            int visibleCount = 0;
+            long visibleTotalSeconds = 0;
+            foreach (var g in scope)
+            {
+                visibleCount++;
+                visibleTotalSeconds += g.TotalSeconds;
+            }
+
+            if (HasAnyActiveFilter && FilteredGames.Count < visibleCount)
+            {
+                long filteredTotalSeconds = 0;
+                foreach (var g in FilteredGames)
+                    filteredTotalSeconds += g.TotalSeconds;
+
+                return $"{FilteredGames.Count} / {visibleCount} GAMES • {Formatters.FormatDuration(filteredTotalSeconds)}";
+            }
+
+            var label = visibleCount == 1 ? "GAME" : "GAMES";
+            return $"{visibleCount} {label} • {Formatters.FormatDuration(visibleTotalSeconds)}";
+        }
+    }
+
+    public bool IsFilterPanelOpen
+    {
+        get => _isFilterPanelOpen;
+        set => SetProperty(ref _isFilterPanelOpen, value);
+    }
+
+    public StatusFilterOption SelectedStatusFilter
+    {
+        get => _selectedStatusFilter;
+        set
+        {
+            var next = value ?? StatusFilterOptions[0];
+            if (SetProperty(ref _selectedStatusFilter, next))
+            {
+                OnPropertyChanged(nameof(HasFacetFilters));
+                OnPropertyChanged(nameof(HasAnyActiveFilter));
+                ApplyFilterAndSort();
+            }
+        }
+    }
+
+    public TagFilterOption SelectedTagFilter
+    {
+        get => _selectedTagFilter;
+        set
+        {
+            var next = value ?? (AvailableTagFilters.Count > 0 ? AvailableTagFilters[0] : new TagFilterOption(null, "All Tags"));
+            if (SetProperty(ref _selectedTagFilter, next))
+            {
+                OnPropertyChanged(nameof(HasFacetFilters));
+                OnPropertyChanged(nameof(HasAnyActiveFilter));
+                ApplyFilterAndSort();
+            }
+        }
+    }
+
+    public bool HasAvailableTags
+    {
+        get => _hasAvailableTags;
+        private set => SetProperty(ref _hasAvailableTags, value);
+    }
+
+    public bool HasFacetFilters =>
+        _selectedStatusFilter.Value.HasValue || !string.IsNullOrWhiteSpace(_selectedTagFilter.Value);
+
+    public bool HasAnyActiveFilter =>
+        !string.IsNullOrWhiteSpace(_searchQuery) || HasFacetFilters;
+
+    public string SearchQuery
+    {
+        get => _searchQuery;
+        set
+        {
+            if (SetProperty(ref _searchQuery, value))
+            {
+                OnPropertyChanged(nameof(HasAnyActiveFilter));
+                ApplyFilterAndSort();
+            }
+        }
+    }
+
+    public GameSortOption SelectedSort
+    {
+        get => _selectedSort;
+        set
+        {
+            if (SetProperty(ref _selectedSort, value))
+                ApplyFilterAndSort();
+        }
+    }
+
+    public bool ShowHidden
+    {
+        get => _showHidden;
+        set
+        {
+            if (SetProperty(ref _showHidden, value))
+            {
+                OnPropertyChanged(nameof(OverviewSubtitleText));
+                OnPropertyChanged(nameof(LibrarySummaryText));
+                ApplyFilterAndSort();
+                _ = LoadOverviewAsync();
+                if (IsOverviewSelected && IsOverviewRecapTab)
+                    _ = LoadRecapAsync();
+            }
+        }
+    }
+
+    private void RebuildAvailableTagFilters()
+    {
+        var previousTag = _selectedTagFilter.Value;
+        var distinctTags = LibraryFilter.ExtractDistinctTags(_allGames.Select(static g => g.TagsCsv));
+
+        AvailableTagFilters.Clear();
+        if (distinctTags.Count == 0)
+        {
+            HasAvailableTags = false;
+            var emptyOption = new TagFilterOption(null, "No tags yet");
+            AvailableTagFilters.Add(emptyOption);
+            _selectedTagFilter = emptyOption;
+        }
+        else
+        {
+            HasAvailableTags = true;
+            var allOption = new TagFilterOption(null, "All Tags");
+            AvailableTagFilters.Add(allOption);
+            TagFilterOption? restored = null;
+            foreach (var tag in distinctTags)
+            {
+                var opt = new TagFilterOption(tag, tag);
+                AvailableTagFilters.Add(opt);
+                if (!string.IsNullOrWhiteSpace(previousTag) &&
+                    string.Equals(tag, previousTag, StringComparison.OrdinalIgnoreCase))
+                {
+                    restored = opt;
+                }
+            }
+
+            _selectedTagFilter = restored ?? allOption;
+        }
+
+        OnPropertyChanged(nameof(SelectedTagFilter));
+        OnPropertyChanged(nameof(HasFacetFilters));
+        OnPropertyChanged(nameof(HasAnyActiveFilter));
+    }
+
+    private void ApplyFilterAndSort(long? preferredGameId = null, bool keepNoSelection = false)
+    {
+        var currentSelectedId = preferredGameId ?? SelectedGameItem?.Id;
+        var criteria = new LibraryFilterCriteria(
+            SearchQuery: SearchQuery,
+            StatusFilter: _selectedStatusFilter.Value,
+            TagFilter: _selectedTagFilter.Value,
+            IncludeHidden: ShowHidden);
+
+        var filtered = _allGames.Where(g => LibraryFilter.Matches(
+            g.DisplayName,
+            g.Developer,
+            g.TagsCsv,
+            g.Game.Status,
+            g.IsHidden,
+            criteria,
+            g.ExeName));
+
+        filtered = SelectedSort switch
+        {
+            GameSortOption.MostPlayed => filtered
+                .OrderByDescending(g => g.TotalSeconds)
+                .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase),
+            GameSortOption.NameAsc => filtered
+                .OrderBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase),
+            _ => filtered
+                .OrderByDescending(g => g.IsCurrentlyPlaying)
+                .ThenByDescending(g => g.LastPlayedUtc.HasValue)
+                .ThenByDescending(g => g.LastPlayedUtc ?? DateTimeOffset.MinValue)
+                .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
+        };
+
+        var ordered = filtered.ToList();
+        FilteredGames.Clear();
+        foreach (var item in ordered)
+            FilteredGames.Add(item);
+
+        OnPropertyChanged(nameof(HasFilteredGames));
+        OnPropertyChanged(nameof(HasNoFilterMatches));
+        OnPropertyChanged(nameof(LibrarySummaryText));
+
+        if ((keepNoSelection || IsOverviewSelected) && !preferredGameId.HasValue)
+        {
+            SelectedGameItem = null;
+            return;
+        }
+
+        if (currentSelectedId.HasValue)
+        {
+            var match = FilteredGames.FirstOrDefault(g => g.Id == currentSelectedId.Value);
+            if (match is not null)
+            {
+                if (!ReferenceEquals(SelectedGameItem, match))
+                    SelectedGameItem = match;
+                return;
+            }
+        }
+
+        SelectedGameItem = FilteredGames.FirstOrDefault();
+    }
+
+
+    public void ClearAllFilters()
+    {
+        var hadAny = HasAnyActiveFilter;
+        _searchQuery = string.Empty;
+        _selectedStatusFilter = StatusFilterOptions[0];
+        if (AvailableTagFilters.Count > 0)
+            _selectedTagFilter = AvailableTagFilters[0];
+
+        OnPropertyChanged(nameof(SearchQuery));
+        OnPropertyChanged(nameof(SelectedStatusFilter));
+        OnPropertyChanged(nameof(SelectedTagFilter));
+        OnPropertyChanged(nameof(HasFacetFilters));
+        OnPropertyChanged(nameof(HasAnyActiveFilter));
+
+        ApplyFilterAndSort();
+
+        if (!hadAny && !HasFilteredGames && HasGames && !ShowHidden)
+            ShowHidden = true;
+    }
+
+
+    private void FilterByTag(object? parameter)
+    {
+        if (parameter is not string tag || string.IsNullOrWhiteSpace(tag))
+            return;
+
+        var trimmed = tag.Trim();
+        var matchingOption = AvailableTagFilters.FirstOrDefault(
+            t => !string.IsNullOrWhiteSpace(t.Value) && string.Equals(t.Value, trimmed, StringComparison.OrdinalIgnoreCase));
+
+        if (matchingOption is not null)
+        {
+            SelectedTagFilter = matchingOption;
+            IsFilterPanelOpen = true;
+        }
+        else
+        {
+            SearchQuery = $"tag:{trimmed}";
+        }
+    }
+
+}

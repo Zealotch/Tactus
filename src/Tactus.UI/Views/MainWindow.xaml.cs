@@ -133,6 +133,9 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (!IsActive)
+            return;
+
         var modifiers = Keyboard.Modifiers;
 
         if (modifiers == ModifierKeys.Control && e.Key == Key.F)
@@ -144,6 +147,13 @@ public partial class MainWindow : Window
                 e.Handled = true;
             }
 
+            return;
+        }
+
+        if (modifiers == ModifierKeys.Control && e.Key == Key.N)
+        {
+            e.Handled = true;
+            _ = OpenAddGamesDialogAsync(0);
             return;
         }
 
@@ -402,7 +412,7 @@ public partial class MainWindow : Window
         var candidates = _viewModel.GetMergeTargetCandidates();
         if (candidates.Count == 0)
         {
-            MessageBox.Show(this, "There are no other games to merge into.", "Merge Game", MessageBoxButton.OK, MessageBoxImage.Information);
+            TactusMessageDialog.ShowInfo(this, "Merge Game", "There are no other games to merge into.");
             return;
         }
 
@@ -414,14 +424,15 @@ public partial class MainWindow : Window
 
         if (dialog.ShowDialog() == true && dialog.SelectedTargetGame is not null)
         {
-            var confirm = MessageBox.Show(
+            var confirmed = TactusMessageDialog.ShowConfirm(
                 this,
-                $"Merge all sessions and manual offset from '{sourceName}' into '{dialog.SelectedTargetGame.DisplayName}'?\n\n'{sourceName}' will be permanently deleted.",
                 "Confirm Merge",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
+                $"Merge all sessions and manual offset from '{sourceName}' into '{dialog.SelectedTargetGame.DisplayName}'?\n\n'{sourceName}' will be permanently deleted.",
+                confirmText: "Merge & Delete",
+                cancelText: "Cancel",
+                isDestructive: true);
 
-            if (confirm == MessageBoxResult.Yes)
+            if (confirmed)
                 await _viewModel.MergeSelectedIntoAsync(dialog.SelectedTargetGame.Id);
         }
     }
@@ -432,14 +443,15 @@ public partial class MainWindow : Window
             return;
 
         var name = _viewModel.SelectedGameItem.DisplayName;
-        var confirm = MessageBox.Show(
+        var confirmed = TactusMessageDialog.ShowConfirm(
             this,
-            $"Delete '{name}'?\n\nAll recorded playtime sessions for this game will also be permanently deleted.",
             "Confirm Delete",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+            $"Delete '{name}'?\n\nAll recorded playtime sessions for this game will also be permanently deleted.",
+            confirmText: "Delete Game",
+            cancelText: "Cancel",
+            isDestructive: true);
 
-        if (confirm == MessageBoxResult.Yes)
+        if (confirmed)
             await _viewModel.DeleteSelectedGameAsync();
     }
 
@@ -457,11 +469,11 @@ public partial class MainWindow : Window
             try
             {
                 await _viewModel.ExportBackupAsync(dialog.FileName);
-                MessageBox.Show(this, "Backup exported successfully.", "Export Backup", MessageBoxButton.OK, MessageBoxImage.Information);
+                TactusMessageDialog.ShowInfo(this, "Export Backup", "Backup exported successfully.");
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Export failed:\n{ex.Message}", "Export Backup", MessageBoxButton.OK, MessageBoxImage.Error);
+                TactusMessageDialog.ShowError(this, "Export Backup", $"Export failed:\n{ex.Message}");
             }
         }
     }
@@ -483,7 +495,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"CSV export failed:\n{ex.Message}", "Export Sessions", MessageBoxButton.OK, MessageBoxImage.Error);
+                TactusMessageDialog.ShowError(this, "Export Sessions", $"CSV export failed:\n{ex.Message}");
             }
         }
     }
@@ -505,7 +517,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Markdown export failed:\n{ex.Message}", "Export Summary", MessageBoxButton.OK, MessageBoxImage.Error);
+                TactusMessageDialog.ShowError(this, "Export Summary", $"Markdown export failed:\n{ex.Message}");
             }
         }
     }
@@ -527,7 +539,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Recap export failed:\n{ex.Message}", "Export Period Recap", MessageBoxButton.OK, MessageBoxImage.Error);
+                TactusMessageDialog.ShowError(this, "Export Period Recap", $"Recap export failed:\n{ex.Message}");
             }
         }
     }
@@ -543,33 +555,32 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true)
             return;
 
-        var confirm = MessageBox.Show(
+        var confirmed = TactusMessageDialog.ShowConfirm(
             this,
-            "Importing this backup will REPLACE all current games and sessions in your database.\n\nDo you want to continue?",
             "Confirm Backup Import",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+            "Importing this backup will REPLACE all current games and sessions in your database.\n\nDo you want to continue?",
+            confirmText: "Replace & Import",
+            cancelText: "Cancel",
+            isDestructive: true);
 
-        if (confirm != MessageBoxResult.Yes)
+        if (!confirmed)
             return;
 
         try
         {
             await _viewModel.ImportBackupAsync(dialog.FileName);
-            MessageBox.Show(this, "Backup imported successfully.", "Import Backup", MessageBoxButton.OK, MessageBoxImage.Information);
+            TactusMessageDialog.ShowInfo(this, "Import Backup", "Backup imported successfully.");
         }
         catch (InvalidDataException ex)
         {
-            MessageBox.Show(
+            TactusMessageDialog.ShowError(
                 this,
-                $"Invalid backup file (database was left untouched):\n{ex.Message}",
                 "Import Failed",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+                $"Invalid backup file (database was left untouched):\n{ex.Message}");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Import failed:\n{ex.Message}", "Import Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            TactusMessageDialog.ShowError(this, "Import Failed", $"Import failed:\n{ex.Message}");
         }
     }
 }
