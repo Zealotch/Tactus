@@ -57,6 +57,23 @@
             </Border>
 
             <StackPanel Margin="20,16,20,18">
+                <!-- APPLICATION -->
+                <Border Background="{StaticResource BgSurfaceBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="14,8"
+                        Margin="0,0,0,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="App Version" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="AppVersionValue" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource AccentPrimaryBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
                 <!-- DAEMON -->
                 <TextBlock Text="DAEMON" Style="{StaticResource MicroHeaderStyle}" Margin="0,0,0,6" />
                 <Border Background="{StaticResource BgSurfaceBrush}"

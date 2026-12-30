@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Media;
@@ -24,10 +25,13 @@ public partial class DiagnosticsDialog : Window
 
     private void RefreshMetrics()
     {
+        var appVersion = GetAppVersionDisplay();
         var dbDiag = _db.GetDatabaseDiagnostics();
         var runtime = _daemonBridge.GetDaemonRuntimeInfo();
         var backupStatus = AutoBackupService.GetStatus(runtime.DataDirectory);
         _errorLogPath = runtime.ErrorLogPath;
+
+        AppVersionValue.Text = appVersion;
 
         DaemonStatusValue.Text = runtime.IsRunning ? "Live" : "Stopped";
         DaemonStatusValue.Foreground = (Brush)FindResource(runtime.IsRunning ? "SignalLiveBrush" : "SignalWarnBrush");
@@ -65,7 +69,23 @@ public partial class DiagnosticsDialog : Window
             OpenLogButton.Visibility = Visibility.Collapsed;
         }
 
-        _plainReport = BuildPlainReport(dbDiag, runtime, backupStatus);
+        _plainReport = BuildPlainReport(appVersion, dbDiag, runtime, backupStatus);
+    }
+
+    private static string GetAppVersionDisplay()
+    {
+        var assembly = typeof(DiagnosticsDialog).Assembly;
+        var infoVersion = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVersion))
+        {
+            var plusIndex = infoVersion.IndexOf('+');
+            var clean = (plusIndex >= 0 ? infoVersion[..plusIndex] : infoVersion).Trim();
+            if (!string.IsNullOrWhiteSpace(clean))
+                return clean.StartsWith('v') || clean.StartsWith('V') ? clean : $"v{clean}";
+        }
+
+        var version = assembly.GetName().Version;
+        return version is not null ? $"v{version.Major}.{version.Minor}.{version.Build}" : "v0.0.0";
     }
 
     private static string FormatAutoBackupSummary(AutoBackupResult status)
@@ -78,10 +98,11 @@ public partial class DiagnosticsDialog : Window
         return $"{status.SnapshotCount} {label} • Latest: {latestDate}";
     }
 
-    private static string BuildPlainReport(DatabaseDiagnostics dbDiag, DaemonRuntimeInfo runtime, AutoBackupResult backupStatus)
+    private static string BuildPlainReport(string appVersion, DatabaseDiagnostics dbDiag, DaemonRuntimeInfo runtime, AutoBackupResult backupStatus)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Tactus Diagnostics Report");
+        sb.AppendLine($"App Version: {appVersion}");
         sb.AppendLine($"Generated: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
         sb.AppendLine();
         sb.AppendLine("[Daemon]");

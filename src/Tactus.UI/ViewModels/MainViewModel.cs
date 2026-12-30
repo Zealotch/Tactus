@@ -32,12 +32,16 @@ public enum RecapPeriodMode
 public sealed class GameListItemViewModel : ObservableObject
 {
     private BitmapSource? _icon;
-    private long _liveExtraSeconds;
+    private readonly long _baseClosedRecordedSeconds;
+    private long _liveOpenSeconds;
 
-    public GameListItemViewModel(GameSummary summary, BitmapSource? icon)
+    public GameListItemViewModel(GameSummary summary, BitmapSource? icon, long openSecondsAtSnapshot = 0)
     {
         Summary = summary;
         _icon = icon;
+        var clampedOpen = Math.Max(0L, openSecondsAtSnapshot);
+        _baseClosedRecordedSeconds = Math.Max(0L, summary.RecordedSeconds - clampedOpen);
+        _liveOpenSeconds = clampedOpen;
     }
 
     public GameSummary Summary { get; private set; }
@@ -55,13 +59,13 @@ public sealed class GameListItemViewModel : ObservableObject
         };
     }
 
-    public void SetLiveExtraSeconds(long extraSeconds)
+    public void SetLiveOpenSeconds(long liveOpenSeconds)
     {
-        var clamped = Math.Max(0L, extraSeconds);
-        if (_liveExtraSeconds == clamped)
+        var clamped = Math.Max(0L, liveOpenSeconds);
+        if (_liveOpenSeconds == clamped)
             return;
 
-        _liveExtraSeconds = clamped;
+        _liveOpenSeconds = clamped;
         OnPropertyChanged(nameof(TotalSeconds));
         OnPropertyChanged(nameof(TotalPlaytimeText));
     }
@@ -75,7 +79,7 @@ public sealed class GameListItemViewModel : ObservableObject
     public bool IsHidden => Game.IsHidden;
     public bool IsTrackingPaused => Game.IsTrackingPaused;
     public bool IsCurrentlyPlaying => Summary.IsCurrentlyPlaying;
-    public long TotalSeconds => Summary.TotalSeconds + _liveExtraSeconds;
+    public long TotalSeconds => _baseClosedRecordedSeconds + _liveOpenSeconds + Game.ManualOffsetSeconds;
     public DateTimeOffset? LastPlayedUtc => Summary.LastPlayedUtc;
     public string TotalPlaytimeText => Formatters.FormatDuration(TotalSeconds);
     public string LastPlayedText => Formatters.FormatLastPlayed(Summary.LastPlayedUtc);
@@ -117,9 +121,11 @@ public sealed class SessionItemViewModel : ObservableObject
                 _ => "Normal"
             };
 
-        var displaySeconds = session.IsOpen
-            ? Math.Max(session.DurationSeconds, (long)Math.Max(0, (DateTimeOffset.UtcNow - session.StartedAtUtc).TotalSeconds))
-            : session.DurationSeconds;
+        var displaySeconds = TactusDb.GetEffectiveSessionDurationSeconds(
+            session.DurationSeconds,
+            session.StartedAtUtc,
+            session.IsOpen,
+            DateTimeOffset.UtcNow);
         var effectiveMax = Math.Max(maxDurationSeconds, displaySeconds);
         _durationText = session.IsOpen
             ? Formatters.FormatLiveSessionDuration(displaySeconds)
@@ -198,15 +204,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private int _liveTickCounter;
     private bool _isCheckingOpenSessions;
     private bool _isDisposed;
-    private long _baseDetailRecordedSeconds;
+    private long _baseDetailClosedRecordedSeconds;
     private long _baseDetailManualOffsetSeconds;
-    private long _baseDetailLast7DaysSeconds;
-    private long _baseDetailLast30DaysSeconds;
+    private long _baseDetailClosedLast7DaysSeconds;
+    private long _baseDetailClosedLast30DaysSeconds;
     private bool _hasOverviewBase;
-    private long _baseOverviewRecordedSeconds;
+    private long _baseOverviewClosedRecordedSeconds;
     private long _baseOverviewManualOffsetSeconds;
-    private long _baseOverviewLast7DaysSeconds;
-    private long _baseOverviewLast30DaysSeconds;
+    private long _baseOverviewClosedLast7DaysSeconds;
+    private long _baseOverviewClosedLast30DaysSeconds;
+    private bool _hasRecapBase;
+    private DateOnly _recapRangeStart;
+    private DateOnly _recapRangeEnd;
+    private long _baseRecapClosedSeconds;
+    private int _baseRecapSessionCount;
     private bool _isLoadingDetail;
     private bool _suppressDetailAutoLoad;
 
@@ -909,13 +920,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             var (items, openSessions, daemonRunning, startupEnabled) = await Task.Run(() =>
             {
-                var summaries = _db.GetGameSummaries(includeHidden: true);
+                var snapshotUtc = DateTimeOffset.UtcNow;
+                var summaries = _db.GetGameSummaries(includeHidden: true, utcNow: snapshotUtc);
                 var open = _db.GetOpenSessions().ToList();
+                var openAtSnapshotByGame = new Dictionary<long, long>();
+                foreach (var s in open)
+                {
+                    var eff = TactusDb.GetEffectiveSessionDurationSeconds(s.DurationSeconds, s.StartedAtUtc, s.IsOpen, snapshotUtc);
+                    openAtSnapshotByGame[s.GameId] = openAtSnapshotByGame.TryGetValue(s.GameId, out var prev) ? prev + eff : eff;
+                }
+
                 var list = new List<GameListItemViewModel>(summaries.Count);
                 foreach (var summary in summaries)
                 {
                     var icon = _iconCacheService.LoadGameIcon(summary.Game.Id, summary.Game.IconCachePath);
-                    list.Add(new GameListItemViewModel(summary, icon));
+                    var openSec = openAtSnapshotByGame.TryGetValue(summary.Game.Id, out var o) ? o : 0L;
+                    list.Add(new GameListItemViewModel(summary, icon, openSec));
                 }
 
                 return (list, open, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled());
@@ -1155,14 +1175,35 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            var recap = await Task.Run(() =>
+            var (recap, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
-                return _db.GetPeriodRecap(start, end, includeHidden);
+                var nowUtc = DateTimeOffset.UtcNow;
+                var periodRecap = _db.GetPeriodRecap(start, end, includeHidden, utcNow: nowUtc);
+                var open = _db.GetOpenSessions().ToList();
+                return (periodRecap, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested)
                 return;
+
+            _activeOpenSessions = openSessions;
+            var hiddenGameIds = _allGames.Where(static g => g.IsHidden).Select(static g => g.Id).ToHashSet();
+            long recapOpenAtSnapshot = 0;
+            foreach (var open in openSessions)
+            {
+                if (!includeHidden && hiddenGameIds.Contains(open.GameId))
+                    continue;
+                var localDate = DateOnly.FromDateTime(open.StartedAtUtc.ToLocalTime().DateTime);
+                if (localDate >= start && localDate <= end)
+                    recapOpenAtSnapshot += TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, snapshotUtc);
+            }
+
+            _recapRangeStart = start;
+            _recapRangeEnd = end;
+            _baseRecapClosedSeconds = Math.Max(0L, recap.TotalSeconds - recapOpenAtSnapshot);
+            _baseRecapSessionCount = recap.SessionCount;
+            _hasRecapBase = true;
 
             RecapTotalPlaytimeText = Formatters.FormatDuration(recap.TotalSeconds);
             RecapHasPlaytime = recap.TotalSeconds > 0;
@@ -1218,6 +1259,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             OnPropertyChanged(nameof(HasRecapTopGames));
+            ApplyLiveTickInMemory();
         }
         catch (OperationCanceledException)
         {
@@ -1315,23 +1357,35 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            var (stats, daily, topGames, recent) = await Task.Run(() =>
+            var (stats, daily, topGames, recent, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
-                var overviewStats = _db.GetGlobalOverviewStats(includeHidden);
-                var dailyActivity = _db.GetDailyActivity(gridStart, today, includeHidden);
-                var top = _db.GetTopGamesByPeriod(period, limit: 10, includeHidden);
+                var nowUtc = DateTimeOffset.UtcNow;
+                var overviewStats = _db.GetGlobalOverviewStats(includeHidden, utcNow: nowUtc);
+                var dailyActivity = _db.GetDailyActivity(gridStart, today, includeHidden, utcNow: nowUtc);
+                var top = _db.GetTopGamesByPeriod(period, limit: 10, includeHidden, utcNow: nowUtc);
                 var feed = _db.GetRecentSessionsAcrossGames(limit: 15, includeHidden);
-                return (overviewStats, dailyActivity, top, feed);
+                var open = _db.GetOpenSessions().ToList();
+                return (overviewStats, dailyActivity, top, feed, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested)
                 return;
 
-            _baseOverviewRecordedSeconds = stats.TotalRecordedSeconds;
+            _activeOpenSessions = openSessions;
+            var hiddenGameIds = _allGames.Where(static g => g.IsHidden).Select(static g => g.Id).ToHashSet();
+            long visibleOpenAtSnapshot = 0;
+            foreach (var open in openSessions)
+            {
+                if (!includeHidden && hiddenGameIds.Contains(open.GameId))
+                    continue;
+                visibleOpenAtSnapshot += TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, snapshotUtc);
+            }
+
+            _baseOverviewClosedRecordedSeconds = Math.Max(0L, stats.TotalRecordedSeconds - visibleOpenAtSnapshot);
             _baseOverviewManualOffsetSeconds = stats.TotalManualOffsetSeconds;
-            _baseOverviewLast7DaysSeconds = stats.Last7DaysSeconds;
-            _baseOverviewLast30DaysSeconds = stats.Last30DaysSeconds;
+            _baseOverviewClosedLast7DaysSeconds = Math.Max(0L, stats.Last7DaysSeconds - visibleOpenAtSnapshot);
+            _baseOverviewClosedLast30DaysSeconds = Math.Max(0L, stats.Last30DaysSeconds - visibleOpenAtSnapshot);
             _hasOverviewBase = true;
 
             OverviewTotalPlaytimeText = Formatters.FormatDuration(stats.TotalPlaytimeSeconds);
@@ -1491,13 +1545,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            var (stats, sessions, rules) = await Task.Run(() =>
+            var (stats, sessions, rules, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
-                var detailStats = _db.GetGameDetailStats(game.Id, DateTimeOffset.UtcNow);
+                var nowUtc = DateTimeOffset.UtcNow;
+                var detailStats = _db.GetGameDetailStats(game.Id, nowUtc);
                 var recent = _db.GetSessionsForGame(game.Id, limit: fetchLimit, offset: 0);
                 var gameRules = _db.GetRulesForGame(game.Id);
-                return (detailStats, recent, gameRules);
+                var open = _db.GetOpenSessions().ToList();
+                return (detailStats, recent, gameRules, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
@@ -1505,10 +1561,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             ApplySelectedGameRules(rules);
 
-            _baseDetailRecordedSeconds = stats.RecordedSeconds;
+            _activeOpenSessions = openSessions;
+            long detailOpenAtSnapshot = 0;
+            foreach (var open in openSessions)
+            {
+                if (open.GameId == game.Id)
+                    detailOpenAtSnapshot += TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, snapshotUtc);
+            }
+
+            _baseDetailClosedRecordedSeconds = Math.Max(0L, stats.RecordedSeconds - detailOpenAtSnapshot);
             _baseDetailManualOffsetSeconds = game.ManualOffsetSeconds;
-            _baseDetailLast7DaysSeconds = stats.Last7DaysSeconds;
-            _baseDetailLast30DaysSeconds = stats.Last30DaysSeconds;
+            _baseDetailClosedLast7DaysSeconds = Math.Max(0L, stats.Last7DaysSeconds - detailOpenAtSnapshot);
+            _baseDetailClosedLast30DaysSeconds = Math.Max(0L, stats.Last30DaysSeconds - detailOpenAtSnapshot);
             var totalSeconds = stats.RecordedSeconds + game.ManualOffsetSeconds;
             TotalPlaytimeText = Formatters.FormatDuration(totalSeconds);
             HasPlaytime = totalSeconds > 0;
@@ -1767,10 +1831,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             IsSelectedPossibleBootstrapper = false;
             CompletedAtBadgeText = string.Empty;
             HasCompletedAt = false;
-            _baseDetailRecordedSeconds = 0;
+            _baseDetailClosedRecordedSeconds = 0;
             _baseDetailManualOffsetSeconds = 0;
-            _baseDetailLast7DaysSeconds = 0;
-            _baseDetailLast30DaysSeconds = 0;
+            _baseDetailClosedLast7DaysSeconds = 0;
+            _baseDetailClosedLast30DaysSeconds = 0;
 
             RuleExePath = string.Empty;
             RuleExeName = string.Empty;
@@ -2528,77 +2592,100 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void ApplyLiveTickInMemory()
     {
         var nowUtc = DateTimeOffset.UtcNow;
-        var extraByGameId = new Dictionary<long, long>();
+        var liveOpenByGameId = new Dictionary<long, long>();
         foreach (var open in _activeOpenSessions)
         {
-            var elapsed = (long)Math.Max(0, (nowUtc - open.StartedAtUtc).TotalSeconds);
-            var liveSeconds = Math.Max(open.DurationSeconds, elapsed);
-            var extra = Math.Max(0L, liveSeconds - open.DurationSeconds);
-            if (extraByGameId.TryGetValue(open.GameId, out var prev))
-                extraByGameId[open.GameId] = prev + extra;
+            var liveSeconds = TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, nowUtc);
+            if (liveOpenByGameId.TryGetValue(open.GameId, out var prev))
+                liveOpenByGameId[open.GameId] = prev + liveSeconds;
             else
-                extraByGameId[open.GameId] = extra;
+                liveOpenByGameId[open.GameId] = liveSeconds;
         }
 
-        long visibleExtraSeconds = 0;
+        long visibleLiveOpenSeconds = 0;
+        var hiddenGameIds = new HashSet<long>();
         foreach (var gameItem in _allGames)
         {
-            var extra = extraByGameId.TryGetValue(gameItem.Id, out var e) ? e : 0L;
-            gameItem.SetLiveExtraSeconds(extra);
+            var liveOpen = liveOpenByGameId.TryGetValue(gameItem.Id, out var s) ? s : 0L;
+            gameItem.SetLiveOpenSeconds(liveOpen);
+            if (gameItem.IsHidden)
+                hiddenGameIds.Add(gameItem.Id);
             if (ShowHidden || !gameItem.IsHidden)
-                visibleExtraSeconds += extra;
+                visibleLiveOpenSeconds += liveOpen;
         }
 
-        if (_activeOpenSessions.Count > 0 || visibleExtraSeconds > 0)
+        if (_activeOpenSessions.Count > 0 || visibleLiveOpenSeconds > 0)
             OnPropertyChanged(nameof(LibrarySummaryText));
 
         if (_hasOverviewBase)
         {
-            var liveOverviewRecorded = _baseOverviewRecordedSeconds + visibleExtraSeconds;
+            var liveOverviewRecorded = _baseOverviewClosedRecordedSeconds + visibleLiveOpenSeconds;
             var liveOverviewTotal = liveOverviewRecorded + _baseOverviewManualOffsetSeconds;
             OverviewRecordedText = Formatters.FormatDuration(liveOverviewRecorded);
             OverviewTotalPlaytimeText = Formatters.FormatDuration(liveOverviewTotal);
             OverviewHasPlaytime = liveOverviewTotal > 0;
-            OverviewLast7DaysText = Formatters.FormatDuration(_baseOverviewLast7DaysSeconds + visibleExtraSeconds);
-            OverviewLast30DaysText = Formatters.FormatDuration(_baseOverviewLast30DaysSeconds + visibleExtraSeconds);
+            OverviewLast7DaysText = Formatters.FormatDuration(_baseOverviewClosedLast7DaysSeconds + visibleLiveOpenSeconds);
+            OverviewLast30DaysText = Formatters.FormatDuration(_baseOverviewClosedLast30DaysSeconds + visibleLiveOpenSeconds);
 
             foreach (var feedItem in OverviewRecentActivity)
             {
                 if (!feedItem.IsOpen)
                     continue;
 
-                var elapsed = (long)Math.Max(0, (nowUtc - feedItem.StartedAtUtc).TotalSeconds);
-                feedItem.UpdateLiveDuration(Math.Max(feedItem.BaseDurationSeconds, elapsed));
+                var liveSeconds = TactusDb.GetEffectiveSessionDurationSeconds(
+                    feedItem.BaseDurationSeconds,
+                    feedItem.StartedAtUtc,
+                    isOpen: true,
+                    nowUtc);
+                feedItem.UpdateLiveDuration(liveSeconds);
             }
+        }
+
+        if (_hasRecapBase)
+        {
+            long recapLiveOpenSeconds = 0;
+            foreach (var open in _activeOpenSessions)
+            {
+                if (!ShowHidden && hiddenGameIds.Contains(open.GameId))
+                    continue;
+
+                var localDate = DateOnly.FromDateTime(open.StartedAtUtc.ToLocalTime().DateTime);
+                if (localDate >= _recapRangeStart && localDate <= _recapRangeEnd)
+                    recapLiveOpenSeconds += TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, nowUtc);
+            }
+
+            var liveRecapTotal = _baseRecapClosedSeconds + recapLiveOpenSeconds;
+            RecapTotalPlaytimeText = Formatters.FormatDuration(liveRecapTotal);
+            RecapHasPlaytime = liveRecapTotal > 0;
+            if (_baseRecapSessionCount > 0)
+                RecapAvgSessionText = Formatters.FormatSessionDuration(liveRecapTotal / _baseRecapSessionCount);
         }
 
         if (SelectedGameItem is null || !IsSelectedPlaying)
             return;
 
-        long detailExtraSeconds = 0;
         long maxDuration = _loadedSessions.Count > 0 ? _loadedSessions.Max(s => s.DurationSeconds) : 0;
-
         foreach (var item in RecentSessions)
         {
             if (!item.IsOpen)
                 continue;
 
-            var elapsed = (long)Math.Max(0, (nowUtc - item.StartedAtUtc).TotalSeconds);
-            var liveSeconds = Math.Max(item.DurationSeconds, elapsed);
+            var liveSeconds = TactusDb.GetEffectiveSessionDurationSeconds(
+                item.DurationSeconds,
+                item.StartedAtUtc,
+                isOpen: true,
+                nowUtc);
             item.UpdateLiveDuration(liveSeconds, maxDuration);
-            detailExtraSeconds += Math.Max(0L, liveSeconds - item.DurationSeconds);
         }
 
-        if (detailExtraSeconds == 0 && extraByGameId.TryGetValue(SelectedGameItem.Id, out var fallbackExtra))
-            detailExtraSeconds = fallbackExtra;
-
-        var liveRecorded = _baseDetailRecordedSeconds + detailExtraSeconds;
+        var detailLiveOpen = liveOpenByGameId.TryGetValue(SelectedGameItem.Id, out var d) ? d : 0L;
+        var liveRecorded = _baseDetailClosedRecordedSeconds + detailLiveOpen;
         var liveTotal = liveRecorded + _baseDetailManualOffsetSeconds;
         RecordedPlaytimeText = Formatters.FormatDuration(liveRecorded);
         TotalPlaytimeText = Formatters.FormatDuration(liveTotal);
         HasPlaytime = liveTotal > 0;
-        Last7DaysText = Formatters.FormatDuration(_baseDetailLast7DaysSeconds + detailExtraSeconds);
-        Last30DaysText = Formatters.FormatDuration(_baseDetailLast30DaysSeconds + detailExtraSeconds);
+        Last7DaysText = Formatters.FormatDuration(_baseDetailClosedLast7DaysSeconds + detailLiveOpen);
+        Last30DaysText = Formatters.FormatDuration(_baseDetailClosedLast30DaysSeconds + detailLiveOpen);
     }
 
     private void OnLiveTimerTick(object? sender, EventArgs e)
