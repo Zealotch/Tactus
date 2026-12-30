@@ -5,6 +5,38 @@ All notable changes to **Tactus** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-30
+
+### Added
+- **Offline Annual Recap ("Year in Review") & Matte Chronograph PNG Poster Export:**
+  - Deterministic `GetAnnualRecap` and `GetAvailableRecapYears` analytics queries covering yearly playtime, sessions, active days, played games, longest daily streak, peak month, favorite day of week, longest session, 12-month cadence (`Jan–Dec`), Top 5 games, and completed titles with ratings (respecting `Hidden` privacy and live `Open` sessions).
+  - Dedicated **`Annual Recap`** tab in `Overview` (`Ctrl+3`) with year selector, 12-month cadence chart, clickable Top 5 & Completed lists, and 1-click **`Export Poster (.png)`**.
+  - Pure WPF offscreen **`1080×1350`** *Game-First Matte Chronograph* PNG renderer (`AnnualRecapPosterExporter`) with `#1 MOST PLAYED` Hero Spotlight, adaptive `#2–#5` rotation (zero dead space for 1–5+ games), unified `IconCacheService` non-locking icon pipeline, Tactus app emblem, and atomic file save.
+- **Zero-Hook Tracking Overlay Pill v2 (`Tactus.Daemon`):**
+  - Pure Win32 GDI *Per-Monitor DPI v2* solid matte (`alpha=255`) non-activating topmost notification pill with 3px vertical amber accent bar (zero DLL injection, zero input hooks).
+  - Independent **Start Notification** and **Session-End Summary Pill** (`+duration` + `Total`), monitor-aware placement (`MonitorFromWindow` + `GetMonitorInfoW`), 4 corner presets (`TopRight`, `TopLeft`, `BottomRight`, `BottomLeft`), and 1-click IPC **`Test Overlay Pill`**.
+- **Two-Layer Sleep & Hibernate Protection:**
+  - Intercepts Win32 `WM_POWERBROADCAST` (`PBT_APMSUSPEND` / `PBT_APMRESUMEAUTOMATIC`) alongside a *heartbeat clock-jump guard* for Modern Standby (`S0ix`) laptops, closing interrupted sessions cleanly with `SessionEndReason.SystemSuspend` without inflating AFK/sleep time.
+- **Multi-Rule per Game, Complete Backup (`.zip`) & Broken Path Detector:**
+  - Manage multiple executables per game (`+ Add Executable...`) in `EditRuleDialog` with anti-double-counting session deduplication in `SessionTracker`.
+  - **Complete Backup (`.zip`)** export & restore bundling a consistent SQLite snapshot (`tactus.db`), `icons\`, and `ui-state.json` with *Zip Slip* path traversal protection and automatic pre-restore safety backup.
+  - Non-blocking **Broken Path Detector** in `GameDossierView` highlighting missing rule executables with 1-click **`Relocate...`**.
+- **Deep Analytics, Session Tools & Minimalist Play Log (schema `v7 -> v8`):**
+  - **Per-Game 12-Week Activity Chart** in `GameDossierView` and atomic **Session Merge** for adjacent closed sessions (preserving pure played time and combining notes).
+  - Interactive **`BY STATUS`** and **`TOP TAGS`** breakdown cards in `Overview` (click any row to filter the Library Rail).
+  - Client-side **Session Ledger Filters** (`Year` dropdown and `Has Notes` toggle) with strict merge guard when filtered.
+  - Optional **`PersonalRating`** (`1–10` dropdown, idempotent schema migration `v7 -> v8`, backward-compatible JSON backup), automatic `CompletedAtUtc` synchronization on `Completed` status, and quick **`Launch`** button in `GameDossierView`.
+- **Custom Matte Dialog, Toast Feedback & Keyboard Ergonomics:**
+  - Replaced 100% of native `MessageBox.Show()` calls with custom *Matte Chronograph* `TactusMessageDialog` (`Info`, `Warning`, `Error`, `Confirm` + destructive variant).
+  - Added non-blocking bottom-right **Toast** feedback and keyboard shortcuts (`Ctrl+F`, `Ctrl+N`, `Ctrl+1`, `Ctrl+2`, `Ctrl+3`, `F5`, `Esc`).
+
+### Improved
+- **UI & Menu Polish:** Refined `GameDossierView` bottom spacing/scroll behavior, shortened `Start with Windows` menu label with proper dropdown padding, and fixed `BitmapImage` `StreamSource` icon loading in poster exports.
+
+### Architecture & Safety
+- **Partial-Class Modularization:** Split monolithic `TactusDb` and `MainViewModel` into focused domain partial classes (`TactusDb.{Games,Sessions,Analytics,Settings}.cs` and `MainViewModel.{Library,Dossier,Overview,Daemon,Backup}.cs`).
+- **Expanded Test Suite:** Deterministic unit test coverage increased from `106` to **`147` passing tests** with strict `0 Warning, 0 Error` across `Debug`, `Release`, and Native AOT CI.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

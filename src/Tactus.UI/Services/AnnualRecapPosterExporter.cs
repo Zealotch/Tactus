@@ -592,7 +592,7 @@ public sealed class AnnualRecapPosterExporter
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 9) };
         var rightNote = new TextBlock
         {
-            Text = $"#2 – #{runnerUps.Count + 1} IN ROTATION",
+            Text = $"RANK #2 – #{runnerUps.Count + 1}",
             FontFamily = MonoFont,
             FontSize = 11,
             Foreground = TextMutedBrush,
@@ -734,7 +734,7 @@ public sealed class AnnualRecapPosterExporter
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var subLabel = new TextBlock
         {
-            Text = runnerUps.Count == 1 ? "ALSO PLAYED" : $"#2 – #{runnerUps.Count + 1} ALSO PLAYED",
+            Text = runnerUps.Count == 1 ? "RANK #2" : $"RANK #2 – #{runnerUps.Count + 1}",
             FontFamily = MonoFont,
             FontSize = 11,
             Foreground = TextMutedBrush,
@@ -998,17 +998,35 @@ public sealed class AnnualRecapPosterExporter
 
         var completedStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var compHeader = new DockPanel();
-        var compBadge = new TextBlock
+        if (report.CompletedGames.Count > 0)
         {
-            Text = report.CompletedGames.Count == 1 ? "1 FINISHED" : $"{report.CompletedGames.Count} FINISHED",
-            FontFamily = MonoFont,
-            FontSize = 11,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = report.CompletedGames.Count > 0 ? AccentAmberBrush : TextMutedBrush,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        DockPanel.SetDock(compBadge, Dock.Right);
-        compHeader.Children.Add(compBadge);
+            var compBadge = new TextBlock
+            {
+                Text = report.CompletedGames.Count == 1 ? "1 FINISHED" : $"{report.CompletedGames.Count} FINISHED",
+                FontFamily = MonoFont,
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AccentAmberBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(compBadge, Dock.Right);
+            compHeader.Children.Add(compBadge);
+        }
+        else
+        {
+            var noneBadge = new TextBlock
+            {
+                Text = "NONE YET",
+                FontFamily = MonoFont,
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = TextMutedBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(noneBadge, Dock.Right);
+            compHeader.Children.Add(noneBadge);
+        }
+
         compHeader.Children.Add(MakeMicroLabel($"COMPLETED IN {report.Year}"));
         completedStack.Children.Add(compHeader);
 
@@ -1068,30 +1086,22 @@ public sealed class AnnualRecapPosterExporter
         {
             completedStack.Children.Add(new TextBlock
             {
-                Text = "0",
-                FontFamily = MonoFont,
-                FontSize = 30,
-                FontWeight = FontWeights.Bold,
-                Foreground = TextMutedBrush,
-                Margin = new Thickness(0, 12, 0, 0)
-            });
-            completedStack.Children.Add(new TextBlock
-            {
                 Text = $"No games marked Completed in {report.Year}.",
                 FontFamily = UiFont,
-                FontSize = 13.5,
-                Foreground = TextSecondaryBrush,
+                FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = TextPrimaryBrush,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 8, 0, 0)
+                Margin = new Thickness(0, 16, 0, 0)
             });
             completedStack.Children.Add(new TextBlock
             {
                 Text = "Set a game's status to Completed in its Dossier to log finishes here.",
                 FontFamily = UiFont,
-                FontSize = 11.5,
+                FontSize = 12.5,
                 Foreground = TextMutedBrush,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 4, 0, 0)
+                Margin = new Thickness(0, 6, 0, 0)
             });
         }
 
@@ -1307,7 +1317,11 @@ public sealed class AnnualRecapPosterExporter
         var compHeader = new DockPanel();
         var compCount = new TextBlock
         {
-            Text = report.CompletedGames.Count == 1 ? "1 FINISHED" : $"{report.CompletedGames.Count} FINISHED",
+            Text = report.CompletedGames.Count == 0
+                ? "NONE YET"
+                : report.CompletedGames.Count == 1
+                    ? "1 FINISHED"
+                    : $"{report.CompletedGames.Count} FINISHED",
             FontFamily = MonoFont,
             FontSize = 10.5,
             FontWeight = FontWeights.SemiBold,
