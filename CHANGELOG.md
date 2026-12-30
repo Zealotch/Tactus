@@ -5,6 +5,35 @@ All notable changes to **Tactus** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-30
+
+### Added
+- **Dedicated Settings Dialog (`⚙`) & Title Bar Ergonomics:**
+  - Added a dedicated *Matte Chronograph* **`SettingsDialog`** (`⚙`) consolidating Tracking Overlay controls (2×2 screen corner picker, independent Start/End toggles, `Test Overlay Pill`), Windows Startup toggle, Watched Folders, and Auto-Backup Rotation.
+  - Upgraded the `● DAEMON LIVE ▾` status indicator into a crisp bordered pill with focused quick-action dropdown.
+  - Added interactive **Tag Chips** with `Enter`/`,` creation, `Backspace` removal, and local **Quick-Pick** tag suggestions in `GameDossierView`, dynamic sidebar title widths, and selective matte `ⓘ` info tooltips.
+- **Live Session Control, Session Trim/Split, Game Merge, Watched Folders & Bulk Actions:**
+  - Live ticking amber **`● LIVE`** badge on sidebar items and `Game Dossier` with **`Discard Active`** (IPC `WM_TACTUS_DISCARD_ACTIVE_SESSION`) that drops the active session and suppresses the running PID until process exit.
+  - Atomic **`Trim End`** and **`Split Session`** (`SessionTrimSplitDialog`) to cut AFK tails or divide sessions cleanly without losing history.
+  - Atomic **`Merge into Another Game...`** (`MergeGameDialog` with impact preview) merging sessions, deduplicated multi-rules, manual offsets, tags, and notes in one SQLite transaction.
+  - **`Watched Folders`** (`AppSettings`) with 1-click **`Rescan Now`** discovering newly installed games across watched directories, plus sidebar multi-select **`Bulk Actions`** (status, tag, hide/unhide).
+- **Monthly Calendar View, Time-of-Day Profile, Playstyle Archetypes & YoY Comparison:**
+  - Added 4th Overview tab **`Calendar`** (`Ctrl+4`) with interactive 6×7 Mon–Sun monthly intensity grid and chronological **Day Chronicle** session viewer (keeping `Overview -> Activity` clean and uncluttered).
+  - Added **Circadian / Time-of-Day Play Profile** (`Morning`, `Afternoon`, `Evening`, `Late Night` + Peak highlight) in `Period Recap` and `Annual Recap`.
+  - Added 100% offline **Playstyle Archetypes** (*Night Owl*, *Weekend Warrior*, *Evening Regular*, *Daytime Player*, *Marathoner*, *Steady Grinder*, *Quick Sprinter*, *Loyalist*, *Variety Explorer*) and automatic **Year-over-Year (YoY)** delta badges in `Annual Recap`.
+- **Multi-Ratio Posters, Single-Game PNG Card & Open Data Export:**
+  - Extended `AnnualRecapPosterExporter` with 3 adaptive aspect-ratio presets: **`4:5 Portrait` (`1080×1350`)**, **`9:16 Story` (`1080×1920`)**, and **`16:9 Landscape` (`1920×1080` 2-column)** including Archetype pills and YoY badge.
+  - Added **`Export Game Card (.png)`** (`GameDossierCardExporter`, `1200×675` *Matte Chronograph* card with game icon, playtime, KPIs, 12-week activity chart, tags, and notes).
+  - Added **`OpenDataExporter`** under `Backup ▾ → Export Data ▸` for atomic RFC 4180 **Sessions CSV** (UTF-8 BOM), AOT-safe **Full Data JSON**, and Obsidian-ready **Play Log Markdown**.
+- **Scheduled Auto-Backup Rotation & Database Maintenance:**
+  - Configurable **Auto-Backup Rotation** (`Off`, `Weekly`, `Monthly`, `Custom` N days, retention `1–30`, custom destination folder, and `Run Backup Now`) creating atomic `Tactus-AutoBackup-yyyyMMdd-HHmmss.zip` archives on a lightweight non-blocking `Tactus.Daemon` schedule without touching manual backups.
+  - Added **`DatabaseMaintenanceService`** and **`MAINTENANCE`** panel in `DiagnosticsDialog`: **`Verify Integrity`** (`PRAGMA integrity_check`), **`Compact DB (VACUUM)`** (guarded against active `Open` sessions), and **`Clean Orphan Icons`** (strictly removing unreferenced files while preserving active custom & cached icons).
+
+### Improved & Fixed
+- **Per-User Installer (`installer/Tactus.iss`):** Fixed upgrade destination persistence (`UsePreviousAppDir=no`) so silent upgrades cleanly install into `%LocalAppData%\Programs\Tactus` without requiring `/DIR`.
+- **Overview Activity Cleanup:** Removed redundant status/tag breakdown clutter from `Overview -> Activity` to preserve clean visual rhythm.
+- **Test Coverage:** Expanded deterministic unit test suite from `147` to **`188` passing tests** (`0 Warning, 0 Error`, SQLite schema preserved at `v8`, 100% Native AOT clean).
+
 ## [0.7.0] - 2026-12-30
 
 ### Added

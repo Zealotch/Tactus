@@ -56,6 +56,7 @@
                 </DockPanel>
             </Border>
 
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="660">
             <StackPanel Margin="20,16,20,18">
                 <!-- APPLICATION -->
                 <Border Background="{StaticResource BgSurfaceBrush}"
@@ -203,6 +204,54 @@
                     </Grid>
                 </Border>
 
+                <!-- MAINTENANCE -->
+                <TextBlock Text="MAINTENANCE" Style="{StaticResource MicroHeaderStyle}" Margin="0,0,0,6" />
+                <Border Background="{StaticResource BgSurfaceBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="14,11"
+                        Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock x:Name="MaintenanceSummaryValue"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,10" />
+
+                        <UniformGrid Rows="1" Columns="3">
+                            <Button x:Name="VerifyIntegrityButton"
+                                    Content="Verify Integrity"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    FontSize="11"
+                                    Padding="8,5"
+                                    Margin="0,0,6,0"
+                                    Click="VerifyIntegrity_Click" />
+                            <Button x:Name="CompactDbButton"
+                                    Content="Compact DB (VACUUM)"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    FontSize="11"
+                                    Padding="8,5"
+                                    Margin="3,0,3,0"
+                                    Click="CompactDb_Click" />
+                            <Button x:Name="CleanOrphanIconsButton"
+                                    Content="Clean Orphan Icons"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    FontSize="11"
+                                    Padding="8,5"
+                                    Margin="6,0,0,0"
+                                    Click="CleanOrphanIcons_Click" />
+                        </UniformGrid>
+
+                        <TextBlock x:Name="MaintenanceFeedbackText"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="10.5"
+                                   TextWrapping="Wrap"
+                                   Margin="0,9,0,0"
+                                   Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+
                 <!-- ERROR LOG -->
                 <TextBlock Text="ERROR LOG" Style="{StaticResource MicroHeaderStyle}" Margin="0,0,0,6" />
                 <Border Background="{StaticResource BgSurfaceBrush}"
@@ -231,33 +280,20 @@
                 </Border>
 
                 <DockPanel>
-                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="CopyReportButton"
-                                Content="Copy Report"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Click="CopyReport_Click" />
-                        <Button x:Name="OptimizeDbButton"
-                                Content="Optimize DB"
-                                Style="{StaticResource GhostButtonStyle}"
-                                Foreground="{StaticResource AccentPrimaryBrush}"
-                                Margin="8,0,0,0"
-                                Click="OptimizeDb_Click" />
-                    </StackPanel>
+                    <Button x:Name="CopyReportButton"
+                            DockPanel.Dock="Left"
+                            Content="Copy Report"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="CopyReport_Click" />
                     <Button DockPanel.Dock="Right"
                             Content="Close"
                             Style="{StaticResource PrimaryButtonStyle}"
                             IsDefault="True"
                             IsCancel="True"
                             HorizontalAlignment="Right" />
-                    <TextBlock x:Name="OptimizeFeedbackText"
-                               FontFamily="{StaticResource FontMono}"
-                               FontSize="10.5"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"
-                               Margin="10,0,10,0"
-                               Visibility="Collapsed" />
                 </DockPanel>
             </StackPanel>
+            </ScrollViewer>
         </StackPanel>
     </Border>
 </Window>

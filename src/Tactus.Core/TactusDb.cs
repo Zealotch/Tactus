@@ -13,6 +13,7 @@ public sealed partial class TactusDb : IDisposable
     public const string ShowSessionEndOverlaySettingKey = "ShowSessionEndOverlay";
     public const string OverlayCornerSettingKey = "OverlayCorner";
     public const string WatchedFoldersSettingKey = "watched_folders";
+    public const string AutoBackupConfigSettingKey = "auto_backup_config";
     public const long MaxManualSessionDurationSeconds = 86400;
     public const int MaxSessionNoteLength = 240;
     public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
@@ -358,6 +359,54 @@ public sealed partial class TactusDb : IDisposable
     {
         using var conn = OpenConnection();
         return GetWatchedFolders(conn, null);
+    }
+
+    public AutoBackupConfig GetAutoBackupConfig()
+    {
+        using var conn = OpenConnection();
+        return GetAutoBackupConfig(conn, null);
+    }
+
+    public void SetAutoBackupConfig(AutoBackupConfig config, DateTimeOffset? updatedAtUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var normalized = NormalizeAutoBackupConfig(config);
+        var json = JsonSerializer.Serialize(normalized, TactusJsonContext.Default.AutoBackupConfig);
+        using var conn = OpenConnection();
+        SetSetting(conn, null, AutoBackupConfigSettingKey, json, updatedAtUtc);
+    }
+
+    internal static AutoBackupConfig GetAutoBackupConfig(SqliteConnection conn, SqliteTransaction? tx)
+    {
+        var raw = GetSetting(conn, tx, AutoBackupConfigSettingKey);
+        if (string.IsNullOrWhiteSpace(raw))
+            return new AutoBackupConfig();
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize(raw, TactusJsonContext.Default.AutoBackupConfig);
+            return parsed is null ? new AutoBackupConfig() : NormalizeAutoBackupConfig(parsed);
+        }
+        catch (JsonException)
+        {
+            return new AutoBackupConfig();
+        }
+    }
+
+    public static AutoBackupConfig NormalizeAutoBackupConfig(AutoBackupConfig config)
+    {
+        var schedule = Enum.IsDefined(config.Schedule) ? config.Schedule : AutoBackupSchedule.Weekly;
+        var dest = string.IsNullOrWhiteSpace(config.DestinationFolder) ? null : config.DestinationFolder.Trim();
+        var err = string.IsNullOrWhiteSpace(config.LastError) ? null : config.LastError.Trim();
+        return config with
+        {
+            Schedule = schedule,
+            CustomIntervalDays = Math.Clamp(config.CustomIntervalDays, 1, 365),
+            RetentionCount = Math.Clamp(config.RetentionCount, 1, 30),
+            DestinationFolder = dest,
+            LastBackupUtc = config.LastBackupUtc?.ToUniversalTime(),
+            LastError = err
+        };
     }
 
     public bool AddWatchedFolder(string folderPath, DateTimeOffset? updatedAtUtc = null)

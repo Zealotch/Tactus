@@ -95,6 +95,7 @@ public sealed record OpenDataArchivePayload
 [JsonSerializable(typeof(CompleteBackupManifest))]
 [JsonSerializable(typeof(GogGameManifest))]
 [JsonSerializable(typeof(OpenDataArchivePayload))]
+[JsonSerializable(typeof(AutoBackupConfig))]
 [JsonSerializable(typeof(List<string>))]
 internal partial class TactusJsonContext : JsonSerializerContext
 {

@@ -69,4 +69,46 @@ public partial class SettingsDialog : Window
             RescanWatchedButton.IsEnabled = _viewModel.HasWatchedFolders;
         }
     }
+
+    private async void AutoBackupNumber_LostFocus(object sender, RoutedEventArgs e)
+    {
+        await _viewModel.SaveAutoBackupConfigAsync();
+    }
+
+    private async void BrowseAutoBackupFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Choose Auto-Backup Destination Folder"
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+            await _viewModel.SetAutoBackupDestinationAsync(dialog.FolderName);
+    }
+
+    private async void ResetAutoBackupFolder_Click(object sender, RoutedEventArgs e)
+    {
+        await _viewModel.SetAutoBackupDestinationAsync(null);
+    }
+
+    private async void RunAutoBackupNow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.IsRunningAutoBackup)
+            return;
+
+        RunBackupNowButton.IsEnabled = false;
+        RunBackupNowButton.Content = "Backing up...";
+        try
+        {
+            await _viewModel.RunAutoBackupNowAsync();
+        }
+        finally
+        {
+            if (IsLoaded)
+            {
+                RunBackupNowButton.Content = "Run Backup Now";
+                RunBackupNowButton.IsEnabled = true;
+            }
+        }
+    }
 }

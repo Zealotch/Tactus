@@ -30,6 +30,51 @@ public enum RuleMatchMode
     TitleRegex
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<AutoBackupSchedule>))]
+public enum AutoBackupSchedule
+{
+    Off = 0,
+    Weekly = 1,
+    Monthly = 2,
+    Custom = 3
+}
+
+public sealed record AutoBackupConfig
+{
+    public AutoBackupSchedule Schedule { get; init; } = AutoBackupSchedule.Weekly;
+    public int CustomIntervalDays { get; init; } = 7;
+    public int RetentionCount { get; init; } = 5;
+    public string? DestinationFolder { get; init; }
+    public DateTimeOffset? LastBackupUtc { get; init; }
+    public string? LastError { get; init; }
+}
+
+public sealed record AutoBackupRunResult
+{
+    public bool Success { get; init; }
+    public string? BackupFilePath { get; init; }
+    public int RotatedDeletedCount { get; init; }
+    public int RemainingAutoBackups { get; init; }
+    public string? ErrorMessage { get; init; }
+    public AutoBackupConfig UpdatedConfig { get; init; } = new();
+}
+
+public sealed record IntegrityCheckResult(bool IsHealthy, string Summary);
+
+public sealed record CompactDatabaseResult(
+    bool Success,
+    string Message,
+    long BeforeBytes,
+    long AfterBytes,
+    long ReclaimedBytes);
+
+public sealed record OrphanIconCleanupResult(
+    int ScannedFiles,
+    int RemovedFiles,
+    long ReclaimedBytes);
+
+public sealed record IconCacheStats(int FileCount, long TotalBytes);
+
 public static class EnumStorage
 {
     public static string ToDbString(this GameStatus status) => status switch

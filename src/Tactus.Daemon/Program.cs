@@ -67,6 +67,9 @@ internal static unsafe class Program
             var monitorCacheByGameId = new Dictionary<long, OverlayMonitorContext>();
             bool sessionShutdownDone = false;
             int activeTickCounter = 0;
+            int autoBackupInFlight = 0;
+            DateTimeOffset nextAutoBackupCheckUtc = systemClock.UtcNow.AddSeconds(60);
+            string daemonVersion = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.8.0";
             TrayWindowHost? trayHost = null;
             TrackingOverlayHost? overlayHost = null;
 
@@ -173,6 +176,54 @@ internal static unsafe class Program
                 }
             }
 
+            void MaybeTriggerAutoBackupSafe(bool forceCheckNow)
+            {
+                try
+                {
+                    if (tracker.IsSuspended)
+                        return;
+
+                    var nowUtc = systemClock.UtcNow;
+                    if (!forceCheckNow && nowUtc < nextAutoBackupCheckUtc)
+                        return;
+
+                    nextAutoBackupCheckUtc = nowUtc.AddMinutes(30);
+                    var cfg = db.GetAutoBackupConfig();
+                    if (!AutoBackupService.IsBackupDue(cfg, nowUtc))
+                        return;
+
+                    if (Interlocked.CompareExchange(ref autoBackupInFlight, 1, 0) != 0)
+                        return;
+
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try
+                        {
+                            var result = AutoBackupService.RunAutoBackup(
+                                db,
+                                dataPaths.DataDirectory,
+                                cfg,
+                                systemClock.UtcNow,
+                                daemonVersion);
+                            if (!result.Success && !string.IsNullOrWhiteSpace(result.ErrorMessage))
+                                LogError($"AutoBackup: {result.ErrorMessage}");
+                        }
+                        catch (Exception ex)
+                        {
+                            LogError("AutoBackup", ex);
+                        }
+                        finally
+                        {
+                            Interlocked.Exchange(ref autoBackupInFlight, 0);
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    LogError("MaybeTriggerAutoBackup", ex);
+                }
+            }
+
             void ReloadRulesSafe()
             {
                 try
@@ -180,6 +231,7 @@ internal static unsafe class Program
                     SyncSettingsFromDbSafe();
                     matcher.Reload(tracker.GetActiveGameIds());
                     RefreshTooltipSafe();
+                    MaybeTriggerAutoBackupSafe(forceCheckNow: true);
                 }
                 catch (Exception ex)
                 {
@@ -191,6 +243,8 @@ internal static unsafe class Program
             {
                 try
                 {
+                    MaybeTriggerAutoBackupSafe(forceCheckNow: false);
+
                     if (tracker.IsSuspended || tracker.IsGloballyPaused)
                         return;
 

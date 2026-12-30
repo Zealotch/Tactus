@@ -339,6 +339,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _selectedLiveSessionDurationText = "LIVE 0s";
     private bool _isSelectedTrackingPaused;
     private bool _isRescanningWatchedFolders;
+    private AutoBackupConfig _autoBackupConfig = new();
+    private AutoBackupScheduleOption _selectedAutoBackupSchedule;
+    private string _autoBackupCustomDaysText = "7";
+    private string _autoBackupRetentionText = "5";
+    private bool _isRunningAutoBackup;
+    private bool _suppressAutoBackupSave;
     private List<GameListItemViewModel> _selectedGames = [];
     private bool _isBulkTagInputVisible;
     private string _bulkTagInput = string.Empty;
@@ -472,6 +478,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             new PosterAspectOption(PosterAspectPreset.Landscape16x9, "16:9 Landscape", "-Wide")
         ];
         _selectedPosterAspectOption = PosterAspectOptions[0];
+        AutoBackupScheduleOptions =
+        [
+            new AutoBackupScheduleOption(AutoBackupSchedule.Off, "Off"),
+            new AutoBackupScheduleOption(AutoBackupSchedule.Weekly, "Weekly (7 days)"),
+            new AutoBackupScheduleOption(AutoBackupSchedule.Monthly, "Monthly (30 days)"),
+            new AutoBackupScheduleOption(AutoBackupSchedule.Custom, "Custom")
+        ];
+        _selectedAutoBackupSchedule = AutoBackupScheduleOptions[1];
         SessionYearFilterOptions.Add(_selectedSessionYearFilter);
         _selectedStatusFilter = StatusFilterOptions[0];
         _selectedTagFilter = new TagFilterOption(null, "No tags yet");
@@ -574,6 +588,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
     public IReadOnlyList<RatingOption> RatingOptions { get; }
     public IReadOnlyList<PosterAspectOption> PosterAspectOptions { get; }
+    public IReadOnlyList<AutoBackupScheduleOption> AutoBackupScheduleOptions { get; }
     public IReadOnlyList<GameSortOption> SortOptions { get; } = Enum.GetValues<GameSortOption>();
     public IReadOnlyList<StatusFilterOption> StatusFilterOptions { get; }
 

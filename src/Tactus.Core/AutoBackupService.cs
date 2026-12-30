@@ -6,10 +6,195 @@ public static class AutoBackupService
 {
     public const string BackupFilePrefix = "auto-backup-";
     public const string BackupSearchPattern = "auto-backup-*.json";
+    public const string AutoBackupZipPrefix = "Tactus-AutoBackup-";
+    public const string AutoBackupZipSearchPattern = "Tactus-AutoBackup-*.zip";
 
     private sealed class FixedClock(DateTimeOffset utcNow) : ISystemClock
     {
         public DateTimeOffset UtcNow { get; } = utcNow.ToUniversalTime();
+    }
+
+    public static int GetIntervalDays(AutoBackupConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.Schedule switch
+        {
+            AutoBackupSchedule.Weekly => 7,
+            AutoBackupSchedule.Monthly => 30,
+            AutoBackupSchedule.Custom => Math.Clamp(config.CustomIntervalDays, 1, 365),
+            _ => 0
+        };
+    }
+
+    public static bool IsBackupDue(AutoBackupConfig config, DateTimeOffset utcNow)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var intervalDays = GetIntervalDays(config);
+        if (intervalDays <= 0)
+            return false;
+
+        if (!config.LastBackupUtc.HasValue)
+            return true;
+
+        var elapsed = utcNow.ToUniversalTime() - config.LastBackupUtc.Value.ToUniversalTime();
+        return elapsed.TotalDays >= intervalDays;
+    }
+
+    public static string ResolveDestinationFolder(AutoBackupConfig config, string dataDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+
+        if (!string.IsNullOrWhiteSpace(config.DestinationFolder))
+            return config.DestinationFolder.Trim();
+
+        return Path.Combine(Path.GetFullPath(dataDirectory), DataPaths.BackupsFolderName);
+    }
+
+    public static IReadOnlyList<string> ListAutoBackupArchivesNewestFirst(string destinationFolder)
+    {
+        if (string.IsNullOrWhiteSpace(destinationFolder) || !Directory.Exists(destinationFolder))
+            return [];
+
+        var items = new List<(string Path, DateTime LastWriteUtc)>();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(destinationFolder, AutoBackupZipSearchPattern, SearchOption.TopDirectoryOnly))
+            {
+                var fileName = Path.GetFileName(file);
+                if (!fileName.StartsWith(AutoBackupZipPrefix, StringComparison.OrdinalIgnoreCase) ||
+                    !fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                DateTime mtime;
+                try
+                {
+                    mtime = File.GetLastWriteTimeUtc(file);
+                }
+                catch
+                {
+                    mtime = DateTime.MinValue;
+                }
+
+                items.Add((file, mtime));
+            }
+        }
+        catch
+        {
+            return [];
+        }
+
+        items.Sort(static (a, b) =>
+        {
+            var cmpTime = b.LastWriteUtc.CompareTo(a.LastWriteUtc);
+            return cmpTime != 0 ? cmpTime : StringComparer.OrdinalIgnoreCase.Compare(b.Path, a.Path);
+        });
+
+        return items.Select(static x => x.Path).ToList();
+    }
+
+    public static AutoBackupRunResult RunAutoBackup(
+        TactusDb db,
+        string dataDirectory,
+        AutoBackupConfig config,
+        DateTimeOffset? utcNow = null,
+        string appVersion = "0.8.0")
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        ArgumentNullException.ThrowIfNull(config);
+
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var normalized = TactusDb.NormalizeAutoBackupConfig(config);
+        var retention = Math.Clamp(normalized.RetentionCount, 1, 30);
+
+        try
+        {
+            var rawDest = ResolveDestinationFolder(normalized, dataDirectory);
+            var fullDestDir = Path.GetFullPath(rawDest);
+
+            var root = Path.GetPathRoot(fullDestDir);
+            if (!string.IsNullOrEmpty(root) && !Directory.Exists(root))
+                throw new DirectoryNotFoundException($"Backup destination drive or root '{root}' is unavailable.");
+
+            Directory.CreateDirectory(fullDestDir);
+
+            var stamp = nowUtc.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            var baseName = $"{AutoBackupZipPrefix}{stamp}";
+            var targetZipPath = Path.Combine(fullDestDir, $"{baseName}.zip");
+            int suffix = 1;
+            while (File.Exists(targetZipPath))
+            {
+                targetZipPath = Path.Combine(fullDestDir, $"{baseName}-{suffix}.zip");
+                suffix++;
+            }
+
+            var backupService = new BackupService(db, new FixedClock(nowUtc));
+            backupService.ExportCompleteBackupZip(targetZipPath, dataDirectory, appVersion);
+
+            try
+            {
+                File.SetLastWriteTimeUtc(targetZipPath, nowUtc.UtcDateTime);
+            }
+            catch
+            {
+            }
+
+            var allAutoBackups = ListAutoBackupArchivesNewestFirst(fullDestDir);
+            int deleted = 0;
+            for (int i = retention; i < allAutoBackups.Count; i++)
+            {
+                try
+                {
+                    File.Delete(allAutoBackups[i]);
+                    deleted++;
+                }
+                catch
+                {
+                }
+            }
+
+            var remaining = ListAutoBackupArchivesNewestFirst(fullDestDir).Count;
+            var updatedConfig = normalized with
+            {
+                LastBackupUtc = nowUtc,
+                LastError = null
+            };
+            db.SetAutoBackupConfig(updatedConfig, nowUtc);
+
+            return new AutoBackupRunResult
+            {
+                Success = true,
+                BackupFilePath = targetZipPath,
+                RotatedDeletedCount = deleted,
+                RemainingAutoBackups = remaining,
+                UpdatedConfig = updatedConfig
+            };
+        }
+        catch (Exception ex)
+        {
+            var failedConfig = normalized with
+            {
+                LastError = ex.Message
+            };
+
+            try
+            {
+                db.SetAutoBackupConfig(failedConfig, nowUtc);
+            }
+            catch
+            {
+            }
+
+            return new AutoBackupRunResult
+            {
+                Success = false,
+                ErrorMessage = ex.Message,
+                UpdatedConfig = failedConfig
+            };
+        }
     }
 
     public static AutoBackupResult GetStatus(string dataDirectory)

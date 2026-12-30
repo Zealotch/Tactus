@@ -13,6 +13,7 @@ public partial class DiagnosticsDialog : Window
     private readonly TactusDb _db;
     private readonly DaemonBridge _daemonBridge;
     private string _errorLogPath = string.Empty;
+    private string _iconsDirectory = string.Empty;
     private string _plainReport = string.Empty;
 
     public DiagnosticsDialog(TactusDb db, DaemonBridge daemonBridge)
@@ -33,8 +34,12 @@ public partial class DiagnosticsDialog : Window
             _db.IsSessionEndOverlayEnabled(),
             _db.GetOverlayCorner());
         var runtime = _daemonBridge.GetDaemonRuntimeInfo();
-        var backupStatus = AutoBackupService.GetStatus(runtime.DataDirectory);
+        var autoBackupConfig = _db.GetAutoBackupConfig();
+        var autoBackupDir = AutoBackupService.ResolveDestinationFolder(autoBackupConfig, runtime.DataDirectory);
+        var autoBackupArchives = AutoBackupService.ListAutoBackupArchivesNewestFirst(autoBackupDir);
         _errorLogPath = runtime.ErrorLogPath;
+        _iconsDirectory = System.IO.Path.Combine(runtime.DataDirectory, DataPaths.IconsFolderName);
+        var iconCacheStats = DatabaseMaintenanceService.GetIconCacheStats(_iconsDirectory);
 
         AppVersionValue.Text = appVersion;
 
@@ -54,8 +59,13 @@ public partial class DiagnosticsDialog : Window
         WalShmValue.Text = $"{Formatters.FormatBytes(dbDiag.WalSizeBytes)} / {Formatters.FormatBytes(dbDiag.ShmSizeBytes)}";
         SchemaVersionValue.Text = $"v{dbDiag.SchemaVersion}";
         JournalModeValue.Text = dbDiag.JournalMode.ToUpperInvariant();
-        AutoBackupsValue.Text = FormatAutoBackupSummary(backupStatus);
+        var autoBackupSummary = FormatAutoBackupSummary(autoBackupConfig, autoBackupArchives.Count);
+        AutoBackupsValue.Text = autoBackupSummary;
         DataDirValue.Text = runtime.DataDirectory;
+
+        var totalDbBytes = dbDiag.DatabaseSizeBytes + dbDiag.WalSizeBytes + dbDiag.ShmSizeBytes;
+        var iconFileLabel = iconCacheStats.FileCount == 1 ? "file" : "files";
+        MaintenanceSummaryValue.Text = $"Database: {Formatters.FormatBytes(totalDbBytes)}  •  Icon Cache: {iconCacheStats.FileCount} {iconFileLabel} ({Formatters.FormatBytes(iconCacheStats.TotalBytes)})";
 
         TotalGamesValue.Text = dbDiag.TotalGames.ToString(CultureInfo.InvariantCulture);
         ActiveTrackedValue.Text = dbDiag.ActiveTrackedGames.ToString(CultureInfo.InvariantCulture);
@@ -77,7 +87,7 @@ public partial class DiagnosticsDialog : Window
             OpenLogButton.Visibility = Visibility.Collapsed;
         }
 
-        _plainReport = BuildPlainReport(appVersion, dbDiag, runtime, backupStatus, globalPaused, overlaySummary);
+        _plainReport = BuildPlainReport(appVersion, dbDiag, runtime, autoBackupSummary, iconCacheStats, globalPaused, overlaySummary);
     }
 
     private static string GetAppVersionDisplay()
@@ -96,17 +106,25 @@ public partial class DiagnosticsDialog : Window
         return version is not null ? $"v{version.Major}.{version.Minor}.{version.Build}" : "v0.0.0";
     }
 
-    private static string FormatAutoBackupSummary(AutoBackupResult status)
+    private static string FormatAutoBackupSummary(AutoBackupConfig config, int archiveCount)
     {
-        if (status.SnapshotCount == 0 || !status.LatestBackupAtUtc.HasValue)
-            return "None yet";
+        var scheduleLabel = config.Schedule switch
+        {
+            AutoBackupSchedule.Off => "Off",
+            AutoBackupSchedule.Weekly => "Weekly",
+            AutoBackupSchedule.Monthly => "Monthly",
+            AutoBackupSchedule.Custom => $"Every {config.CustomIntervalDays}d",
+            _ => "Off"
+        };
 
-        var label = status.SnapshotCount == 1 ? "snapshot" : "snapshots";
-        var latestDate = status.LatestBackupAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        return $"{status.SnapshotCount} {label} • Latest: {latestDate}";
+        var label = archiveCount == 1 ? "archive" : "archives";
+        var latest = config.LastBackupUtc.HasValue
+            ? config.LastBackupUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : "Never";
+        return $"{scheduleLabel} • {archiveCount} {label} • Latest: {latest}";
     }
 
-    private static string BuildPlainReport(string appVersion, DatabaseDiagnostics dbDiag, DaemonRuntimeInfo runtime, AutoBackupResult backupStatus, bool globalPaused, string overlaySummary)
+    private static string BuildPlainReport(string appVersion, DatabaseDiagnostics dbDiag, DaemonRuntimeInfo runtime, string autoBackupSummary, IconCacheStats iconCacheStats, bool globalPaused, string overlaySummary)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Tactus Diagnostics Report");
@@ -127,9 +145,10 @@ public partial class DiagnosticsDialog : Window
         sb.AppendLine($"Database Size: {Formatters.FormatBytes(dbDiag.DatabaseSizeBytes)}");
         sb.AppendLine($"WAL Size: {Formatters.FormatBytes(dbDiag.WalSizeBytes)}");
         sb.AppendLine($"SHM Size: {Formatters.FormatBytes(dbDiag.ShmSizeBytes)}");
+        sb.AppendLine($"Icon Cache: {iconCacheStats.FileCount} files ({Formatters.FormatBytes(iconCacheStats.TotalBytes)})");
         sb.AppendLine($"Schema Version: v{dbDiag.SchemaVersion}");
         sb.AppendLine($"Journal Mode: {dbDiag.JournalMode}");
-        sb.AppendLine($"Auto-Backups: {FormatAutoBackupSummary(backupStatus)}");
+        sb.AppendLine($"Auto-Backups: {autoBackupSummary}");
         sb.AppendLine();
         sb.AppendLine("[Library]");
         sb.AppendLine($"Total Games: {dbDiag.TotalGames}");
@@ -151,39 +170,104 @@ public partial class DiagnosticsDialog : Window
         _daemonBridge.TryOpenErrorLog(_errorLogPath);
     }
 
-    private async void OptimizeDb_Click(object sender, RoutedEventArgs e)
+    private void SetMaintenanceButtonsEnabled(bool enabled)
     {
-        OptimizeDbButton.IsEnabled = false;
-        OptimizeFeedbackText.Text = "Optimizing...";
-        OptimizeFeedbackText.Foreground = (Brush)FindResource("TextSecondaryBrush");
-        OptimizeFeedbackText.Visibility = Visibility.Visible;
+        VerifyIntegrityButton.IsEnabled = enabled;
+        CompactDbButton.IsEnabled = enabled;
+        CleanOrphanIconsButton.IsEnabled = enabled;
+    }
+
+    private void ShowMaintenanceFeedback(string message, bool isHealthy)
+    {
+        MaintenanceFeedbackText.Text = message;
+        MaintenanceFeedbackText.Foreground = (Brush)FindResource(isHealthy ? "SignalLiveBrush" : "SignalWarnBrush");
+        MaintenanceFeedbackText.Visibility = Visibility.Visible;
+    }
+
+    private async void VerifyIntegrity_Click(object sender, RoutedEventArgs e)
+    {
+        SetMaintenanceButtonsEnabled(false);
+        MaintenanceFeedbackText.Text = "Running SQLite integrity_check...";
+        MaintenanceFeedbackText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        MaintenanceFeedbackText.Visibility = Visibility.Visible;
 
         try
         {
-            var result = await Task.Run(() => _db.OptimizeDatabase());
+            var result = await Task.Run(() => DatabaseMaintenanceService.VerifyIntegrity(_db));
             if (!IsLoaded)
                 return;
 
-            RefreshMetrics();
-            OptimizeFeedbackText.Text = result.Message;
-            OptimizeFeedbackText.ToolTip = result.Message;
-            OptimizeFeedbackText.Foreground = (Brush)FindResource(result.Success ? "SignalLiveBrush" : "SignalWarnBrush");
-            OptimizeFeedbackText.Visibility = Visibility.Visible;
+            ShowMaintenanceFeedback(result.Summary, result.IsHealthy);
         }
         catch (Exception ex)
         {
             if (IsLoaded)
-            {
-                OptimizeFeedbackText.Text = $"Failed: {ex.Message}";
-                OptimizeFeedbackText.ToolTip = ex.Message;
-                OptimizeFeedbackText.Foreground = (Brush)FindResource("SignalWarnBrush");
-                OptimizeFeedbackText.Visibility = Visibility.Visible;
-            }
+                ShowMaintenanceFeedback($"Integrity check failed: {ex.Message}", isHealthy: false);
         }
         finally
         {
             if (IsLoaded)
-                OptimizeDbButton.IsEnabled = true;
+                SetMaintenanceButtonsEnabled(true);
+        }
+    }
+
+    private async void CompactDb_Click(object sender, RoutedEventArgs e)
+    {
+        SetMaintenanceButtonsEnabled(false);
+        MaintenanceFeedbackText.Text = "Compacting database (WAL checkpoint + VACUUM)...";
+        MaintenanceFeedbackText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        MaintenanceFeedbackText.Visibility = Visibility.Visible;
+
+        try
+        {
+            var result = await Task.Run(() => DatabaseMaintenanceService.CompactDatabase(_db));
+            if (!IsLoaded)
+                return;
+
+            RefreshMetrics();
+            ShowMaintenanceFeedback(result.Message, result.Success);
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded)
+                ShowMaintenanceFeedback($"Compact failed: {ex.Message}", isHealthy: false);
+        }
+        finally
+        {
+            if (IsLoaded)
+                SetMaintenanceButtonsEnabled(true);
+        }
+    }
+
+    private async void CleanOrphanIcons_Click(object sender, RoutedEventArgs e)
+    {
+        SetMaintenanceButtonsEnabled(false);
+        MaintenanceFeedbackText.Text = "Scanning icon cache for orphans...";
+        MaintenanceFeedbackText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        MaintenanceFeedbackText.Visibility = Visibility.Visible;
+
+        try
+        {
+            var iconsDir = _iconsDirectory;
+            var result = await Task.Run(() => DatabaseMaintenanceService.CleanOrphanIcons(_db, iconsDir));
+            if (!IsLoaded)
+                return;
+
+            RefreshMetrics();
+            var msg = result.RemovedFiles == 0
+                ? $"Icon cache clean ({result.ScannedFiles} scanned, 0 orphans)."
+                : $"Removed {result.RemovedFiles} orphan {(result.RemovedFiles == 1 ? "icon" : "icons")} ({Formatters.FormatBytes(result.ReclaimedBytes)} freed).";
+            ShowMaintenanceFeedback(msg, isHealthy: true);
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded)
+                ShowMaintenanceFeedback($"Cleanup failed: {ex.Message}", isHealthy: false);
+        }
+        finally
+        {
+            if (IsLoaded)
+                SetMaintenanceButtonsEnabled(true);
         }
     }
 

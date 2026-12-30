@@ -14,6 +14,11 @@ public sealed record WatchedFolderItem(string FolderPath, bool Exists)
     public bool IsMissing => !Exists;
 }
 
+public sealed record AutoBackupScheduleOption(AutoBackupSchedule Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public sealed partial class MainViewModel
 {
 
@@ -171,11 +176,207 @@ public sealed partial class MainViewModel
     }
 
 
+    public AutoBackupScheduleOption SelectedAutoBackupSchedule
+    {
+        get => _selectedAutoBackupSchedule;
+        set
+        {
+            var next = value ?? AutoBackupScheduleOptions[0];
+            if (SetProperty(ref _selectedAutoBackupSchedule, next))
+            {
+                OnPropertyChanged(nameof(IsAutoBackupCustomSchedule));
+                OnPropertyChanged(nameof(IsAutoBackupEnabled));
+                if (!_suppressAutoBackupSave)
+                    _ = SaveAutoBackupConfigAsync();
+            }
+        }
+    }
+
+    public bool IsAutoBackupCustomSchedule => _selectedAutoBackupSchedule.Value == AutoBackupSchedule.Custom;
+    public bool IsAutoBackupEnabled => _selectedAutoBackupSchedule.Value != AutoBackupSchedule.Off;
+
+    public string AutoBackupCustomDaysText
+    {
+        get => _autoBackupCustomDaysText;
+        set => SetProperty(ref _autoBackupCustomDaysText, value);
+    }
+
+    public string AutoBackupRetentionText
+    {
+        get => _autoBackupRetentionText;
+        set => SetProperty(ref _autoBackupRetentionText, value);
+    }
+
+    public string AutoBackupDestinationDisplay =>
+        AutoBackupService.ResolveDestinationFolder(_autoBackupConfig, _dataDirectory);
+
+    public bool HasCustomAutoBackupDestination =>
+        !string.IsNullOrWhiteSpace(_autoBackupConfig.DestinationFolder);
+
+    public bool AutoBackupHasError => !string.IsNullOrWhiteSpace(_autoBackupConfig.LastError);
+
+    public string AutoBackupLastStatusText
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(_autoBackupConfig.LastError))
+                return $"Last error: {_autoBackupConfig.LastError}";
+
+            if (_autoBackupConfig.LastBackupUtc.HasValue)
+            {
+                var local = _autoBackupConfig.LastBackupUtc.Value.ToLocalTime();
+                return $"Last backup: {local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}";
+            }
+
+            return "Last backup: Never";
+        }
+    }
+
+    public bool IsRunningAutoBackup
+    {
+        get => _isRunningAutoBackup;
+        private set => SetProperty(ref _isRunningAutoBackup, value);
+    }
+
+    public void RefreshAutoBackupConfig()
+    {
+        try
+        {
+            var cfg = _db.GetAutoBackupConfig();
+            ApplyAutoBackupConfigToUi(cfg);
+        }
+        catch
+        {
+        }
+    }
+
+    private void ApplyAutoBackupConfigToUi(AutoBackupConfig cfg)
+    {
+        _autoBackupConfig = cfg;
+        _suppressAutoBackupSave = true;
+        try
+        {
+            var opt = AutoBackupScheduleOptions.FirstOrDefault(o => o.Value == cfg.Schedule) ?? AutoBackupScheduleOptions[1];
+            _selectedAutoBackupSchedule = opt;
+            _autoBackupCustomDaysText = cfg.CustomIntervalDays.ToString(CultureInfo.InvariantCulture);
+            _autoBackupRetentionText = cfg.RetentionCount.ToString(CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _suppressAutoBackupSave = false;
+        }
+
+        OnPropertyChanged(nameof(SelectedAutoBackupSchedule));
+        OnPropertyChanged(nameof(IsAutoBackupCustomSchedule));
+        OnPropertyChanged(nameof(IsAutoBackupEnabled));
+        OnPropertyChanged(nameof(AutoBackupCustomDaysText));
+        OnPropertyChanged(nameof(AutoBackupRetentionText));
+        OnPropertyChanged(nameof(AutoBackupDestinationDisplay));
+        OnPropertyChanged(nameof(HasCustomAutoBackupDestination));
+        OnPropertyChanged(nameof(AutoBackupHasError));
+        OnPropertyChanged(nameof(AutoBackupLastStatusText));
+    }
+
+    public async Task SaveAutoBackupConfigAsync()
+    {
+        var customDays = int.TryParse(_autoBackupCustomDaysText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedDays)
+            ? Math.Clamp(parsedDays, 1, 365)
+            : _autoBackupConfig.CustomIntervalDays;
+        var retention = int.TryParse(_autoBackupRetentionText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedRet)
+            ? Math.Clamp(parsedRet, 1, 30)
+            : _autoBackupConfig.RetentionCount;
+
+        var updated = _autoBackupConfig with
+        {
+            Schedule = _selectedAutoBackupSchedule.Value,
+            CustomIntervalDays = customDays,
+            RetentionCount = retention
+        };
+
+        try
+        {
+            await Task.Run(() => _db.SetAutoBackupConfig(updated));
+            ApplyAutoBackupConfigToUi(TactusDb.NormalizeAutoBackupConfig(updated));
+            _daemonBridge.SignalConfigReload();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not save auto-backup config: {ex.Message}";
+        }
+    }
+
+    public async Task SetAutoBackupDestinationAsync(string? folderPath)
+    {
+        var normalizedDest = string.IsNullOrWhiteSpace(folderPath) ? null : folderPath.Trim();
+        var updated = _autoBackupConfig with
+        {
+            DestinationFolder = normalizedDest,
+            LastError = null
+        };
+
+        try
+        {
+            await Task.Run(() => _db.SetAutoBackupConfig(updated));
+            ApplyAutoBackupConfigToUi(TactusDb.NormalizeAutoBackupConfig(updated));
+            _daemonBridge.SignalConfigReload();
+            StatusMessage = normalizedDest is null
+                ? "Auto-backup folder reset to default."
+                : "Auto-backup destination updated.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update backup destination: {ex.Message}";
+        }
+    }
+
+    public async Task RunAutoBackupNowAsync()
+    {
+        if (IsRunningAutoBackup)
+            return;
+
+        await SaveAutoBackupConfigAsync();
+        IsRunningAutoBackup = true;
+        try
+        {
+            var cfg = _autoBackupConfig;
+            var appVer = GetAppVersionString();
+            var result = await Task.Run(() =>
+                AutoBackupService.RunAutoBackup(_db, _dataDirectory, cfg, DateTimeOffset.UtcNow, appVer));
+            ApplyAutoBackupConfigToUi(result.UpdatedConfig);
+
+            if (result.Success && !string.IsNullOrWhiteSpace(result.BackupFilePath))
+            {
+                var fileName = Path.GetFileName(result.BackupFilePath);
+                var rotNote = result.RotatedDeletedCount > 0 ? $" ({result.RotatedDeletedCount} old rotated)" : string.Empty;
+                StatusMessage = $"Backup saved: {fileName}{rotNote}.";
+            }
+            else
+            {
+                StatusMessage = $"Backup failed: {result.ErrorMessage ?? "Unknown error"}";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Backup failed: {ex.Message}";
+        }
+        finally
+        {
+            IsRunningAutoBackup = false;
+        }
+    }
+
     private async Task RunAutoBackupInBackgroundAsync()
     {
         try
         {
-            await Task.Run(() => AutoBackupService.EnsurePeriodicBackupIfDue(_db, _dataDirectory));
+            var appVer = GetAppVersionString();
+            await Task.Run(() =>
+            {
+                var cfg = _db.GetAutoBackupConfig();
+                if (AutoBackupService.IsBackupDue(cfg, DateTimeOffset.UtcNow))
+                    AutoBackupService.RunAutoBackup(_db, _dataDirectory, cfg, DateTimeOffset.UtcNow, appVer);
+            });
+            RefreshAutoBackupConfig();
         }
         catch
         {
@@ -193,6 +394,7 @@ public sealed partial class MainViewModel
             IsSessionEndOverlayEnabled = _db.IsSessionEndOverlayEnabled();
             OverlayCorner = _db.GetOverlayCorner();
             RefreshWatchedFolders();
+            RefreshAutoBackupConfig();
         }
         catch
         {
