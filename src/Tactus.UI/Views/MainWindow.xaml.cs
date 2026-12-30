@@ -1,26 +1,65 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using Tactus.UI.Helpers;
+using Tactus.UI.Services;
 using Tactus.UI.ViewModels;
 
 namespace Tactus.UI.Views;
 
 public partial class MainWindow : Window
 {
-    private readonly MainViewModel _viewModel;
-    private readonly bool _autoStartDaemon;
+    private static readonly Duration TransitionDuration = new(TimeSpan.FromMilliseconds(110));
+    private static readonly CubicEase TransitionEase = new() { EasingMode = EasingMode.EaseOut };
 
-    public MainWindow(MainViewModel viewModel, bool autoStartDaemon = true)
+    private readonly MainViewModel _viewModel;
+    private readonly WindowPlacementService _windowPlacementService;
+    private readonly bool _autoStartDaemon;
+    private bool _pendingMaximize;
+    private string _lastTransitionKey = string.Empty;
+
+    public MainWindow(MainViewModel viewModel, WindowPlacementService windowPlacementService, bool autoStartDaemon = true)
     {
         InitializeComponent();
         WindowMaximizeHelper.Attach(this);
         _viewModel = viewModel;
+        _windowPlacementService = windowPlacementService;
         _autoStartDaemon = autoStartDaemon;
         DataContext = _viewModel;
+
+        RestoreSavedPlacement();
+        SourceInitialized += Window_SourceInitialized;
+        _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+    }
+
+    private void RestoreSavedPlacement()
+    {
+        var saved = _windowPlacementService.LoadValidated(MinWidth, MinHeight);
+        if (saved is null)
+            return;
+
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = saved.Left;
+        Top = saved.Top;
+        Width = saved.Width;
+        Height = saved.Height;
+        _pendingMaximize = saved.IsMaximized;
+    }
+
+    private void Window_SourceInitialized(object? sender, EventArgs e)
+    {
+        SourceInitialized -= Window_SourceInitialized;
+        if (_pendingMaximize)
+        {
+            _pendingMaximize = false;
+            WindowState = WindowState.Maximized;
+        }
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -29,9 +68,144 @@ public partial class MainWindow : Window
         await _viewModel.InitializeAsync(_autoStartDaemon);
     }
 
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        _windowPlacementService.Save(this);
+    }
+
     private void Window_Closed(object? sender, EventArgs e)
     {
+        _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _viewModel.StopLiveTimer();
+    }
+
+    private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!IsLoaded)
+            return;
+
+        if (e.PropertyName is nameof(MainViewModel.IsOverviewSelected)
+            or nameof(MainViewModel.SelectedOverviewTab)
+            or nameof(MainViewModel.SelectedGameItem))
+        {
+            TriggerActivePanelFade();
+        }
+    }
+
+    private void TriggerActivePanelFade()
+    {
+        UIElement? target;
+        string key;
+
+        if (_viewModel.IsOverviewSelected)
+        {
+            if (_viewModel.IsOverviewRecapTab)
+            {
+                target = OverviewRecapPanel;
+                key = "overview:recap";
+            }
+            else
+            {
+                target = OverviewActivityPanel;
+                key = "overview:activity";
+            }
+        }
+        else if (_viewModel.HasSelectedGame)
+        {
+            target = GameDossierPanel;
+            key = $"dossier:{_viewModel.SelectedGameItem?.Id}";
+        }
+        else
+        {
+            return;
+        }
+
+        if (string.Equals(_lastTransitionKey, key, StringComparison.Ordinal))
+            return;
+
+        _lastTransitionKey = key;
+        var anim = new DoubleAnimation(0.82, 1.0, TransitionDuration)
+        {
+            EasingFunction = TransitionEase
+        };
+        target.BeginAnimation(OpacityProperty, anim);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var modifiers = Keyboard.Modifiers;
+
+        if (modifiers == ModifierKeys.Control && e.Key == Key.F)
+        {
+            if (_viewModel.HasGames)
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (modifiers == ModifierKeys.None && e.Key == Key.Escape)
+        {
+            if (!string.IsNullOrEmpty(_viewModel.SearchQuery))
+            {
+                _viewModel.SearchQuery = string.Empty;
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if ((modifiers == ModifierKeys.None && e.Key == Key.F5) ||
+            (modifiers == ModifierKeys.Control && e.Key == Key.R))
+        {
+            if (_viewModel.RefreshCommand.CanExecute(null))
+            {
+                _viewModel.RefreshCommand.Execute(null);
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (modifiers == ModifierKeys.Control && (e.Key == Key.D1 || e.Key == Key.NumPad1))
+        {
+            if (_viewModel.HasGames)
+            {
+                _viewModel.OpenOverviewActivity();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (modifiers == ModifierKeys.Control && (e.Key == Key.D2 || e.Key == Key.NumPad2))
+        {
+            if (_viewModel.HasGames)
+            {
+                _viewModel.OpenOverviewRecap();
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void CopyExePath_Click(object sender, MouseButtonEventArgs e)
+    {
+        var path = _viewModel.RuleExePath;
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        try
+        {
+            Clipboard.SetText(path);
+            _viewModel.StatusMessage = "Executable path copied.";
+        }
+        catch
+        {
+            _viewModel.StatusMessage = "Could not access clipboard.";
+        }
     }
 
     private void Window_StateChanged(object sender, EventArgs e)
@@ -343,6 +517,28 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 MessageBox.Show(this, $"Markdown export failed:\n{ex.Message}", "Export Summary", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+    }
+
+    private async void ExportRecapMarkdown_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Period Recap (Markdown)",
+            Filter = "Markdown Files (*.md)|*.md",
+            FileName = _viewModel.RecapExportFileName
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                await _viewModel.ExportRecapMarkdownAsync(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Recap export failed:\n{ex.Message}", "Export Period Recap", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
     }

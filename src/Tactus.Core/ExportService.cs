@@ -111,6 +111,100 @@ public sealed class ExportService
         return sb.ToString();
     }
 
+    public string ExportPeriodRecapMarkdown(PeriodRecap recap, string periodLabel)
+    {
+        ArgumentNullException.ThrowIfNull(recap);
+        var label = string.IsNullOrWhiteSpace(periodLabel)
+            ? $"{recap.StartDateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} – {recap.EndDateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"
+            : periodLabel.Trim();
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"# Tactus Period Recap — {label}");
+        sb.AppendLine();
+        sb.AppendLine($"Range: {recap.StartDateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} to {recap.EndDateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
+        sb.AppendLine();
+        sb.AppendLine("## Summary");
+        sb.AppendLine();
+        sb.AppendLine($"- **Total Playtime:** {FormatDuration(recap.TotalSeconds)}");
+        sb.AppendLine($"- **Active Days:** {recap.ActiveDays} / {recap.TotalDaysInPeriod}");
+        sb.AppendLine($"- **Sessions:** {recap.SessionCount}");
+        sb.AppendLine($"- **Average Session:** {(recap.SessionCount > 0 ? FormatDuration(recap.AverageSessionSeconds) : "—")}");
+
+        var longestText = recap.SessionCount > 0 && recap.LongestSessionGameName is not null
+            ? $"{FormatDuration(recap.LongestSessionSeconds)} ({EscapeMarkdownCell(recap.LongestSessionGameName)}{(recap.LongestSessionDateLocal.HasValue ? $", {recap.LongestSessionDateLocal.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}" : string.Empty)})"
+            : "—";
+        sb.AppendLine($"- **Longest Session:** {longestText}");
+
+        var streakText = recap.LongestStreakDays > 0
+            ? $"{recap.LongestStreakDays} {(recap.LongestStreakDays == 1 ? "day" : "days")}"
+            : "—";
+        sb.AppendLine($"- **Longest Streak:** {streakText}");
+
+        var peakDayText = recap.PeakDayDateLocal.HasValue && recap.PeakDaySeconds > 0
+            ? $"{recap.PeakDayDateLocal.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} ({FormatDuration(recap.PeakDaySeconds)})"
+            : "—";
+        sb.AppendLine($"- **Peak Day:** {peakDayText}");
+        sb.AppendLine();
+        sb.AppendLine("## Weekly Rhythm (Mon–Sun)");
+        sb.AppendLine();
+        sb.AppendLine("| Day | Playtime | Sessions | Share |");
+        sb.AppendLine("| --- | ---: | ---: | ---: |");
+
+        foreach (var day in recap.DayOfWeekBreakdown)
+        {
+            sb.Append("| ");
+            sb.Append(FormatShortWeekday(day.DayOfWeek)).Append(" | ");
+            sb.Append(FormatDuration(day.TotalSeconds)).Append(" | ");
+            sb.Append(day.SessionCount.ToString(CultureInfo.InvariantCulture)).Append(" | ");
+            sb.Append(FormatSharePercent(day.ShareRatio)).AppendLine(" |");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("## Top Games");
+        sb.AppendLine();
+
+        if (recap.TopGames.Count == 0)
+        {
+            sb.AppendLine("_No sessions recorded in this period._");
+        }
+        else
+        {
+            sb.AppendLine("| # | Game | Playtime | Sessions | Share |");
+            sb.AppendLine("| ---: | --- | ---: | ---: | ---: |");
+            for (int i = 0; i < recap.TopGames.Count; i++)
+            {
+                var g = recap.TopGames[i];
+                sb.Append("| ");
+                sb.Append((i + 1).ToString(CultureInfo.InvariantCulture)).Append(" | ");
+                sb.Append(EscapeMarkdownCell(g.DisplayName)).Append(" | ");
+                sb.Append(FormatDuration(g.DurationSeconds)).Append(" | ");
+                sb.Append(g.SessionCount.ToString(CultureInfo.InvariantCulture)).Append(" | ");
+                sb.Append(FormatSharePercent(g.ShareRatio)).AppendLine(" |");
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string FormatShortWeekday(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Monday => "Mon",
+        DayOfWeek.Tuesday => "Tue",
+        DayOfWeek.Wednesday => "Wed",
+        DayOfWeek.Thursday => "Thu",
+        DayOfWeek.Friday => "Fri",
+        DayOfWeek.Saturday => "Sat",
+        DayOfWeek.Sunday => "Sun",
+        _ => day.ToString()
+    };
+
+    private static string FormatSharePercent(double ratio) => ratio switch
+    {
+        <= 0 => "0%",
+        < 0.005 => "<1%",
+        _ => $"{Math.Round(ratio * 100).ToString("0", CultureInfo.InvariantCulture)}%"
+    };
+
     private static string EscapeCsv(string? value)
     {
         if (string.IsNullOrEmpty(value))

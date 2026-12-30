@@ -452,6 +452,7 @@
                     <Button DockPanel.Dock="Right"
                             Content="Close"
                             Style="{StaticResource SecondaryButtonStyle}"
+                            IsCancel="True"
                             Click="CloseButton_Click" />
                     <TextBlock Text="{Binding StatusMessage}"
                                FontSize="12"

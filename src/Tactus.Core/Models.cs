@@ -203,3 +203,40 @@ public sealed record DatabaseDiagnostics
     public int TotalSessions { get; init; }
     public int OpenSessions { get; init; }
 }
+
+public readonly record struct RecapMonthKey(int Year, int Month);
+
+public sealed record AvailableRecapPeriods
+{
+    public IReadOnlyList<int> Years { get; init; } = [];
+    public IReadOnlyList<RecapMonthKey> Months { get; init; } = [];
+}
+
+public sealed record WeekdayActivityEntry
+{
+    public DayOfWeek DayOfWeek { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public double ShareRatio { get; init; }
+    public double RelativeBarRatio { get; init; }
+}
+
+public sealed record PeriodRecap
+{
+    public DateOnly StartDateLocal { get; init; }
+    public DateOnly EndDateLocal { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public int ActiveDays { get; init; }
+    public int TotalDaysInPeriod { get; init; }
+    public long AverageSessionSeconds { get; init; }
+    public long LongestSessionSeconds { get; init; }
+    public long? LongestSessionGameId { get; init; }
+    public string? LongestSessionGameName { get; init; }
+    public DateOnly? LongestSessionDateLocal { get; init; }
+    public int LongestStreakDays { get; init; }
+    public DateOnly? PeakDayDateLocal { get; init; }
+    public long PeakDaySeconds { get; init; }
+    public IReadOnlyList<WeekdayActivityEntry> DayOfWeekBreakdown { get; init; } = [];
+    public IReadOnlyList<TopGameEntry> TopGames { get; init; } = [];
+}

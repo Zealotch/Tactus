@@ -177,3 +177,43 @@ public sealed class RecentActivityItemViewModel
     public string StatusText { get; }
     public string StatusKind { get; }
 }
+
+public sealed class WeekdayBarItemViewModel
+{
+    public WeekdayBarItemViewModel(WeekdayActivityEntry entry, bool isPeak)
+    {
+        DayOfWeek = entry.DayOfWeek;
+        Label = entry.DayOfWeek switch
+        {
+            DayOfWeek.Monday => "Mon",
+            DayOfWeek.Tuesday => "Tue",
+            DayOfWeek.Wednesday => "Wed",
+            DayOfWeek.Thursday => "Thu",
+            DayOfWeek.Friday => "Fri",
+            DayOfWeek.Saturday => "Sat",
+            DayOfWeek.Sunday => "Sun",
+            _ => entry.DayOfWeek.ToString()
+        };
+        DurationText = Formatters.FormatDuration(entry.TotalSeconds);
+        SharePercentText = entry.ShareRatio <= 0
+            ? "0%"
+            : entry.ShareRatio < 0.005
+                ? "<1%"
+                : $"{Math.Round(entry.ShareRatio * 100):0}%";
+        RelativeBarRatio = entry.RelativeBarRatio > 0 ? Math.Clamp(entry.RelativeBarRatio, 0.04, 1.0) : 0.0;
+        IsPeak = isPeak;
+        HasActivity = entry.TotalSeconds > 0;
+        ToolTipText = entry.SessionCount == 0
+            ? $"{entry.DayOfWeek} • No activity"
+            : $"{entry.DayOfWeek} • {DurationText} • {entry.SessionCount} {(entry.SessionCount == 1 ? "session" : "sessions")} ({SharePercentText})";
+    }
+
+    public DayOfWeek DayOfWeek { get; }
+    public string Label { get; }
+    public string DurationText { get; }
+    public string SharePercentText { get; }
+    public double RelativeBarRatio { get; }
+    public bool IsPeak { get; }
+    public bool HasActivity { get; }
+    public string ToolTipText { get; }
+}

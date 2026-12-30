@@ -33,6 +33,7 @@ public partial class App : Application
         var iconCacheService = new IconCacheService(paths.IconsDirectory);
         var folderScanService = new FolderScanService();
         var runningProcessService = new RunningProcessService();
+        var windowPlacementService = new WindowPlacementService(paths.DataDirectory);
 
         _mainViewModel = new MainViewModel(
             _db,
@@ -45,7 +46,7 @@ public partial class App : Application
         var noAutoDaemon = e.Args.Any(arg =>
             string.Equals(arg, "--no-auto-daemon", StringComparison.OrdinalIgnoreCase));
 
-        var mainWindow = new MainWindow(_mainViewModel, autoStartDaemon: !noAutoDaemon);
+        var mainWindow = new MainWindow(_mainViewModel, windowPlacementService, autoStartDaemon: !noAutoDaemon);
         MainWindow = mainWindow;
         mainWindow.Show();
     }
