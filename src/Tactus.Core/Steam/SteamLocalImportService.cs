@@ -54,7 +54,7 @@ public sealed record SteamImportResult
 
 public static class SteamLocalImportService
 {
-    private const int MaxExeScanDepth = 4;
+    private const int MaxExeScanDepth = 5;
 
     private static readonly EnumerationOptions SafeEnumOptions = new()
     {
@@ -124,6 +124,10 @@ public static class SteamLocalImportService
         "dxsetup",
         "dotnet",
         "updater",
+        "ueprereq",
+        "ue4prereq",
+        "ue5prereq",
+        "epicwebhelper",
         "unrealcefsubprocess",
         "bssndrpt",
         "easyanticheat",
@@ -633,12 +637,23 @@ public static class SteamLocalImportService
                     score += Math.Min(40, matchedTokens * 18);
             }
 
-            if (stem.Contains("win64-shipping", StringComparison.OrdinalIgnoreCase) ||
-                stem.Contains("win32-shipping", StringComparison.OrdinalIgnoreCase) ||
-                stem.EndsWith("-shipping", StringComparison.OrdinalIgnoreCase))
+            var isWin64Shipping = stem.Contains("win64-shipping", StringComparison.OrdinalIgnoreCase);
+            var isWin32Shipping = stem.Contains("win32-shipping", StringComparison.OrdinalIgnoreCase);
+            var isGenericShipping = stem.EndsWith("-shipping", StringComparison.OrdinalIgnoreCase);
+            if (isWin64Shipping || isWin32Shipping || isGenericShipping)
             {
-                score += 65;
+                score += 160;
+                if (isWin64Shipping)
+                    score += 20;
             }
+
+            var normalizedDirPath = item.FullPath.Replace('/', '\\');
+            var inWin64Binaries = normalizedDirPath.Contains(@"\binaries\win64\", StringComparison.OrdinalIgnoreCase);
+            var inWin32Binaries = normalizedDirPath.Contains(@"\binaries\win32\", StringComparison.OrdinalIgnoreCase);
+            if (inWin64Binaries)
+                score += 55;
+            else if (inWin32Binaries)
+                score += 45;
 
             if (item.Depth == 0)
                 score += 25;

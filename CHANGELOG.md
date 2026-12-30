@@ -34,3 +34,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Live-Tick Parity Invariant:** Unified `Open` session duration calculation across `Tactus.Core` and `Tactus.UI` via `TactusDb.GetEffectiveSessionDurationSeconds` and closed-session baselines so `Overview 7D <= Overview All-Time == Library Footer` and `Period Recap` remain synchronized without double-counting Daemon heartbeats.
 - **Folder Scan Resilience:** Hardened `FolderScanService` against corrupt/unreadable subdirectories during lazy enumeration.
+- **Unreal Engine Shipping Heuristic:** Prioritized `*-Win64-Shipping.exe` / `\Binaries\Win64\` binaries over root wrapper stubs in Steam import and folder scanning.

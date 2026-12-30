@@ -476,6 +476,61 @@ public sealed class SteamLocalImportTests : IDisposable
         Assert.Equal(900 * 60L, db.GetGameById(existingId)!.ManualOffsetSeconds);
     }
 
+    [Fact]
+    public void ScanInstalledGames_PrioritizesUnrealShippingExecutableOverMatchingRootStub()
+    {
+        var steamRoot = Path.Combine(_tempRoot, "SteamUnrealWuwa");
+        var gameDir = Path.Combine(steamRoot, "steamapps", "common", "Wuthering Waves");
+        var win64Dir = Path.Combine(gameDir, "Wuthering Waves Game", "Client", "Binaries", "Win64");
+        var prereqDir = Path.Combine(gameDir, "Engine", "Extras", "Redist");
+        Directory.CreateDirectory(win64Dir);
+        Directory.CreateDirectory(prereqDir);
+
+        File.WriteAllBytes(Path.Combine(gameDir, "Wuthering Waves.exe"), new byte[128]);
+        var shippingExe = Path.Combine(win64Dir, "Client-Win64-Shipping.exe");
+        File.WriteAllBytes(shippingExe, new byte[64]);
+        File.WriteAllBytes(Path.Combine(win64Dir, "CrashReportClient.exe"), new byte[64]);
+        File.WriteAllBytes(Path.Combine(prereqDir, "UEPrereqSetup_x64.exe"), new byte[64]);
+
+        WriteManifest(steamRoot, "3513350", "Wuthering Waves", "Wuthering Waves", 42_000_000_000);
+
+        using var db = CreateDb("unreal-wuwa.db");
+        var candidates = SteamLocalImportService.ScanInstalledGames(steamRoot, account: null, db);
+
+        var wuwa = Assert.Single(candidates);
+        Assert.False(wuwa.UseFolderRuleFallback);
+        Assert.Equal(shippingExe, wuwa.DetectedExePath);
+        Assert.Equal(Path.Combine("Wuthering Waves Game", "Client", "Binaries", "Win64", "Client-Win64-Shipping.exe"), wuwa.RelativeExePath);
+    }
+
+    [Fact]
+    public void ScanInstalledGames_PrioritizesUnrealWin64ShippingOverRootWrapperAndWin32Shipping()
+    {
+        var steamRoot = Path.Combine(_tempRoot, "SteamUnrealMoto");
+        var gameDir = Path.Combine(steamRoot, "steamapps", "common", "MotoGP 26");
+        var win64Dir = Path.Combine(gameDir, "MotoGP26", "Binaries", "Win64");
+        var win32Dir = Path.Combine(gameDir, "MotoGP26", "Binaries", "Win32");
+        Directory.CreateDirectory(win64Dir);
+        Directory.CreateDirectory(win32Dir);
+
+        File.WriteAllBytes(Path.Combine(gameDir, "MotoGP 26.exe"), new byte[256]);
+        File.WriteAllBytes(Path.Combine(gameDir, "MotoGP26Launcher.exe"), new byte[256]);
+        File.WriteAllBytes(Path.Combine(gameDir, "Updater.exe"), new byte[128]);
+        File.WriteAllBytes(Path.Combine(win32Dir, "MotoGP26-Win32-Shipping.exe"), new byte[128]);
+        var win64Exe = Path.Combine(win64Dir, "MotoGP26-Win64-Shipping.exe");
+        File.WriteAllBytes(win64Exe, new byte[128]);
+
+        WriteManifest(steamRoot, "2999999", "MotoGP 26", "MotoGP 26", 35_000_000_000);
+
+        using var db = CreateDb("unreal-moto.db");
+        var candidates = SteamLocalImportService.ScanInstalledGames(steamRoot, account: null, db);
+
+        var moto = Assert.Single(candidates);
+        Assert.False(moto.UseFolderRuleFallback);
+        Assert.Equal(win64Exe, moto.DetectedExePath);
+        Assert.Equal(Path.Combine("MotoGP26", "Binaries", "Win64", "MotoGP26-Win64-Shipping.exe"), moto.RelativeExePath);
+    }
+
     private static void WriteManifest(string libraryRoot, string appId, string name, string installDir, long sizeOnDisk)
     {
         var steamappsDir = Path.Combine(libraryRoot, "steamapps");

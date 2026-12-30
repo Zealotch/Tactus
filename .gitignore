@@ -7,5 +7,6 @@ artifacts/
 *.db
 *.db-wal
 *.db-shm
+*.pdb
 daemon-error.log
 portable.flag

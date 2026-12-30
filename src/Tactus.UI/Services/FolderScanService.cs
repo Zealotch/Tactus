@@ -18,7 +18,7 @@ public readonly record struct FolderScanResult(IReadOnlyList<ScannedExeCandidate
 
 public sealed class FolderScanService
 {
-    private const int MaxDepth = 4;
+    private const int MaxDepth = 5;
 
     private static readonly EnumerationOptions SafeEnumOptions = new()
     {
@@ -63,8 +63,11 @@ public sealed class FolderScanService
     [
         "UnityCrashHandler",
         "UE4Prereq",
+        "UE5Prereq",
+        "UEPrereq",
         "CrashReportClient",
         "UnrealCEFSubProcess",
+        "EpicWebHelper",
         "BsSndRpt"
     ];
 
@@ -283,8 +286,44 @@ public sealed class FolderScanService
                 skippedDirectories++;
         }
 
-        results.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName));
+        results.Sort(static (a, b) =>
+        {
+            var nameCmp = StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName);
+            if (nameCmp != 0)
+                return nameCmp;
+
+            var shippingCmp = GetUnrealShippingPriority(b.ExePath).CompareTo(GetUnrealShippingPriority(a.ExePath));
+            if (shippingCmp != 0)
+                return shippingCmp;
+
+            return StringComparer.OrdinalIgnoreCase.Compare(a.ExePath, b.ExePath);
+        });
         return new FolderScanResult(results, skippedDirectories);
+    }
+
+    public static bool IsUnrealShippingExecutable(string exePath) => GetUnrealShippingPriority(exePath) > 0;
+
+    private static int GetUnrealShippingPriority(string exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+            return 0;
+
+        var stem = Path.GetFileNameWithoutExtension(exePath);
+        var normalized = exePath.Replace('/', '\\');
+        var priority = 0;
+
+        if (stem.Contains("win64-shipping", StringComparison.OrdinalIgnoreCase))
+            priority += 4;
+        else if (stem.Contains("win32-shipping", StringComparison.OrdinalIgnoreCase) ||
+                 stem.EndsWith("-shipping", StringComparison.OrdinalIgnoreCase))
+            priority += 3;
+
+        if (normalized.Contains(@"\binaries\win64\", StringComparison.OrdinalIgnoreCase))
+            priority += 2;
+        else if (normalized.Contains(@"\binaries\win32\", StringComparison.OrdinalIgnoreCase))
+            priority += 1;
+
+        return priority;
     }
 
     private static bool TryEnumerateEntries(

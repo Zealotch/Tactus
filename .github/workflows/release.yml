@@ -57,15 +57,31 @@ jobs:
           Get-ChildItem $staging -Filter "Tactus.Daemon.*" -ErrorAction SilentlyContinue | Remove-Item -Force
           Copy-Item (Join-Path $aotDir "Tactus.Daemon.exe") $staging -Force
 
-          $aotSqlite = Join-Path $aotDir "e_sqlite3.dll"
-          if (Test-Path $aotSqlite) {
-            Copy-Item $aotSqlite $staging -Force
+          $aotSqlite = Get-ChildItem $aotDir -Recurse -Filter "e_sqlite3.dll" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -ne $aotSqlite) {
+            Copy-Item $aotSqlite.FullName (Join-Path $staging "e_sqlite3.dll") -Force
           }
 
-          Get-ChildItem $staging -Recurse -Filter "*.pdb" | Remove-Item -Force
+          if (-not (Test-Path (Join-Path $staging "e_sqlite3.dll"))) {
+            $uiSqlite = Get-ChildItem $staging -Recurse -Filter "e_sqlite3.dll" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -ne $uiSqlite) {
+              Copy-Item $uiSqlite.FullName (Join-Path $staging "e_sqlite3.dll") -Force
+            }
+          }
+
+          if (-not (Test-Path (Join-Path $staging "e_sqlite3.dll"))) {
+            throw "Required native dependency e_sqlite3.dll is missing from release staging."
+          }
+
+          Get-ChildItem $staging -Recurse -Include "*.pdb","*.dbg" -File | Remove-Item -Force
 
           $aotExe = Get-Item (Join-Path $staging "Tactus.Daemon.exe")
-          Write-Host "Staged Native AOT Tactus.Daemon.exe: $([math]::Round($aotExe.Length / 1MB, 2)) MB"
+          Write-Host "Staged Native AOT Tactus.Daemon.exe: $([math]::Round($aotExe.Length / 1MB, 2)) MB ($($aotExe.Length) bytes)"
+          Write-Host "Staged release files:"
+          Get-ChildItem $staging -Recurse -File | ForEach-Object {
+            $rel = [System.IO.Path]::GetRelativePath((Resolve-Path $staging).Path, $_.FullName)
+            Write-Host ("  {0,-50} {1,12:N0} bytes" -f $rel, $_.Length)
+          }
 
       - name: Package standard and portable ZIPs + SHA256SUMS
         shell: pwsh

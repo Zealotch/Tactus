@@ -42,3 +42,8 @@ jobs:
           $aotExe = Get-Item "artifacts/daemon-aot/Tactus.Daemon.exe"
           $sizeMb = [math]::Round($aotExe.Length / 1MB, 2)
           Write-Host "Native AOT Tactus.Daemon.exe size: $sizeMb MB ($($aotExe.Length) bytes)"
+          Write-Host "Native AOT output files:"
+          Get-ChildItem "artifacts/daemon-aot" -Recurse -File | ForEach-Object {
+            $rel = [System.IO.Path]::GetRelativePath((Resolve-Path "artifacts/daemon-aot").Path, $_.FullName)
+            Write-Host ("  {0,-45} {1,12:N0} bytes" -f $rel, $_.Length)
+          }
