@@ -99,6 +99,14 @@ public sealed partial class MainViewModel
         }
     }
 
+    public string NewTagInput
+    {
+        get => _newTagInput;
+        set => SetProperty(ref _newTagInput, value);
+    }
+
+    public bool HasSuggestedTags => SuggestedTags.Count > 0;
+
     public string EditManualOffsetHours
     {
         get => _editManualOffsetHours;
@@ -334,6 +342,8 @@ public sealed partial class MainViewModel
             EditStatus = game.Status;
             EditPersonalRating = FindRatingOption(game.PersonalRating);
             EditTagsCsv = game.TagsCsv;
+            NewTagInput = string.Empty;
+            PopulateSelectedGameTags(game.TagsCsv);
             EditManualOffsetHours = (game.ManualOffsetSeconds / 3600).ToString();
             EditManualOffsetMinutes = ((game.ManualOffsetSeconds % 3600) / 60).ToString();
             EditIsHidden = game.IsHidden;
@@ -817,6 +827,7 @@ public sealed partial class MainViewModel
             EditStatus = GameStatus.None;
             EditPersonalRating = RatingOptions[0];
             EditTagsCsv = string.Empty;
+            NewTagInput = string.Empty;
             EditManualOffsetHours = "0";
             EditManualOffsetMinutes = "0";
             EditIsHidden = false;
@@ -856,7 +867,9 @@ public sealed partial class MainViewModel
             CalculateFolderSizeButtonText = "Calculate";
             FolderSizeTooltip = null;
             SelectedGameTags.Clear();
+            SuggestedTags.Clear();
             OnPropertyChanged(nameof(HasSelectedGameTags));
+            OnPropertyChanged(nameof(HasSuggestedTags));
             _loadedSessions.Clear();
             RecentSessions.Clear();
             SelectedGameWeeklyActivity.Clear();
@@ -892,6 +905,8 @@ public sealed partial class MainViewModel
             EditStatus = game.Status;
             EditPersonalRating = FindRatingOption(game.PersonalRating);
             EditTagsCsv = game.TagsCsv;
+            NewTagInput = string.Empty;
+            PopulateSelectedGameTags(game.TagsCsv);
             EditManualOffsetHours = (game.ManualOffsetSeconds / 3600).ToString();
             EditManualOffsetMinutes = ((game.ManualOffsetSeconds % 3600) / 60).ToString();
             EditIsHidden = game.IsHidden;
@@ -1334,17 +1349,111 @@ public sealed partial class MainViewModel
     private void PopulateSelectedGameTags(string? tagsCsv)
     {
         SelectedGameTags.Clear();
-        if (!string.IsNullOrWhiteSpace(tagsCsv))
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var raw in tagsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                if (raw.Length > 0 && seen.Add(raw))
-                    SelectedGameTags.Add(raw);
-            }
-        }
+        foreach (var tag in LibraryFilter.ParseTags(tagsCsv))
+            SelectedGameTags.Add(tag);
+
+        SuggestedTags.Clear();
+        var suggested = LibraryFilter.GetSuggestedTags(
+            _allGames.Select(static g => g.TagsCsv),
+            tagsCsv,
+            maxCount: 8);
+        foreach (var tag in suggested)
+            SuggestedTags.Add(tag);
 
         OnPropertyChanged(nameof(HasSelectedGameTags));
+        OnPropertyChanged(nameof(HasSuggestedTags));
+    }
+
+    public void CommitNewTagInput()
+    {
+        var candidate = NewTagInput;
+        NewTagInput = string.Empty;
+        if (string.IsNullOrWhiteSpace(candidate))
+            return;
+
+        AddSpecificTag(candidate);
+    }
+
+    public void RemoveLastTag()
+    {
+        if (SelectedGameTags.Count == 0)
+            return;
+
+        RemoveSpecificTag(SelectedGameTags[^1]);
+    }
+
+    private void AddSuggestedTagParameter(object? parameter)
+    {
+        if (parameter is string tag && !string.IsNullOrWhiteSpace(tag))
+            AddSpecificTag(tag);
+    }
+
+    private void RemoveTagParameter(object? parameter)
+    {
+        if (parameter is string tag && !string.IsNullOrWhiteSpace(tag))
+            RemoveSpecificTag(tag);
+    }
+
+    private void AddSpecificTag(string candidate)
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var nextCsv = LibraryFilter.AddTag(_editTagsCsv, candidate);
+        if (string.Equals(nextCsv, _editTagsCsv, StringComparison.Ordinal))
+            return;
+
+        ApplyTagsChangeImmediate(nextCsv);
+    }
+
+    private void RemoveSpecificTag(string tagToRemove)
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var nextCsv = LibraryFilter.RemoveTag(_editTagsCsv, tagToRemove);
+        if (string.Equals(nextCsv, _editTagsCsv, StringComparison.Ordinal))
+            return;
+
+        ApplyTagsChangeImmediate(nextCsv);
+    }
+
+    private void ApplyTagsChangeImmediate(string nextCsv)
+    {
+        var item = SelectedGameItem;
+        if (item is null)
+            return;
+
+        var prevLoading = _isLoadingDetail;
+        _isLoadingDetail = true;
+        try
+        {
+            EditTagsCsv = nextCsv;
+        }
+        finally
+        {
+            _isLoadingDetail = prevLoading;
+        }
+
+        item.UpdateTagsCsv(nextCsv);
+        PopulateSelectedGameTags(nextCsv);
+        RebuildAvailableTagFilters();
+
+        var updatedGame = item.Game;
+        _ = PersistGameTagsAsync(updatedGame);
+    }
+
+    private async Task PersistGameTagsAsync(Game updatedGame)
+    {
+        try
+        {
+            await Task.Run(() => _db.UpdateGame(updatedGame));
+            _daemonBridge.SignalConfigReload();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed saving tags: {ex.Message}";
+        }
     }
 
     private void ApplyPersistedFolderSize(Game? game)

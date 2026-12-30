@@ -80,6 +80,18 @@ public sealed class GameListItemViewModel : ObservableObject
         };
     }
 
+    public void UpdateTagsCsv(string tagsCsv)
+    {
+        Summary = Summary with
+        {
+            Game = Summary.Game with
+            {
+                TagsCsv = tagsCsv
+            }
+        };
+        OnPropertyChanged(nameof(TagsCsv));
+    }
+
     public void SetLiveOpenSeconds(long liveOpenSeconds)
     {
         var clamped = Math.Max(0L, liveOpenSeconds);
@@ -301,6 +313,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private GameStatus _editStatus = GameStatus.None;
     private RatingOption _editPersonalRating = new(null, "—");
     private string _editTagsCsv = string.Empty;
+    private string _newTagInput = string.Empty;
     private string _editManualOffsetHours = "0";
     private string _editManualOffsetMinutes = "0";
     private bool _editIsHidden;
@@ -459,8 +472,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StepRecapNextCommand = new RelayCommand(StepRecapNext, () => CanStepRecapNext);
         JumpToGameCommand = new RelayCommand(JumpToGameParameter);
         FilterByTagCommand = new RelayCommand(FilterByTag);
-        FilterLibraryByStatusCommand = new RelayCommand(FilterLibraryByStatus);
-        FilterLibraryByTagCommand = new RelayCommand(FilterLibraryByTag);
+        AddTagCommand = new RelayCommand(() => CommitNewTagInput());
+        RemoveTagCommand = new RelayCommand(RemoveTagParameter);
+        AddSuggestedTagCommand = new RelayCommand(AddSuggestedTagParameter);
         ToggleSessionHasNotesFilterCommand = new RelayCommand(() => SessionFilterHasNotesOnly = !SessionFilterHasNotesOnly);
         ResetSessionFilterCommand = new RelayCommand(ResetSessionFilters);
 
@@ -490,11 +504,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<SessionItemViewModel> RecentSessions { get; } = [];
     public ObservableCollection<WeeklyActivityBarViewModel> SelectedGameWeeklyActivity { get; } = [];
     public ObservableCollection<string> SelectedGameTags { get; } = [];
+    public ObservableCollection<string> SuggestedTags { get; } = [];
     public ObservableCollection<HeatmapWeekColumnViewModel> HeatmapWeeks { get; } = [];
     public ObservableCollection<TopGameItemViewModel> OverviewTopGames { get; } = [];
     public ObservableCollection<RecentActivityItemViewModel> OverviewRecentActivity { get; } = [];
-    public ObservableCollection<BreakdownItemViewModel> OverviewStatusBreakdowns { get; } = [];
-    public ObservableCollection<BreakdownItemViewModel> OverviewTagBreakdowns { get; } = [];
     public ObservableCollection<WeekdayBarItemViewModel> RecapWeekdays { get; } = [];
     public ObservableCollection<HourlyBarItemViewModel> RecapHours { get; } = [];
     public ObservableCollection<TopGameItemViewModel> RecapTopGames { get; } = [];
@@ -535,8 +548,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand StepRecapNextCommand { get; }
     public RelayCommand JumpToGameCommand { get; }
     public RelayCommand FilterByTagCommand { get; }
-    public RelayCommand FilterLibraryByStatusCommand { get; }
-    public RelayCommand FilterLibraryByTagCommand { get; }
+    public RelayCommand AddTagCommand { get; }
+    public RelayCommand RemoveTagCommand { get; }
+    public RelayCommand AddSuggestedTagCommand { get; }
     public RelayCommand ToggleSessionHasNotesFilterCommand { get; }
     public RelayCommand ResetSessionFilterCommand { get; }
 

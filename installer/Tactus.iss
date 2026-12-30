@@ -27,7 +27,8 @@ VersionInfoVersion={#MyNumericVersion}
 VersionInfoProductName=Tactus
 VersionInfoDescription=Tactus Playtime Tracker Setup
 PrivilegesRequired=lowest
-DefaultDirName={localappdata}\Programs\Tactus
+DefaultDirName={autopf}\Tactus
+UsePreviousAppDir=yes
 DefaultGroupName=Tactus
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
@@ -60,6 +61,9 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Type: files; Name: "{group}\Tactus Daemon.lnk"
 Type: files; Name: "{autoprograms}\Tactus\Tactus Daemon.lnk"
 Type: files; Name: "{userprograms}\Tactus Daemon.lnk"
+Type: files; Name: "{app}\Tactus.Daemon.dll"
+Type: files; Name: "{app}\Tactus.Daemon.deps.json"
+Type: files; Name: "{app}\Tactus.Daemon.runtimeconfig.json"
 
 [Icons]
 Name: "{autoprograms}\Tactus\Tactus"; Filename: "{app}\Tactus.UI.exe"; WorkingDir: "{app}"; Comment: "Tactus Playtime Tracker"
@@ -150,11 +154,28 @@ begin
   end;
 end;
 
+procedure SanitizeStalePreviousAppPath();
+var
+  UninstallKey: String;
+  PrevAppPath: String;
+begin
+  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8D4E9C2A-6F1B-4B7E-9A3D-5C2F1E8B4A10}}_is1';
+  if RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup: App Path', PrevAppPath) then
+  begin
+    if (PrevAppPath = '') or (not DirExists(PrevAppPath)) or (not FileExists(AddBackslash(PrevAppPath) + 'Tactus.UI.exe')) then
+    begin
+      RegDeleteValue(HKCU, UninstallKey, 'Inno Setup: App Path');
+      RegDeleteValue(HKCU, UninstallKey, 'InstallLocation');
+    end;
+  end;
+end;
+
 function InitializeSetup(): Boolean;
 var
   ErrorCode: Integer;
   PromptText: String;
 begin
+  SanitizeStalePreviousAppPath();
   Result := True;
   if (not IsDotNet10DesktopRuntimeInstalled()) and (not WizardSilent()) then
   begin

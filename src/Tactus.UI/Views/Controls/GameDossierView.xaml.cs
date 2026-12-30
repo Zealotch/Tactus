@@ -77,4 +77,29 @@ public partial class GameDossierView : UserControl
 
     private void CopyExePath_Click(object sender, MouseButtonEventArgs e) =>
         CopyPathRequested?.Invoke(this, e);
+
+    private void TagInputBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm)
+            return;
+
+        if (e.Key is Key.Enter or Key.OemComma)
+        {
+            e.Handled = true;
+            vm.CommitNewTagInput();
+            return;
+        }
+
+        if (e.Key == Key.Back && string.IsNullOrEmpty(TagInputBox.Text))
+        {
+            e.Handled = true;
+            vm.RemoveLastTag();
+        }
+    }
+
+    private void TagInputBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && !string.IsNullOrWhiteSpace(TagInputBox.Text))
+            vm.CommitNewTagInput();
+    }
 }

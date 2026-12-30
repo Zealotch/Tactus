@@ -336,6 +336,15 @@ public partial class MainWindow : Window
             await _viewModel.SetCustomIconAsync(dialog.FileName);
     }
 
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsDialog(_viewModel)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
+    }
+
     private void Diagnostics_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new DiagnosticsDialog(_viewModel.Database, _viewModel.DaemonBridge)

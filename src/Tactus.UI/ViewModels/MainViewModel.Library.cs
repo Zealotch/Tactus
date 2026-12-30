@@ -248,33 +248,7 @@ public sealed partial class MainViewModel
     }
 
 
-    private void FilterByTag(object? parameter) => FilterLibraryByTag(parameter);
-
-    private void FilterLibraryByStatus(object? parameter)
-    {
-        if (parameter is not string statusKey || string.IsNullOrWhiteSpace(statusKey))
-            return;
-
-        GameStatus parsedStatus;
-        try
-        {
-            parsedStatus = EnumStorage.ParseGameStatus(statusKey.Trim());
-        }
-        catch (FormatException)
-        {
-            return;
-        }
-
-        var matchingOption = StatusFilterOptions.FirstOrDefault(o => o.Value == parsedStatus);
-        if (matchingOption is null)
-            return;
-
-        SelectedStatusFilter = matchingOption;
-        IsFilterPanelOpen = true;
-        ShowToast($"Filtered library by status: {matchingOption.Label}");
-    }
-
-    private void FilterLibraryByTag(object? parameter)
+    private void FilterByTag(object? parameter)
     {
         if (parameter is not string tag || string.IsNullOrWhiteSpace(tag))
             return;

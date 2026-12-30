@@ -161,7 +161,13 @@
                             </TextBlock.Style>
                         </TextBlock>
 
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,2,0,0">
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    Margin="0,2,0,0"
+                                    Background="Transparent"
+                                    ToolTip="REC: tracked &amp; logged sessions • OFF: manual offset hours."
+                                    ToolTipService.InitialShowDelay="120"
+                                    ToolTipService.ShowDuration="12000">
                             <TextBlock Text="REC " FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
                             <TextBlock Text="{Binding RecordedPlaytimeText}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
                             <TextBlock Text="  •  OFF " FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
@@ -800,7 +806,11 @@
                                                        Foreground="{StaticResource AccentPrimaryBrush}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="TRACKING &amp; STORAGE" Style="{StaticResource MicroHeaderStyle}" VerticalAlignment="Center" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="TRACKING &amp; STORAGE" Style="{StaticResource MicroHeaderStyle}" VerticalAlignment="Center" />
+                                        <TextBlock Style="{StaticResource InfoGlyphStyle}"
+                                                   ToolTip="Passive zero-hook detection (no DLL injection, safe for anti-cheat). Click Rule to link multiple .exe files to this game." />
+                                    </StackPanel>
                                 </DockPanel>
 
                                 <TextBlock Text="{Binding RuleExeName}"
@@ -982,7 +992,11 @@
                         </Grid>
 
                         <StackPanel Margin="0,0,0,10">
-                            <TextBlock Text="Manual Offset" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4" VerticalAlignment="Center">
+                                <TextBlock Text="Manual Offset" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock Style="{StaticResource InfoGlyphStyle}"
+                                           ToolTip="Legacy playtime from before using Tactus. Included in Total Playtime, but excluded from weekly charts and Annual Recap because it has no session dates." />
+                            </StackPanel>
                             <Grid HorizontalAlignment="Stretch">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -1007,12 +1021,11 @@
                             </Grid>
                         </StackPanel>
 
-                        <TextBlock Text="Tags (comma-separated)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
-                        <TextBox Text="{Binding EditTagsCsv, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+                        <TextBlock Text="Tags" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
 
                         <ItemsControl ItemsSource="{Binding SelectedGameTags}"
                                       Visibility="{Binding HasSelectedGameTags, Converter={StaticResource BoolToVis}}"
-                                      Margin="0,0,0,10">
+                                      Margin="0,0,0,4">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel />
@@ -1020,47 +1033,180 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Content="{Binding}"
-                                            Command="{Binding DataContext.FilterByTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}"
-                                            ToolTip="Click to filter library by this tag"
-                                            FontFamily="{StaticResource FontMono}"
-                                            FontSize="10.5"
-                                            Cursor="Hand"
-                                            FocusVisualStyle="{x:Null}"
+                                    <Border Background="{StaticResource BgElevatedBrush}"
+                                            BorderBrush="{StaticResource BorderDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
                                             Margin="0,0,6,6">
-                                        <Button.Template>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border x:Name="Bd"
-                                                        Background="{StaticResource BgElevatedBrush}"
-                                                        BorderBrush="{StaticResource BorderDefaultBrush}"
-                                                        BorderThickness="1"
-                                                        CornerRadius="3"
-                                                        Padding="7,2">
-                                                    <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
-                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
-                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Button.Template>
-                                        <Button.Foreground>
-                                            <SolidColorBrush Color="#A39F95" />
-                                        </Button.Foreground>
-                                    </Button>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="{Binding}"
+                                                    Command="{Binding DataContext.FilterByTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip="Click to filter library by this tag"
+                                                    FontFamily="{StaticResource FontMono}"
+                                                    FontSize="10.5"
+                                                    Cursor="Hand"
+                                                    FocusVisualStyle="{x:Null}">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border Background="Transparent" Padding="7,2.5,4,2.5">
+                                                            <ContentPresenter VerticalAlignment="Center" />
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                        <Style.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <Button Content="×"
+                                                    Command="{Binding DataContext.RemoveTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip="Remove tag"
+                                                    FontSize="12"
+                                                    Cursor="Hand"
+                                                    FocusVisualStyle="{x:Null}">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="XBd" Background="Transparent" CornerRadius="0,3,3,0" Padding="4,1,6,2">
+                                                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="XBd" Property="Background" Value="#2AE05252" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                                        <Style.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter Property="Foreground" Value="#F38B8B" />
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </StackPanel>
+                                    </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <CheckBox Content="Hide from main list"
-                                  IsChecked="{Binding EditIsHidden}"
-                                  FontSize="12"
-                                  Foreground="{StaticResource TextSecondaryBrush}"
-                                  Margin="0,0,0,14" />
+                        <Grid Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Grid Grid.Column="0">
+                                <TextBox x:Name="TagInputBox"
+                                         Text="{Binding NewTagInput, UpdateSourceTrigger=PropertyChanged}"
+                                         PreviewKeyDown="TagInputBox_PreviewKeyDown"
+                                         LostFocus="TagInputBox_LostFocus"
+                                         Padding="8,5"
+                                         FontSize="12" />
+                                <TextBlock Text="Add a tag and press Enter..."
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           FontSize="11.5"
+                                           Margin="9,0,8,0"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding NewTagInput}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+
+                            <Button Grid.Column="1"
+                                    Content="+"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding AddTagCommand}"
+                                    FontFamily="{StaticResource FontMono}"
+                                    FontSize="12.5"
+                                    FontWeight="Bold"
+                                    Padding="9,4"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Add tag" />
+                        </Grid>
+
+                        <StackPanel Visibility="{Binding HasSuggestedTags, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,0,0,10">
+                            <TextBlock Text="Quick add:"
+                                       FontSize="10.5"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       Margin="0,0,0,5" />
+                            <ItemsControl ItemsSource="{Binding SuggestedTags}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.AddSuggestedTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="Add tag from your library"
+                                                FontFamily="{StaticResource FontMono}"
+                                                FontSize="10"
+                                                Cursor="Hand"
+                                                FocusVisualStyle="{x:Null}"
+                                                Margin="0,0,5,5">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd"
+                                                            Background="Transparent"
+                                                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="3"
+                                                            Padding="6,2">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="+ " Foreground="{StaticResource TextMutedBrush}" />
+                                                            <TextBlock Text="{Binding}" Foreground="{TemplateBinding Foreground}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                            <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            <Button.Foreground>
+                                                <SolidColorBrush Color="#8F8C84" />
+                                            </Button.Foreground>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,14">
+                            <CheckBox Content="Hide from main list"
+                                      IsChecked="{Binding EditIsHidden}"
+                                      FontSize="12"
+                                      Foreground="{StaticResource TextSecondaryBrush}"
+                                      VerticalAlignment="Center" />
+                            <TextBlock Style="{StaticResource InfoGlyphStyle}"
+                                       ToolTip="Hides this game from the main library list and Overview (toggle Hidden to view it again). Automatic tracking remains active unless paused." />
+                        </StackPanel>
 
                         <TextBlock Text="Notes" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
                         <TextBox Text="{Binding EditNotes, UpdateSourceTrigger=PropertyChanged}"

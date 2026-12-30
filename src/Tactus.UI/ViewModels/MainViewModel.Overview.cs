@@ -154,8 +154,6 @@ public sealed partial class MainViewModel
     public string OverviewPlayedGamesText { get => _overviewPlayedGamesText; private set => SetProperty(ref _overviewPlayedGamesText, value); }
     public bool HasOverviewTopGames => OverviewTopGames.Count > 0;
     public bool HasOverviewRecentActivity => OverviewRecentActivity.Count > 0;
-    public bool HasOverviewStatusBreakdowns => OverviewStatusBreakdowns.Count > 0;
-    public bool HasOverviewTagBreakdowns => OverviewTagBreakdowns.Count > 0;
 
 
     private void SelectOverview()
@@ -685,7 +683,7 @@ public sealed partial class MainViewModel
 
         try
         {
-            var (stats, daily, topGames, recent, breakdowns, openSessions, snapshotUtc) = await Task.Run(() =>
+            var (stats, daily, topGames, recent, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var nowUtc = DateTimeOffset.UtcNow;
@@ -693,9 +691,8 @@ public sealed partial class MainViewModel
                 var dailyActivity = _db.GetDailyActivity(gridStart, today, includeHidden, utcNow: nowUtc);
                 var top = _db.GetTopGamesByPeriod(period, limit: 10, includeHidden, utcNow: nowUtc);
                 var feed = _db.GetRecentSessionsAcrossGames(limit: 15, includeHidden);
-                var libraryBreakdowns = _db.GetLibraryBreakdowns(includeHidden, utcNow: nowUtc);
                 var open = _db.GetOpenSessions().ToList();
-                return (overviewStats, dailyActivity, top, feed, libraryBreakdowns, open, nowUtc);
+                return (overviewStats, dailyActivity, top, feed, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested)
@@ -744,18 +741,8 @@ public sealed partial class MainViewModel
             foreach (var entry in recent)
                 OverviewRecentActivity.Add(new RecentActivityItemViewModel(entry));
 
-            OverviewStatusBreakdowns.Clear();
-            foreach (var entry in breakdowns.ByStatus)
-                OverviewStatusBreakdowns.Add(new BreakdownItemViewModel(entry));
-
-            OverviewTagBreakdowns.Clear();
-            foreach (var entry in breakdowns.ByTag)
-                OverviewTagBreakdowns.Add(new BreakdownItemViewModel(entry));
-
             OnPropertyChanged(nameof(HasOverviewTopGames));
             OnPropertyChanged(nameof(HasOverviewRecentActivity));
-            OnPropertyChanged(nameof(HasOverviewStatusBreakdowns));
-            OnPropertyChanged(nameof(HasOverviewTagBreakdowns));
             ApplyLiveTickInMemory();
         }
         catch (OperationCanceledException)

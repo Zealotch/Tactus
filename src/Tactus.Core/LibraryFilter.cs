@@ -52,6 +52,78 @@ public static class LibraryFilter
         return result;
     }
 
+    public static string AddTag(string? existingTags, string? candidateTag)
+    {
+        var tags = new List<string>(ParseTags(existingTags));
+        var seen = new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(candidateTag))
+        {
+            foreach (var segment in candidateTag.Split(','))
+            {
+                var trimmed = segment.Trim();
+                if (trimmed.Length > 0 && seen.Add(trimmed))
+                    tags.Add(trimmed);
+            }
+        }
+
+        return string.Join(", ", tags);
+    }
+
+    public static string RemoveTag(string? existingTags, string? tagToRemove)
+    {
+        var tags = ParseTags(existingTags);
+        if (tags.Count == 0)
+            return string.Empty;
+
+        var target = tagToRemove?.Trim();
+        if (string.IsNullOrEmpty(target))
+            return string.Join(", ", tags);
+
+        var remaining = new List<string>(tags.Count);
+        foreach (var tag in tags)
+        {
+            if (!string.Equals(tag, target, StringComparison.OrdinalIgnoreCase))
+                remaining.Add(tag);
+        }
+
+        return string.Join(", ", remaining);
+    }
+
+    public static IReadOnlyList<string> GetSuggestedTags(
+        IEnumerable<string?> allLibraryTagStrings,
+        string? currentGameTags,
+        int maxCount = 8)
+    {
+        ArgumentNullException.ThrowIfNull(allLibraryTagStrings);
+        if (maxCount <= 0)
+            return [];
+
+        var excluded = new HashSet<string>(ParseTags(currentGameTags), StringComparer.OrdinalIgnoreCase);
+        var counts = new Dictionary<string, (string Label, int Count)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var raw in allLibraryTagStrings)
+        {
+            foreach (var tag in ParseTags(raw))
+            {
+                if (excluded.Contains(tag))
+                    continue;
+
+                if (counts.TryGetValue(tag, out var acc))
+                    counts[tag] = (acc.Label, acc.Count + 1);
+                else
+                    counts[tag] = (tag, 1);
+            }
+        }
+
+        return counts.Values
+            .OrderByDescending(static x => x.Count)
+            .ThenBy(static x => x.Label, StringComparer.OrdinalIgnoreCase)
+            .Take(maxCount)
+            .Select(static x => x.Label)
+            .ToList();
+    }
+
     public static bool Matches(
         string displayName,
         string? developer,

@@ -58,6 +58,22 @@
                                       Height="13" />
                             </Button>
 
+                            <Button Style="{StaticResource GhostButtonStyle}"
+                                    Click="SettingsButton_Click"
+                                    WindowChrome.IsHitTestVisibleInChrome="True"
+                                    Padding="7,5"
+                                    Margin="0,0,4,0"
+                                    ToolTip="Settings">
+                                <Grid Width="13" Height="13">
+                                    <Path Data="M 6.5,4.1 A 2.4,2.4 0 1 0 6.5,8.9 A 2.4,2.4 0 1 0 6.5,4.1 Z M 6.5,0.8 L 6.5,2.3 M 6.5,10.7 L 6.5,12.2 M 0.8,6.5 L 2.3,6.5 M 10.7,6.5 L 12.2,6.5 M 2.5,2.5 L 3.6,3.6 M 9.4,9.4 L 10.5,10.5 M 10.5,2.5 L 9.4,3.6 M 3.6,9.4 L 2.5,10.5"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.25"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round" />
+                                </Grid>
+                            </Button>
+
                             <Button x:Name="BackupMenuButton"
                                     Content="Backup ▾"
                                     Style="{StaticResource GhostButtonStyle}"
@@ -147,55 +163,39 @@
                                 VerticalAlignment="Center" />
 
                         <Button x:Name="DaemonMenuButton"
-                                Style="{StaticResource GhostButtonStyle}"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Click="DaemonMenuButton_Click"
-                                Padding="8,4"
-                                ToolTip="Daemon, tracking &amp; Windows startup options">
+                                Cursor="Hand"
+                                FocusVisualStyle="{x:Null}"
+                                ToolTip="Daemon &amp; tracking quick actions">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="PillBd"
+                                            Background="#181817"
+                                            BorderBrush="#2C2C29"
+                                            BorderThickness="1"
+                                            CornerRadius="12"
+                                            Padding="10,4">
+                                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="PillBd" Property="Background" Value="#21211F" />
+                                            <Setter TargetName="PillBd" Property="BorderBrush" Value="#46453E" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="PillBd" Property="Background" Value="#282825" />
+                                            <Setter TargetName="PillBd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
                             <Button.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="{Binding ToggleGlobalPauseMenuHeader}" Command="{Binding ToggleGlobalPauseCommand}" />
-                                    <MenuItem Header="Overlay">
-                                        <MenuItem Header="Start Notification"
-                                                  IsCheckable="True"
-                                                  IsChecked="{Binding IsTrackingOverlayEnabled, Mode=OneWay}"
-                                                  Command="{Binding ToggleTrackingOverlayCommand}" />
-                                        <MenuItem Header="End Summary"
-                                                  IsCheckable="True"
-                                                  IsChecked="{Binding IsSessionEndOverlayEnabled, Mode=OneWay}"
-                                                  Command="{Binding ToggleSessionEndOverlayCommand}" />
-                                        <Separator />
-                                        <MenuItem Header="Top-Right"
-                                                  IsCheckable="True"
-                                                  IsChecked="{Binding IsOverlayCornerTopRight, Mode=OneWay}"
-                                                  Command="{Binding SetOverlayCornerCommand}"
-                                                  CommandParameter="TopRight" />
-                                        <MenuItem Header="Top-Left"
-                                                  IsCheckable="True"
-                                                  IsChecked="{Binding IsOverlayCornerTopLeft, Mode=OneWay}"
-                                                  Command="{Binding SetOverlayCornerCommand}"
-                                                  CommandParameter="TopLeft" />
-                                        <MenuItem Header="Bottom-Right"
-                                                  IsCheckable="True"
-                                                  IsChecked="{Binding IsOverlayCornerBottomRight, Mode=OneWay}"
-                                                  Command="{Binding SetOverlayCornerCommand}"
-                                                  CommandParameter="BottomRight" />
-                                        <MenuItem Header="Bottom-Left"
-                                                  IsCheckable="True"
-                                                  IsChecked="{Binding IsOverlayCornerBottomLeft, Mode=OneWay}"
-                                                  Command="{Binding SetOverlayCornerCommand}"
-                                                  CommandParameter="BottomLeft" />
-                                        <Separator />
-                                        <MenuItem Header="Test Overlay Pill"
-                                                  Command="{Binding TestOverlayCommand}" />
-                                    </MenuItem>
-                                    <Separator />
                                     <MenuItem Header="Start Daemon" Command="{Binding StartDaemonCommand}" />
-                                    <MenuItem Header="Start with Windows"
-                                              IsCheckable="True"
-                                              IsChecked="{Binding IsStartupEnabled, Mode=OneWay}"
-                                              Command="{Binding ToggleStartupCommand}" />
                                     <Separator />
+                                    <MenuItem Header="Settings..." Click="SettingsButton_Click" />
                                     <MenuItem Header="Diagnostics..." Click="Diagnostics_Click" />
                                     <MenuItem Header="Open Data Folder" Command="{Binding OpenDataFolderCommand}" />
                                 </ContextMenu>
@@ -237,7 +237,7 @@
                                 </TextBlock>
                                 <TextBlock Text="▾"
                                            FontSize="10"
-                                           Foreground="{StaticResource TextMutedBrush}"
+                                           Foreground="#A0A09A"
                                            Margin="6,0,0,0"
                                            VerticalAlignment="Center" />
                             </StackPanel>
@@ -726,15 +726,22 @@
                                                 </Grid>
                                             </Border>
 
-                                            <StackPanel Grid.Column="1" Margin="10,0,10,0" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="{Binding DisplayName}"
+                                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding DisplayName}"
+                                                               ToolTip="{Binding DisplayName}"
                                                                FontWeight="SemiBold"
                                                                FontSize="12.5"
                                                                Foreground="{StaticResource TextPrimaryBrush}"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               MaxWidth="136" />
-                                                    <Ellipse Width="6"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <Ellipse Grid.Column="1"
+                                                             Width="6"
                                                              Height="6"
                                                              Fill="{StaticResource SignalLiveBrush}"
                                                              Margin="6,1,0,0"
@@ -764,7 +771,8 @@
                                                             </Style>
                                                         </Ellipse.Style>
                                                     </Ellipse>
-                                                    <Border Background="{StaticResource BgElevatedBrush}"
+                                                    <Border Grid.Column="2"
+                                                            Background="{StaticResource BgElevatedBrush}"
                                                             BorderBrush="{StaticResource BorderDefaultBrush}"
                                                             BorderThickness="1"
                                                             CornerRadius="2"
@@ -779,7 +787,7 @@
                                                                    FontWeight="SemiBold"
                                                                    Foreground="{StaticResource TextMutedBrush}" />
                                                     </Border>
-                                                </StackPanel>
+                                                </Grid>
                                                 <TextBlock Text="{Binding SubLabel}"
                                                            FontSize="11"
                                                            Foreground="{StaticResource TextMutedBrush}"
@@ -787,7 +795,7 @@
                                                            Margin="0,2,0,0" />
                                             </StackPanel>
 
-                                            <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <StackPanel Grid.Column="2" Margin="10,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding TotalPlaytimeText}"
                                                            FontFamily="{StaticResource FontMono}"
                                                            FontSize="13.5"
@@ -946,6 +954,9 @@
                                FontFamily="{StaticResource FontMono}"
                                FontSize="10.5"
                                Foreground="{StaticResource TextMutedBrush}"
+                               ToolTip="100% offline local storage using SQLite Write-Ahead Logging. Zero network traffic."
+                               ToolTipService.InitialShowDelay="120"
+                               ToolTipService.ShowDuration="12000"
                                VerticalAlignment="Center" />
                     <TextBlock Text="{Binding StatusMessage}"
                                FontSize="11"
