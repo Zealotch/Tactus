@@ -8,6 +8,7 @@ public sealed partial class TactusDb : IDisposable
 {
     public const int CurrentSchemaVersion = 7;
     public const string GlobalTrackingPausedSettingKey = "GlobalTrackingPaused";
+    public const string ShowTrackingOverlaySettingKey = "ShowTrackingOverlay";
     public const long MaxManualSessionDurationSeconds = 86400;
     public const int MaxSessionNoteLength = 240;
     public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
@@ -288,6 +289,18 @@ public sealed partial class TactusDb : IDisposable
         SetGlobalTrackingPaused(conn, null, paused, updatedAtUtc);
     }
 
+    public bool IsTrackingOverlayEnabled()
+    {
+        using var conn = OpenConnection();
+        return IsTrackingOverlayEnabled(conn, null);
+    }
+
+    public void SetTrackingOverlayEnabled(bool enabled, DateTimeOffset? updatedAtUtc = null)
+    {
+        using var conn = OpenConnection();
+        SetTrackingOverlayEnabled(conn, null, enabled, updatedAtUtc);
+    }
+
     internal static string? GetSetting(SqliteConnection conn, SqliteTransaction? tx, string key)
     {
         using var cmd = conn.CreateCommand();
@@ -321,6 +334,12 @@ public sealed partial class TactusDb : IDisposable
 
     internal static void SetGlobalTrackingPaused(SqliteConnection conn, SqliteTransaction? tx, bool paused, DateTimeOffset? updatedAtUtc = null) =>
         SetSetting(conn, tx, GlobalTrackingPausedSettingKey, paused ? "1" : "0", updatedAtUtc);
+
+    internal static bool IsTrackingOverlayEnabled(SqliteConnection conn, SqliteTransaction? tx) =>
+        !string.Equals(GetSetting(conn, tx, ShowTrackingOverlaySettingKey), "0", StringComparison.Ordinal);
+
+    internal static void SetTrackingOverlayEnabled(SqliteConnection conn, SqliteTransaction? tx, bool enabled, DateTimeOffset? updatedAtUtc = null) =>
+        SetSetting(conn, tx, ShowTrackingOverlaySettingKey, enabled ? "1" : "0", updatedAtUtc);
 
     private static HashSet<string> GetTableColumnNames(SqliteConnection conn, SqliteTransaction tx, string tableName)
     {

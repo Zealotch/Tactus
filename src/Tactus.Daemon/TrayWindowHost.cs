@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace Tactus.Daemon;
 
-internal readonly record struct TrayMenuState(string StatusText, bool IsGloballyPaused);
+internal readonly record struct TrayMenuState(string StatusText, bool IsGloballyPaused, bool IsOverlayEnabled);
 
 internal sealed unsafe class TrayWindowHost : IDisposable
 {
@@ -20,8 +20,9 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private const uint CMD_STATUS = 1000;
     private const uint CMD_OPEN = 1001;
     private const uint CMD_TOGGLE_PAUSE = 1002;
-    private const uint CMD_OPEN_DATA = 1003;
-    private const uint CMD_EXIT = 1004;
+    private const uint CMD_TOGGLE_OVERLAY = 1003;
+    private const uint CMD_OPEN_DATA = 1004;
+    private const uint CMD_EXIT = 1005;
 
     private static TrayWindowHost? _activeInstance;
 
@@ -29,6 +30,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private readonly Action _onScanTick;
     private readonly Func<TrayMenuState> _getMenuState;
     private readonly Action _onToggleGlobalPause;
+    private readonly Action _onToggleTrackingOverlay;
     private readonly Action _onSystemSuspend;
     private readonly Action _onSystemResume;
     private readonly Action _onSessionShutdown;
@@ -54,6 +56,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         Action onScanTick,
         Func<TrayMenuState> getMenuState,
         Action onToggleGlobalPause,
+        Action onToggleTrackingOverlay,
         Action onSystemSuspend,
         Action onSystemResume,
         Action onSessionShutdown,
@@ -64,6 +67,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         _onScanTick = onScanTick;
         _getMenuState = getMenuState;
         _onToggleGlobalPause = onToggleGlobalPause;
+        _onToggleTrackingOverlay = onToggleTrackingOverlay;
         _onSystemSuspend = onSystemSuspend;
         _onSystemResume = onSystemResume;
         _onSessionShutdown = onSessionShutdown;
@@ -387,6 +391,11 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                 NativeMethods.MF_STRING,
                 CMD_TOGGLE_PAUSE,
                 menuState.IsGloballyPaused ? "Resume Tracking" : "Pause Tracking");
+            NativeMethods.AppendMenuW(
+                hMenu,
+                NativeMethods.MF_STRING | (menuState.IsOverlayEnabled ? NativeMethods.MF_CHECKED : NativeMethods.MF_UNCHECKED),
+                CMD_TOGGLE_OVERLAY,
+                "Tracking Overlay");
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_STRING, CMD_OPEN_DATA, "Open Data Folder");
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_SEPARATOR, 0, null);
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_STRING, CMD_EXIT, "Exit");
@@ -410,6 +419,9 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                     break;
                 case CMD_TOGGLE_PAUSE:
                     _onToggleGlobalPause();
+                    break;
+                case CMD_TOGGLE_OVERLAY:
+                    _onToggleTrackingOverlay();
                     break;
                 case CMD_OPEN_DATA:
                     TryOpenDataFolder();

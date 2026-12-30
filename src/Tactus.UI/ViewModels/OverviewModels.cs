@@ -274,3 +274,33 @@ public sealed class HourlyBarItemViewModel
     public bool HasActivity { get; }
     public string ToolTipText { get; }
 }
+
+public sealed class WeeklyActivityBarViewModel
+{
+    public WeeklyActivityBarViewModel(WeeklyActivityEntry entry)
+    {
+        WeekStartLocal = entry.WeekStartLocal;
+        WeekLabel = entry.WeekLabel;
+        TotalSeconds = entry.TotalSeconds;
+        SessionCount = entry.SessionCount;
+        DurationText = Formatters.FormatDuration(entry.TotalSeconds);
+        RelativeBarRatio = entry.RelativeBarRatio > 0
+            ? Math.Clamp(entry.RelativeBarRatio, 0.08, 1.0)
+            : 0.0;
+        IsPeak = entry.IsPeak;
+        HasActivity = entry.TotalSeconds > 0;
+        ToolTipText = entry.TotalSeconds <= 0
+            ? $"Week of {entry.WeekLabel} • No activity"
+            : $"Week of {entry.WeekLabel} • {DurationText} • {entry.SessionCount} {(entry.SessionCount == 1 ? "session" : "sessions")}";
+    }
+
+    public DateOnly WeekStartLocal { get; }
+    public string WeekLabel { get; }
+    public long TotalSeconds { get; }
+    public int SessionCount { get; }
+    public string DurationText { get; }
+    public double RelativeBarRatio { get; }
+    public bool IsPeak { get; }
+    public bool HasActivity { get; }
+    public string ToolTipText { get; }
+}

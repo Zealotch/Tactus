@@ -10,8 +10,19 @@ internal static unsafe partial class NativeMethods
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000;
     public const int ERROR_INSUFFICIENT_BUFFER = 122;
 
+    public const uint WS_EX_TOPMOST = 0x00000008;
+    public const uint WS_EX_TRANSPARENT = 0x00000020;
     public const uint WS_EX_TOOLWINDOW = 0x00000080;
+    public const uint WS_EX_LAYERED = 0x00080000;
+    public const uint WS_EX_NOACTIVATE = 0x08000000;
     public const uint WS_POPUP = 0x80000000;
+
+    public static readonly nint HWND_TOPMOST = -1;
+    public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint LWA_ALPHA = 0x00000002;
+    public const uint SPI_GETWORKAREA = 0x0030;
+    public const int SM_CXSCREEN = 0;
+    public const int SM_CYSCREEN = 1;
 
     public const uint DEVICE_NOTIFY_WINDOW_HANDLE = 0x00000000;
     public const nint IDI_APPLICATION = 32512;
@@ -23,9 +34,11 @@ internal static unsafe partial class NativeMethods
 
     public const uint WM_NULL = 0x0000;
     public const uint WM_DESTROY = 0x0002;
+    public const uint WM_PAINT = 0x000F;
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_QUERYENDSESSION = 0x0011;
     public const uint WM_QUIT = 0x0012;
+    public const uint WM_ERASEBKGND = 0x0014;
     public const uint WM_ENDSESSION = 0x0016;
     public const uint WM_CONTEXTMENU = 0x007B;
     public const uint WM_TIMER = 0x0113;
@@ -52,11 +65,30 @@ internal static unsafe partial class NativeMethods
     public const uint NIF_TIP = 0x00000004;
 
     public const uint MF_STRING = 0x00000000;
+    public const uint MF_UNCHECKED = 0x00000000;
     public const uint MF_GRAYED = 0x00000001;
     public const uint MF_DISABLED = 0x00000002;
+    public const uint MF_CHECKED = 0x00000008;
     public const uint MF_SEPARATOR = 0x00000800;
 
+    public const int SW_SHOWNOACTIVATE = 4;
     public const int SW_RESTORE = 9;
+
+    public const int TRANSPARENT = 1;
+    public const int PS_SOLID = 0;
+    public const int FW_SEMIBOLD = 600;
+    public const int FW_BOLD = 700;
+    public const uint DEFAULT_CHARSET = 1;
+    public const uint OUT_DEFAULT_PRECIS = 0;
+    public const uint CLIP_DEFAULT_PRECIS = 0;
+    public const uint CLEARTYPE_QUALITY = 5;
+    public const uint DEFAULT_PITCH = 0;
+    public const uint FF_SWISS = 0x20;
+    public const uint DT_LEFT = 0x00000000;
+    public const uint DT_VCENTER = 0x00000004;
+    public const uint DT_SINGLELINE = 0x00000020;
+    public const uint DT_NOPREFIX = 0x00000800;
+    public const uint DT_END_ELLIPSIS = 0x00008000;
 
     public const uint TPM_RIGHTBUTTON = 0x0002;
     public const uint TPM_NONOTIFY = 0x0080;
@@ -119,6 +151,33 @@ internal static unsafe partial class NativeMethods
     {
         public int X;
         public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SIZE
+    {
+        public int cx;
+        public int cy;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PAINTSTRUCT
+    {
+        public nint hdc;
+        public int fErase;
+        public RECT rcPaint;
+        public int fRestore;
+        public int fIncUpdate;
+        public fixed byte rgbReserved[32];
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -295,4 +354,93 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("shell32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool Shell_NotifyIconW(uint dwMessage, in NOTIFYICONDATAW lpData);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SystemParametersInfoW(uint uiAction, uint uiParam, ref RECT pvParam, uint fWinIni);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetLayeredWindowAttributes(nint hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [LibraryImport("user32.dll")]
+    public static partial uint GetDpiForWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetDC(nint hWnd);
+
+    [LibraryImport("user32.dll")]
+    public static partial int ReleaseDC(nint hWnd, nint hDC);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint BeginPaint(nint hWnd, out PAINTSTRUCT lpPaint);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool EndPaint(nint hWnd, in PAINTSTRUCT lpPaint);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool InvalidateRect(nint hWnd, nint lpRect, [MarshalAs(UnmanagedType.Bool)] bool bErase);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int DrawTextW(nint hdc, string lpchText, int cchText, ref RECT lprc, uint format);
+
+    [LibraryImport("user32.dll")]
+    public static partial int SetWindowRgn(nint hWnd, nint hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial nint CreateSolidBrush(uint color);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial nint CreatePen(int iStyle, int cWidth, uint color);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial nint CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial nint SelectObject(nint hdc, nint h);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DeleteObject(nint ho);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool RoundRect(nint hdc, int left, int top, int right, int bottom, int width, int height);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool Ellipse(nint hdc, int left, int top, int right, int bottom);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial int SetBkMode(nint hdc, int mode);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial uint SetTextColor(nint hdc, uint color);
+
+    [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint CreateFontW(
+        int cHeight,
+        int cWidth,
+        int cEscapement,
+        int cOrientation,
+        int cWeight,
+        uint bItalic,
+        uint bUnderline,
+        uint bStrikeOut,
+        uint iCharSet,
+        uint iOutPrecision,
+        uint iClipPrecision,
+        uint iQuality,
+        uint iPitchAndFamily,
+        string pszFaceName);
+
+    [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetTextExtentPoint32W(nint hdc, string lpString, int c, out SIZE psizl);
 }

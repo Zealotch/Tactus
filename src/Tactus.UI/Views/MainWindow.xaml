@@ -154,6 +154,10 @@
                             <Button.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="{Binding ToggleGlobalPauseMenuHeader}" Command="{Binding ToggleGlobalPauseCommand}" />
+                                    <MenuItem Header="Tracking Overlay"
+                                              IsCheckable="True"
+                                              IsChecked="{Binding IsTrackingOverlayEnabled, Mode=OneWay}"
+                                              Command="{Binding ToggleTrackingOverlayCommand}" />
                                     <Separator />
                                     <MenuItem Header="Start Daemon" Command="{Binding StartDaemonCommand}" />
                                     <MenuItem Header="Run Daemon on Windows Startup"
@@ -831,6 +835,7 @@
                                                   MergeIntoRequested="MergeIntoButton_Click"
                                                   DeleteGameRequested="DeleteGameButton_Click"
                                                   LogManualSessionRequested="LogManualSession_Click"
+                                                  MergeSessionRequested="MergeSession_Requested"
                                                   EditSessionRequested="EditSession_Requested"
                                                   DeleteSessionRequested="DeleteSession_Requested"
                                                   CopyPathRequested="CopyExePath_Click" />

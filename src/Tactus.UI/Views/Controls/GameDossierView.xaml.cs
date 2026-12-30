@@ -20,6 +20,7 @@ public partial class GameDossierView : UserControl
     public event RoutedEventHandler? MergeIntoRequested;
     public event RoutedEventHandler? DeleteGameRequested;
     public event RoutedEventHandler? LogManualSessionRequested;
+    public event EventHandler<SessionItemViewModel>? MergeSessionRequested;
     public event EventHandler<SessionItemViewModel>? EditSessionRequested;
     public event EventHandler<SessionItemViewModel>? DeleteSessionRequested;
     public event RoutedEventHandler? CopyPathRequested;
@@ -51,6 +52,12 @@ public partial class GameDossierView : UserControl
 
     private void LogManualSession_Click(object sender, RoutedEventArgs e) =>
         LogManualSessionRequested?.Invoke(this, e);
+
+    private void MergeSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SessionItemViewModel session } && session.CanMergeWithPrevious)
+            MergeSessionRequested?.Invoke(this, session);
+    }
 
     private void EditSession_Click(object sender, RoutedEventArgs e)
     {

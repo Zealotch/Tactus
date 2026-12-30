@@ -50,11 +50,14 @@ internal static unsafe class Program
             if (db.IsGlobalTrackingPaused())
                 tracker.SetGlobalPause(true);
 
+            bool isOverlayEnabled = db.IsTrackingOverlayEnabled();
+
             var matcher = new RuleMatcher(db);
             var scanner = new ProcessScanner();
             bool sessionShutdownDone = false;
             int activeTickCounter = 0;
             TrayWindowHost? trayHost = null;
+            TrackingOverlayHost? overlayHost = null;
 
             List<ActiveTrayGame> GetActiveTrayGames()
             {
@@ -84,7 +87,7 @@ internal static unsafe class Program
                     tracker.IsGloballyPaused,
                     GetActiveTrayGames(),
                     matcher.TrackedGameCount);
-                return new TrayMenuState(statusText, tracker.IsGloballyPaused);
+                return new TrayMenuState(statusText, tracker.IsGloballyPaused, isOverlayEnabled);
             }
 
             void RefreshTooltipSafe()
@@ -99,7 +102,7 @@ internal static unsafe class Program
                 }
             }
 
-            void SyncGlobalPauseFromDbSafe()
+            void SyncSettingsFromDbSafe()
             {
                 try
                 {
@@ -108,11 +111,17 @@ internal static unsafe class Program
                     {
                         tracker.SetGlobalPause(pausedInDb);
                         activeTickCounter = 0;
+                        if (pausedInDb)
+                            overlayHost?.HideImmediate();
                     }
+
+                    isOverlayEnabled = db.IsTrackingOverlayEnabled();
+                    if (!isOverlayEnabled)
+                        overlayHost?.HideImmediate();
                 }
                 catch (Exception ex)
                 {
-                    LogError("SyncGlobalPause", ex);
+                    LogError("SyncSettingsFromDb", ex);
                 }
             }
 
@@ -120,7 +129,7 @@ internal static unsafe class Program
             {
                 try
                 {
-                    SyncGlobalPauseFromDbSafe();
+                    SyncSettingsFromDbSafe();
                     matcher.Reload(tracker.GetActiveGameIds());
                     RefreshTooltipSafe();
                 }
@@ -144,6 +153,26 @@ internal static unsafe class Program
 
                     if (matcher.HasPreservedPausedRules && afterIds.Count < beforeIds.Count)
                         matcher.Reload(afterIds);
+
+                    if (isOverlayEnabled && !tracker.IsGloballyPaused && afterIds.Count > 0)
+                    {
+                        foreach (var gameId in afterIds)
+                        {
+                            if (!beforeIds.Contains(gameId))
+                            {
+                                var displayName = matcher.GetGameDisplayName(gameId) ?? $"Game #{gameId}";
+                                try
+                                {
+                                    overlayHost?.Show(displayName);
+                                }
+                                catch (Exception ex)
+                                {
+                                    LogError("ShowTrackingOverlay", ex);
+                                }
+                                break;
+                            }
+                        }
+                    }
 
                     bool activeSetChanged = beforeIds.Count != afterIds.Count || !beforeIds.SetEquals(afterIds);
                     if (activeSetChanged)
@@ -176,7 +205,11 @@ internal static unsafe class Program
                     tracker.SetGlobalPause(nextPaused);
                     activeTickCounter = 0;
 
-                    if (!nextPaused)
+                    if (nextPaused)
+                    {
+                        overlayHost?.HideImmediate();
+                    }
+                    else
                     {
                         matcher.Reload(tracker.GetActiveGameIds());
                         PerformScanTickSafe();
@@ -187,6 +220,22 @@ internal static unsafe class Program
                 catch (Exception ex)
                 {
                     LogError("ToggleGlobalPause", ex);
+                }
+            }
+
+            void ToggleTrackingOverlaySafe()
+            {
+                try
+                {
+                    bool nextEnabled = !isOverlayEnabled;
+                    db.SetTrackingOverlayEnabled(nextEnabled);
+                    isOverlayEnabled = nextEnabled;
+                    if (!nextEnabled)
+                        overlayHost?.HideImmediate();
+                }
+                catch (Exception ex)
+                {
+                    LogError("ToggleTrackingOverlay", ex);
                 }
             }
 
@@ -240,11 +289,15 @@ internal static unsafe class Program
 
             try
             {
+                using var overlay = new TrackingOverlayHost(LogError);
+                overlayHost = overlay;
+
                 using var host = new TrayWindowHost(
                     dataPaths.DataDirectory,
                     PerformScanTickSafe,
                     GetMenuState,
                     ToggleGlobalPauseSafe,
+                    ToggleTrackingOverlaySafe,
                     SuspendSafe,
                     ResumeSafe,
                     ShutdownSessionSafe,
@@ -259,6 +312,7 @@ internal static unsafe class Program
             finally
             {
                 trayHost = null;
+                overlayHost = null;
                 ShutdownSessionSafe();
             }
 

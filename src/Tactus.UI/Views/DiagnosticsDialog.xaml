@@ -94,6 +94,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Status" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
@@ -102,17 +103,20 @@
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Tracking State" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
                         <TextBlock x:Name="TrackingStateValue" Grid.Row="1" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" FontWeight="SemiBold" Margin="0,2" />
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Process ID" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
-                        <TextBlock x:Name="DaemonPidValue" Grid.Row="2" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Tracking Overlay" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
+                        <TextBlock x:Name="TrackingOverlayValue" Grid.Row="2" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
 
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Private Memory" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
-                        <TextBlock x:Name="DaemonMemoryValue" Grid.Row="3" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Process ID" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
+                        <TextBlock x:Name="DaemonPidValue" Grid.Row="3" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
 
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Uptime" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
-                        <TextBlock x:Name="DaemonUptimeValue" Grid.Row="4" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Private Memory" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
+                        <TextBlock x:Name="DaemonMemoryValue" Grid.Row="4" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
 
-                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Windows Startup" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
-                        <TextBlock x:Name="DaemonStartupValue" Grid.Row="5" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Uptime" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
+                        <TextBlock x:Name="DaemonUptimeValue" Grid.Row="5" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
+
+                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Windows Startup" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2" />
+                        <TextBlock x:Name="DaemonStartupValue" Grid.Row="6" Grid.Column="1" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
                     </Grid>
                 </Border>
 

@@ -161,12 +161,22 @@ public sealed class SessionItemViewModel : ObservableObject
     public bool CanEdit { get; }
     public string DeleteToolTip { get; }
     public string EditToolTip { get; }
+    public bool CanMergeWithPrevious { get; private set; }
+    public SessionItemViewModel? MergeTargetPrevious { get; private set; }
     public string StatusText { get; }
     public string StatusKind { get; }
     public double RelativeDurationRatio
     {
         get => _relativeDurationRatio;
         private set => SetProperty(ref _relativeDurationRatio, value);
+    }
+
+    public void SetMergeTarget(SessionItemViewModel? previousSession)
+    {
+        var canMerge = !IsOpen && previousSession is not null && !previousSession.IsOpen;
+        MergeTargetPrevious = canMerge ? previousSession : null;
+        CanMergeWithPrevious = canMerge;
+        OnPropertyChanged(nameof(CanMergeWithPrevious));
     }
 
     public void UpdateLiveDuration(long liveSeconds, long maxDurationSeconds)
@@ -243,6 +253,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _hasAvailableTags;
     private bool _isDaemonRunning;
     private bool _isGlobalTrackingPaused;
+    private bool _isTrackingOverlayEnabled = true;
     private bool _isStartupEnabled;
     private bool _autoStartAttempted;
     private bool _isBusy;
@@ -277,6 +288,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isSelectedPossibleBootstrapper;
     private string _completedAtBadgeText = string.Empty;
     private bool _hasCompletedAt;
+    private string _weeklyActivityPeakText = "No activity in 12w";
+    private bool _hasWeeklyActivity;
 
     private string _ruleExePath = string.Empty;
     private string _ruleExeName = string.Empty;
@@ -350,6 +363,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync());
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => !IsDaemonRunning);
         ToggleGlobalPauseCommand = new AsyncRelayCommand(ToggleGlobalPauseAsync, () => !IsBusy);
+        ToggleTrackingOverlayCommand = new AsyncRelayCommand(ToggleTrackingOverlayAsync, () => !IsBusy);
         ToggleStartupCommand = new RelayCommand(ToggleStartup);
         OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
         SaveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, () => HasSelectedGame && HasUnsavedChanges);
@@ -394,6 +408,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<GameListItemViewModel> FilteredGames { get; } = [];
     public ObservableCollection<TagFilterOption> AvailableTagFilters { get; } = [];
     public ObservableCollection<SessionItemViewModel> RecentSessions { get; } = [];
+    public ObservableCollection<WeeklyActivityBarViewModel> SelectedGameWeeklyActivity { get; } = [];
     public ObservableCollection<string> SelectedGameTags { get; } = [];
     public ObservableCollection<HeatmapWeekColumnViewModel> HeatmapWeeks { get; } = [];
     public ObservableCollection<TopGameItemViewModel> OverviewTopGames { get; } = [];
@@ -409,6 +424,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand StartDaemonCommand { get; }
     public AsyncRelayCommand ToggleGlobalPauseCommand { get; }
+    public AsyncRelayCommand ToggleTrackingOverlayCommand { get; }
     public RelayCommand ToggleStartupCommand { get; }
     public RelayCommand OpenDataFolderCommand { get; }
     public AsyncRelayCommand SaveChangesCommand { get; }
@@ -571,7 +587,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var stayInOverview = IsOverviewSelected && !selectGameId.HasValue;
             var previousId = selectGameId ?? SelectedGameItem?.Id;
 
-            var (items, openSessions, daemonRunning, startupEnabled, globalPaused) = await Task.Run(() =>
+            var (items, openSessions, daemonRunning, startupEnabled, globalPaused, overlayEnabled) = await Task.Run(() =>
             {
                 var snapshotUtc = DateTimeOffset.UtcNow;
                 var summaries = _db.GetGameSummaries(includeHidden: true, utcNow: snapshotUtc);
@@ -591,12 +607,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     list.Add(new GameListItemViewModel(summary, icon, openSec));
                 }
 
-                return (list, open, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled(), _db.IsGlobalTrackingPaused());
+                return (list, open, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled(), _db.IsGlobalTrackingPaused(), _db.IsTrackingOverlayEnabled());
             });
 
             IsDaemonRunning = daemonRunning;
             IsStartupEnabled = startupEnabled;
             IsGlobalTrackingPaused = globalPaused;
+            IsTrackingOverlayEnabled = overlayEnabled;
             _allGames = items;
             _activeOpenSessions = openSessions;
             RebuildAvailableTagFilters();

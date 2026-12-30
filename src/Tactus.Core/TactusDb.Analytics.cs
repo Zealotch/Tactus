@@ -862,4 +862,81 @@ public sealed partial class TactusDb
         };
     }
 
+    public IReadOnlyList<WeeklyActivityEntry> GetGameWeeklyActivity(long gameId, int weeks = 12, DateTimeOffset? utcNow = null)
+    {
+        if (weeks <= 0)
+            throw new ArgumentOutOfRangeException(nameof(weeks), "Weeks must be positive.");
+
+        var referenceUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var todayLocal = DateOnly.FromDateTime(referenceUtc.ToLocalTime().Date);
+        var mondayOffset = ((int)todayLocal.DayOfWeek + 6) % 7;
+        var currentWeekStart = todayLocal.AddDays(-mondayOffset);
+        var oldestWeekStart = currentWeekStart.AddDays(-((weeks - 1) * 7));
+        var endExclusiveLocal = currentWeekStart.AddDays(7);
+
+        var totals = new long[weeks];
+        var counts = new int[weeks];
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT StartedAtUtc, DurationSeconds, IsOpen
+            FROM Sessions
+            WHERE GameId = @gameId;
+            """;
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var startedUtc = ParseUtc(reader.GetString(0));
+            var startedLocalDate = DateOnly.FromDateTime(startedUtc.ToLocalTime().Date);
+            if (startedLocalDate < oldestWeekStart || startedLocalDate >= endExclusiveLocal)
+                continue;
+
+            var weekIndex = (startedLocalDate.DayNumber - oldestWeekStart.DayNumber) / 7;
+            if (weekIndex < 0 || weekIndex >= weeks)
+                continue;
+
+            var duration = GetEffectiveSessionDurationSeconds(
+                reader.GetInt64(1),
+                startedUtc,
+                reader.GetInt64(2) != 0,
+                referenceUtc);
+
+            totals[weekIndex] += duration;
+            counts[weekIndex]++;
+        }
+
+        long maxSeconds = 0;
+        int peakIndex = -1;
+        for (int i = 0; i < weeks; i++)
+        {
+            if (totals[i] > maxSeconds)
+            {
+                maxSeconds = totals[i];
+                peakIndex = i;
+            }
+        }
+
+        var result = new List<WeeklyActivityEntry>(weeks);
+        for (int i = 0; i < weeks; i++)
+        {
+            var weekStart = oldestWeekStart.AddDays(i * 7);
+            result.Add(new WeeklyActivityEntry
+            {
+                WeekStartLocal = weekStart,
+                WeekLabel = weekStart.ToString("MMM d", CultureInfo.InvariantCulture),
+                TotalSeconds = totals[i],
+                SessionCount = counts[i],
+                RelativeBarRatio = maxSeconds > 0 ? (double)totals[i] / maxSeconds : 0.0,
+                IsPeak = peakIndex == i && maxSeconds > 0
+            });
+        }
+
+        return result;
+    }
+
+
+
 }

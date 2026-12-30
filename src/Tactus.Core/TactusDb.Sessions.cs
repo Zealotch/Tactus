@@ -302,6 +302,143 @@ public sealed partial class TactusDb
         return trimmed;
     }
 
+    internal static string? MergeSessionNotes(string? firstNote, string? secondNote)
+    {
+        var a = string.IsNullOrWhiteSpace(firstNote) ? null : firstNote.Trim();
+        var b = string.IsNullOrWhiteSpace(secondNote) ? null : secondNote.Trim();
+
+        string? merged;
+        if (a is null && b is null)
+            return null;
+        if (a is null)
+            merged = b;
+        else if (b is null)
+            merged = a;
+        else if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+            merged = a;
+        else
+            merged = $"{a} | {b}";
+
+        if (merged!.Length > MaxSessionNoteLength)
+            merged = merged[..MaxSessionNoteLength].TrimEnd();
+
+        return string.IsNullOrWhiteSpace(merged) ? null : merged;
+    }
+
+    public Session MergeClosedSessions(long sessionIdA, long sessionIdB)
+    {
+        if (sessionIdA == sessionIdB)
+            throw new ArgumentException("Cannot merge a session with itself.", nameof(sessionIdB));
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        Session? sessionA = null;
+        Session? sessionB = null;
+
+        using (var selectCmd = conn.CreateCommand())
+        {
+            selectCmd.Transaction = tx;
+            selectCmd.CommandText = """
+                SELECT Id, GameId, StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen, EndReason, Note
+                FROM Sessions
+                WHERE Id IN (@idA, @idB);
+                """;
+            selectCmd.Parameters.AddWithValue("@idA", sessionIdA);
+            selectCmd.Parameters.AddWithValue("@idB", sessionIdB);
+
+            using var reader = selectCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var s = ReadSession(reader);
+                if (s.Id == sessionIdA)
+                    sessionA = s;
+                else if (s.Id == sessionIdB)
+                    sessionB = s;
+            }
+        }
+
+        if (sessionA is null || sessionB is null)
+            throw new KeyNotFoundException("One or both sessions do not exist.");
+
+        if (sessionA.GameId != sessionB.GameId)
+            throw new InvalidOperationException("Cannot merge sessions belonging to different games.");
+
+        if (sessionA.IsOpen || sessionB.IsOpen)
+            throw new InvalidOperationException("Cannot merge an active open session.");
+
+        var earlierStarted = sessionA.StartedAtUtc < sessionB.StartedAtUtc ||
+                             (sessionA.StartedAtUtc == sessionB.StartedAtUtc && sessionA.Id < sessionB.Id)
+            ? sessionA
+            : sessionB;
+        var laterStarted = ReferenceEquals(earlierStarted, sessionA) ? sessionB : sessionA;
+
+        var laterEnded = sessionA.EndedAtUtc > sessionB.EndedAtUtc ||
+                         (sessionA.EndedAtUtc == sessionB.EndedAtUtc &&
+                          (sessionA.StartedAtUtc > sessionB.StartedAtUtc ||
+                           (sessionA.StartedAtUtc == sessionB.StartedAtUtc && sessionA.Id > sessionB.Id)))
+            ? sessionA
+            : sessionB;
+
+        var mergedStartedAt = earlierStarted.StartedAtUtc;
+        var mergedEndedAt = laterEnded.EndedAtUtc;
+        var mergedDuration = checked(Math.Max(0L, sessionA.DurationSeconds) + Math.Max(0L, sessionB.DurationSeconds));
+        var mergedEndReason = laterEnded.EndReason ?? SessionEndReason.Normal;
+        var mergedNote = MergeSessionNotes(earlierStarted.Note, laterStarted.Note);
+
+        var keepId = earlierStarted.Id;
+        var deleteId = laterStarted.Id;
+
+        using (var updateCmd = conn.CreateCommand())
+        {
+            updateCmd.Transaction = tx;
+            updateCmd.CommandText = """
+                UPDATE Sessions
+                SET StartedAtUtc = @startedAt,
+                    EndedAtUtc = @endedAt,
+                    DurationSeconds = @duration,
+                    EndReason = @endReason,
+                    Note = @note
+                WHERE Id = @keepId AND GameId = @gameId AND IsOpen = 0;
+                """;
+            updateCmd.Parameters.AddWithValue("@startedAt", FormatUtc(mergedStartedAt));
+            updateCmd.Parameters.AddWithValue("@endedAt", FormatUtc(mergedEndedAt));
+            updateCmd.Parameters.AddWithValue("@duration", mergedDuration);
+            updateCmd.Parameters.AddWithValue("@endReason", mergedEndReason.ToDbString());
+            updateCmd.Parameters.AddWithValue("@note", (object?)mergedNote ?? DBNull.Value);
+            updateCmd.Parameters.AddWithValue("@keepId", keepId);
+            updateCmd.Parameters.AddWithValue("@gameId", sessionA.GameId);
+
+            if (updateCmd.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("Target session could not be updated.");
+        }
+
+        using (var deleteCmd = conn.CreateCommand())
+        {
+            deleteCmd.Transaction = tx;
+            deleteCmd.CommandText = "DELETE FROM Sessions WHERE Id = @deleteId AND GameId = @gameId AND IsOpen = 0;";
+            deleteCmd.Parameters.AddWithValue("@deleteId", deleteId);
+            deleteCmd.Parameters.AddWithValue("@gameId", sessionA.GameId);
+
+            if (deleteCmd.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("Merged duplicate session could not be removed.");
+        }
+
+        tx.Commit();
+
+        return new Session
+        {
+            Id = keepId,
+            GameId = sessionA.GameId,
+            StartedAtUtc = mergedStartedAt,
+            EndedAtUtc = mergedEndedAt,
+            DurationSeconds = mergedDuration,
+            IsOpen = false,
+            EndReason = mergedEndReason,
+            Note = mergedNote
+        };
+    }
+
     public IReadOnlyList<Session> GetSessionsForGame(long gameId, int limit = 20, int offset = 0)
     {
         if (limit <= 0)

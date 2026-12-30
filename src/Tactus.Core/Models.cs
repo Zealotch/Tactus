@@ -257,6 +257,16 @@ public sealed record HourlyActivityEntry
     public double RelativeBarRatio { get; init; }
 }
 
+public sealed record WeeklyActivityEntry
+{
+    public DateOnly WeekStartLocal { get; init; }
+    public required string WeekLabel { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public double RelativeBarRatio { get; init; }
+    public bool IsPeak { get; init; }
+}
+
 public sealed record PeriodRecap
 {
     public DateOnly StartDateLocal { get; init; }

@@ -52,6 +52,12 @@ public sealed partial class MainViewModel
         private set => SetProperty(ref _isStartupEnabled, value);
     }
 
+    public bool IsTrackingOverlayEnabled
+    {
+        get => _isTrackingOverlayEnabled;
+        private set => SetProperty(ref _isTrackingOverlayEnabled, value);
+    }
+
 
     private async Task RunAutoBackupInBackgroundAsync()
     {
@@ -71,9 +77,29 @@ public sealed partial class MainViewModel
         try
         {
             IsGlobalTrackingPaused = _db.IsGlobalTrackingPaused();
+            IsTrackingOverlayEnabled = _db.IsTrackingOverlayEnabled();
         }
         catch
         {
+        }
+    }
+
+    private async Task ToggleTrackingOverlayAsync()
+    {
+        var nextEnabled = !IsTrackingOverlayEnabled;
+        try
+        {
+            await Task.Run(() => _db.SetTrackingOverlayEnabled(nextEnabled));
+            IsTrackingOverlayEnabled = nextEnabled;
+            _daemonBridge.SignalConfigReload();
+
+            var message = nextEnabled ? "Tracking overlay enabled" : "Tracking overlay disabled";
+            StatusMessage = message;
+            ShowToast(message);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update overlay setting: {ex.Message}";
         }
     }
 
@@ -118,12 +144,13 @@ public sealed partial class MainViewModel
         _isSyncingDaemonState = true;
         try
         {
-            var (daemonRunning, globalPaused, openCount) = await Task.Run(() =>
+            var (daemonRunning, globalPaused, overlayEnabled, openCount) = await Task.Run(() =>
             {
                 var running = _daemonBridge.IsDaemonRunning();
                 var paused = _db.IsGlobalTrackingPaused();
+                var overlay = _db.IsTrackingOverlayEnabled();
                 var open = _db.GetOpenSessions().Count;
-                return (running, paused, open);
+                return (running, paused, overlay, open);
             });
 
             if (_isDisposed)
@@ -132,6 +159,7 @@ public sealed partial class MainViewModel
             var pausedChanged = globalPaused != IsGlobalTrackingPaused;
             IsDaemonRunning = daemonRunning;
             IsGlobalTrackingPaused = globalPaused;
+            IsTrackingOverlayEnabled = overlayEnabled;
 
             if ((pausedChanged && (_activeOpenSessions.Count > 0 || openCount > 0)) ||
                 (!_liveTimer.IsEnabled && openCount > 0))

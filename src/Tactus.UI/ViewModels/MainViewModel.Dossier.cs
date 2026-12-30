@@ -153,6 +153,8 @@ public sealed partial class MainViewModel
     public bool IsSelectedPossibleBootstrapper { get => _isSelectedPossibleBootstrapper; private set => SetProperty(ref _isSelectedPossibleBootstrapper, value); }
     public string CompletedAtBadgeText { get => _completedAtBadgeText; private set => SetProperty(ref _completedAtBadgeText, value); }
     public bool HasCompletedAt { get => _hasCompletedAt; private set => SetProperty(ref _hasCompletedAt, value); }
+    public string WeeklyActivityPeakText { get => _weeklyActivityPeakText; private set => SetProperty(ref _weeklyActivityPeakText, value); }
+    public bool HasWeeklyActivity { get => _hasWeeklyActivity; private set => SetProperty(ref _hasWeeklyActivity, value); }
     public bool HasSelectedGameTags => SelectedGameTags.Count > 0;
 
     public string RuleExePath { get => _ruleExePath; private set => SetProperty(ref _ruleExePath, value); }
@@ -290,15 +292,16 @@ public sealed partial class MainViewModel
 
         try
         {
-            var (stats, sessions, rules, openSessions, snapshotUtc) = await Task.Run(() =>
+            var (stats, sessions, weeklyActivity, rules, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var nowUtc = DateTimeOffset.UtcNow;
                 var detailStats = _db.GetGameDetailStats(game.Id, nowUtc);
                 var recent = _db.GetSessionsForGame(game.Id, limit: fetchLimit, offset: 0);
+                var weekly = _db.GetGameWeeklyActivity(game.Id, weeks: 12, utcNow: nowUtc);
                 var gameRules = _db.GetRulesForGame(game.Id);
                 var open = _db.GetOpenSessions().ToList();
-                return (detailStats, recent, gameRules, open, nowUtc);
+                return (detailStats, recent, weekly, gameRules, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
@@ -341,6 +344,7 @@ public sealed partial class MainViewModel
             _loadedSessions.AddRange(sessions);
             _totalSessionCount = stats.SessionCount;
             RebuildRecentSessions();
+            PopulateWeeklyActivity(weeklyActivity);
             OnPropertyChanged(nameof(TotalSessionCount));
             NotifySessionPaginationChanged();
             ApplyLiveTickInMemory();
@@ -490,6 +494,31 @@ public sealed partial class MainViewModel
         }
     }
 
+    public async Task MergeSessionWithPreviousAsync(SessionItemViewModel newerSession)
+    {
+        if (SelectedGameItem is null || newerSession.IsOpen || newerSession.MergeTargetPrevious is not { } olderSession || olderSession.IsOpen)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => _db.MergeClosedSessions(newerSession.SessionId, olderSession.SessionId));
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Sessions merged.";
+            ShowToast("Sessions merged.");
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to merge sessions: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private async Task ToggleTrackingPausedAsync()
     {
         if (SelectedGameItem is null)
@@ -530,8 +559,35 @@ public sealed partial class MainViewModel
     {
         RecentSessions.Clear();
         long maxDuration = _loadedSessions.Count > 0 ? _loadedSessions.Max(s => s.DurationSeconds) : 0;
+        var items = new List<SessionItemViewModel>(_loadedSessions.Count);
         foreach (var session in _loadedSessions)
-            RecentSessions.Add(new SessionItemViewModel(session, maxDuration));
+            items.Add(new SessionItemViewModel(session, maxDuration));
+
+        for (int i = 0; i < items.Count - 1; i++)
+        {
+            if (!items[i].IsOpen && !items[i + 1].IsOpen)
+                items[i].SetMergeTarget(items[i + 1]);
+        }
+
+        foreach (var item in items)
+            RecentSessions.Add(item);
+    }
+
+    private void PopulateWeeklyActivity(IReadOnlyList<WeeklyActivityEntry> entries)
+    {
+        SelectedGameWeeklyActivity.Clear();
+        long peakSeconds = 0;
+        foreach (var entry in entries)
+        {
+            if (entry.TotalSeconds > peakSeconds)
+                peakSeconds = entry.TotalSeconds;
+            SelectedGameWeeklyActivity.Add(new WeeklyActivityBarViewModel(entry));
+        }
+
+        HasWeeklyActivity = peakSeconds > 0;
+        WeeklyActivityPeakText = peakSeconds > 0
+            ? $"Peak: {Formatters.FormatDuration(peakSeconds)}"
+            : "No activity in 12w";
     }
 
     private void NotifySessionPaginationChanged()
@@ -596,6 +652,9 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(HasSelectedGameTags));
             _loadedSessions.Clear();
             RecentSessions.Clear();
+            SelectedGameWeeklyActivity.Clear();
+            HasWeeklyActivity = false;
+            WeeklyActivityPeakText = "No activity in 12w";
             _totalSessionCount = 0;
             OnPropertyChanged(nameof(TotalSessionCount));
             NotifySessionPaginationChanged();

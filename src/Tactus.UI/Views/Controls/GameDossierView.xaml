@@ -263,7 +263,95 @@
                     </Grid>
                 </Border>
 
-                <Grid Margin="26,20,26,24">
+                <!-- ACTIVITY (LAST 12 WEEKS) -->
+                <StackPanel Margin="26,14,26,0">
+                    <DockPanel Margin="0,0,0,7">
+                        <TextBlock DockPanel.Dock="Right"
+                                   Text="{Binding WeeklyActivityPeakText}"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasWeeklyActivity}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="ACTIVITY (LAST 12 WEEKS)"
+                                   Style="{StaticResource MicroHeaderStyle}"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <Border Background="{StaticResource BgSurfaceBrush}"
+                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12,10,12,7">
+                        <ItemsControl ItemsSource="{Binding SelectedGameWeeklyActivity}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" Columns="12" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="4,0" ToolTip="{Binding ToolTipText}" Background="Transparent">
+                                        <Grid Height="54" VerticalAlignment="Bottom">
+                                            <Border Height="2"
+                                                    VerticalAlignment="Bottom"
+                                                    CornerRadius="1"
+                                                    Background="#22221F" />
+                                            <Border VerticalAlignment="Bottom"
+                                                    MaxWidth="26"
+                                                    CornerRadius="2,2,0,0"
+                                                    Height="{Binding RelativeBarRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=54}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#A8772E" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPeak}" Value="True">
+                                                                <Setter Property="Background" Value="{StaticResource AccentPrimaryBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding HasActivity}" Value="False">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Text="{Binding WeekLabel}"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="9"
+                                                   HorizontalAlignment="Center"
+                                                   Margin="0,5,0,0"
+                                                   TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsPeak}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                </StackPanel>
+
+                <Grid Margin="26,16,26,24">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.15*" />
                         <ColumnDefinition Width="20" />
@@ -315,8 +403,8 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="134" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="100" />
-                                            <ColumnDefinition Width="46" />
+                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="92" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="STARTED" Style="{StaticResource MicroHeaderStyle}" />
                                         <TextBlock Grid.Column="1" Text="DURATION" Style="{StaticResource MicroHeaderStyle}" />
@@ -346,8 +434,8 @@
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="134" />
                                                                     <ColumnDefinition Width="*" />
-                                                                    <ColumnDefinition Width="100" />
-                                                                    <ColumnDefinition Width="46" />
+                                                                    <ColumnDefinition Width="96" />
+                                                                    <ColumnDefinition Width="92" />
                                                                 </Grid.ColumnDefinitions>
 
                                                             <TextBlock Grid.Column="0"
@@ -428,6 +516,43 @@
                                                                         Orientation="Horizontal"
                                                                         HorizontalAlignment="Right"
                                                                         VerticalAlignment="Center">
+                                                                <Button Content="Merge"
+                                                                        Click="MergeSession_Click"
+                                                                        Visibility="{Binding CanMergeWithPrevious, Converter={StaticResource BoolToVis}}"
+                                                                        ToolTip="Merge with previous session"
+                                                                        VerticalAlignment="Center"
+                                                                        Height="20"
+                                                                        Padding="5,0"
+                                                                        Margin="0,0,4,0"
+                                                                        FontFamily="{StaticResource FontMono}"
+                                                                        FontSize="9.5"
+                                                                        Cursor="Hand"
+                                                                        FocusVisualStyle="{x:Null}">
+                                                                    <Button.Template>
+                                                                        <ControlTemplate TargetType="Button">
+                                                                            <Border x:Name="Bd"
+                                                                                    Background="Transparent"
+                                                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                                                    BorderThickness="1"
+                                                                                    CornerRadius="3"
+                                                                                    Padding="{TemplateBinding Padding}">
+                                                                                <ContentPresenter HorizontalAlignment="Center"
+                                                                                                  VerticalAlignment="Center" />
+                                                                            </Border>
+                                                                            <ControlTemplate.Triggers>
+                                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#55E09F3E" />
+                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                                </Trigger>
+                                                                            </ControlTemplate.Triggers>
+                                                                        </ControlTemplate>
+                                                                    </Button.Template>
+                                                                    <Button.Foreground>
+                                                                        <SolidColorBrush Color="#8E8A80" />
+                                                                    </Button.Foreground>
+                                                                </Button>
+
                                                                 <Button Click="EditSession_Click"
                                                                         IsEnabled="{Binding CanEdit}"
                                                                         ToolTip="{Binding EditToolTip}"

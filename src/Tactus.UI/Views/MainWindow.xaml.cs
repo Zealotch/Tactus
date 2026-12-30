@@ -337,6 +337,25 @@ public partial class MainWindow : Window
             await _viewModel.AddManualSessionAsync(dialog.ResultStartedAt, dialog.ResultDurationSeconds, dialog.ResultNote);
     }
 
+    private async void MergeSession_Requested(object? sender, SessionItemViewModel session)
+    {
+        var older = session.MergeTargetPrevious;
+        if (_viewModel.SelectedGameItem is null || session.IsOpen || older is null || older.IsOpen)
+            return;
+
+        var combinedDuration = Formatters.FormatSessionDuration(session.DurationSeconds + older.DurationSeconds);
+        var confirmed = TactusMessageDialog.ShowConfirm(
+            this,
+            "Merge Sessions",
+            $"Merge {session.StartedText} ({session.DurationText}) with {older.StartedText} ({older.DurationText})?\n\nCombined duration: {combinedDuration} (played time only; any gap between sessions is excluded).",
+            confirmText: "Merge Sessions",
+            cancelText: "Cancel",
+            isDestructive: false);
+
+        if (confirmed)
+            await _viewModel.MergeSessionWithPreviousAsync(session);
+    }
+
     private async void EditSession_Requested(object? sender, SessionItemViewModel session)
     {
         if (_viewModel.SelectedGameItem is null || session.IsOpen)
