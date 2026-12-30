@@ -207,6 +207,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _ruleTitleRegex = string.Empty;
     private bool _isEmulatorRule;
     private bool _hasExePath;
+    private IReadOnlyList<GameRule> _selectedGameRules = [];
+    private string _additionalRulesBadgeText = string.Empty;
+    private string? _allRulesTooltip;
 
     private string _folderSizeText = "Not calculated";
     private string _calculateFolderSizeButtonText = "Calculate";
@@ -389,8 +392,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         get
         {
-            var count = _allGames.Count;
-            var totalSeconds = _allGames.Sum(g => g.TotalSeconds);
+            var scope = ShowHidden ? _allGames : _allGames.Where(static g => !g.IsHidden);
+            int count = 0;
+            long totalSeconds = 0;
+            foreach (var g in scope)
+            {
+                count++;
+                totalSeconds += g.TotalSeconds;
+            }
+
             var label = count == 1 ? "GAME" : "GAMES";
             return $"{count} {label} • {Formatters.FormatDuration(totalSeconds)}";
         }
@@ -424,6 +434,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _showHidden, value))
             {
                 OnPropertyChanged(nameof(OverviewSubtitleText));
+                OnPropertyChanged(nameof(LibrarySummaryText));
                 ApplyFilterAndSort();
                 _ = LoadOverviewAsync();
             }
@@ -619,6 +630,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string RuleExeName { get => _ruleExeName; private set => SetProperty(ref _ruleExeName, value); }
     public string RuleTitleRegex { get => _ruleTitleRegex; private set => SetProperty(ref _ruleTitleRegex, value); }
     public bool IsEmulatorRule { get => _isEmulatorRule; private set => SetProperty(ref _isEmulatorRule, value); }
+    public bool HasAdditionalRules => _selectedGameRules.Count > 1;
+    public string AdditionalRulesBadgeText { get => _additionalRulesBadgeText; private set => SetProperty(ref _additionalRulesBadgeText, value); }
+    public string? AllRulesTooltip { get => _allRulesTooltip; private set => SetProperty(ref _allRulesTooltip, value); }
     public bool HasExePath
     {
         get => _hasExePath;
@@ -820,6 +834,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _showHidden = true;
             OnPropertyChanged(nameof(ShowHidden));
             OnPropertyChanged(nameof(OverviewSubtitleText));
+            OnPropertyChanged(nameof(LibrarySummaryText));
         }
 
         if (!string.IsNullOrWhiteSpace(SearchQuery) && !FilteredGames.Any(g => g.Id == gameId))
@@ -1003,16 +1018,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            var (stats, sessions) = await Task.Run(() =>
+            var (stats, sessions, rules) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var detailStats = _db.GetGameDetailStats(game.Id, DateTimeOffset.UtcNow);
                 var recent = _db.GetSessionsForGame(game.Id, limit: fetchLimit, offset: 0);
-                return (detailStats, recent);
+                var gameRules = _db.GetRulesForGame(game.Id);
+                return (detailStats, recent, gameRules);
             }, token);
 
             if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
                 return;
+
+            ApplySelectedGameRules(rules);
 
             _baseDetailRecordedSeconds = stats.RecordedSeconds;
             _baseDetailManualOffsetSeconds = game.ManualOffsetSeconds;
@@ -1280,6 +1298,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RuleTitleRegex = string.Empty;
             IsEmulatorRule = false;
             HasExePath = false;
+            ApplySelectedGameRules([]);
             FolderSizeText = "Not calculated";
             CalculateFolderSizeButtonText = "Calculate";
             FolderSizeTooltip = null;
@@ -1448,23 +1467,104 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task UpdateSelectedRuleAsync(string? newExePath, string newExeName, string? newTitleRegex)
+    public async Task OnRulesChangedAsync()
     {
         if (SelectedGameItem is null)
             return;
 
-        var current = SelectedGameItem.Game;
-        var updated = current with
-        {
-            ExePath = string.IsNullOrWhiteSpace(newExePath) ? null : newExePath.Trim(),
-            ExeName = newExeName.Trim(),
-            TitleRegex = string.IsNullOrWhiteSpace(newTitleRegex) ? null : newTitleRegex
-        };
-
-        await Task.Run(() => _db.UpdateGame(updated));
+        var gameId = SelectedGameItem.Id;
+        var displayName = SelectedGameItem.DisplayName;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
         _daemonBridge.SignalConfigReload();
-        StatusMessage = $"Updated detection rule for {updated.DisplayName}.";
-        await RefreshAsync(updated.Id);
+        await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+        StatusMessage = $"Updated detection rules for {displayName}.";
+    }
+
+    public async Task RelocateSelectedGameFolderAsync(string newFolderPath)
+    {
+        if (SelectedGameItem is null || string.IsNullOrWhiteSpace(newFolderPath))
+            return;
+
+        var current = SelectedGameItem.Game;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            var result = await Task.Run(() => _db.RelocateGameFolder(current.Id, newFolderPath));
+
+            if (result.UpdatedRuleCount == 0)
+            {
+                StatusMessage = "No executable-based rules to relocate.";
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.NewPrimaryPath) && File.Exists(result.NewPrimaryPath))
+            {
+                try
+                {
+                    var newIconFile = await _iconCacheService.ImportCustomIconAsync(result.NewPrimaryPath);
+                    if (newIconFile is not null)
+                    {
+                        var latest = await Task.Run(() => _db.GetGameById(current.Id));
+                        if (latest is not null)
+                        {
+                            var oldIconFile = latest.IconCachePath;
+                            await Task.Run(() =>
+                            {
+                                _db.UpdateGame(latest with { IconCachePath = newIconFile });
+                                if (!string.Equals(oldIconFile, newIconFile, StringComparison.OrdinalIgnoreCase))
+                                    _iconCacheService.TryDeleteIcon(oldIconFile);
+                            });
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            _daemonBridge.SignalConfigReload();
+            await RefreshAsync(current.Id, preserveSessionCount: keepLimit);
+
+            var ruleLabel = result.UpdatedRuleCount == 1 ? "rule" : "rules";
+            StatusMessage = result.MissingExecutablePaths.Count == 0
+                ? $"Folder relocated ({result.UpdatedRuleCount} {ruleLabel} updated)."
+                : $"Folder relocated ({result.UpdatedRuleCount} {ruleLabel} updated, {result.MissingExecutablePaths.Count} executable not found).";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Relocate failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void ApplySelectedGameRules(IReadOnlyList<GameRule> rules)
+    {
+        _selectedGameRules = rules;
+        OnPropertyChanged(nameof(HasAdditionalRules));
+        AdditionalRulesBadgeText = rules.Count > 1 ? $"+{rules.Count - 1} more" : string.Empty;
+
+        if (rules.Count > 1)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"Tracking {rules.Count} rules:");
+            foreach (var r in rules)
+            {
+                var detail = !string.IsNullOrWhiteSpace(r.TitleRegex)
+                    ? $"{r.ExeName}  /{r.TitleRegex}/"
+                    : r.ExePath ?? r.ExeName;
+                sb.Append("• ").AppendLine(detail);
+            }
+
+            AllRulesTooltip = sb.ToString().TrimEnd();
+        }
+        else
+        {
+            AllRulesTooltip = null;
+        }
     }
 
     public async Task ChangeIconAsync(string sourcePath)

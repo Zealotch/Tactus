@@ -207,22 +207,28 @@ public partial class MainWindow : Window
             return;
 
         var game = _viewModel.SelectedGameItem.Game;
-        var dialog = new EditRuleDialog(game.ExePath, game.ExeName, game.TitleRegex)
+        var dialog = new EditRuleDialog(_viewModel.Database, game.Id, game.DisplayName)
         {
             Owner = this
         };
 
-        if (dialog.ShowDialog() == true)
+        dialog.ShowDialog();
+        if (dialog.HasChanges)
+            await _viewModel.OnRulesChangedAsync();
+    }
+
+    private async void RelocateFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedGameItem is null)
+            return;
+
+        var dialog = new OpenFolderDialog
         {
-            try
-            {
-                await _viewModel.UpdateSelectedRuleAsync(dialog.ResultExePath, dialog.ResultExeName, dialog.ResultTitleRegex);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, "Update Rule Failed", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
+            Title = $"Select New Folder for {_viewModel.SelectedGameItem.DisplayName}"
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+            await _viewModel.RelocateSelectedGameFolderAsync(dialog.FolderName);
     }
 
     private async void MergeIntoButton_Click(object sender, RoutedEventArgs e)

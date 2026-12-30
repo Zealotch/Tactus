@@ -67,7 +67,7 @@ public sealed class ResilienceV02Tests
             db.Initialize();
             db.Initialize();
 
-            Assert.Equal(3, db.GetSchemaVersion());
+            Assert.Equal(TactusDb.CurrentSchemaVersion, db.GetSchemaVersion());
 
             var migrated = db.GetGameById(1);
             Assert.NotNull(migrated);
@@ -330,7 +330,7 @@ public sealed class ResilienceV02Tests
         var diag = scope.Db.GetDatabaseDiagnostics();
 
         Assert.Equal(scope.Db.DatabasePath, diag.DatabasePath);
-        Assert.Equal(3, diag.SchemaVersion);
+        Assert.Equal(TactusDb.CurrentSchemaVersion, diag.SchemaVersion);
         Assert.Equal("wal", diag.JournalMode, ignoreCase: true);
         Assert.True(diag.DatabaseSizeBytes > 0);
         Assert.Equal(3, diag.TotalGames);

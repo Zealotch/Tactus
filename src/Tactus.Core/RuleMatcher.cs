@@ -40,20 +40,41 @@ public sealed class RuleMatcher
         if (_db is null)
             throw new InvalidOperationException("No database attached to RuleMatcher.");
 
-        LoadRules(_db.GetAllGames(includeHidden: true), preserveActiveGameIds);
+        LoadRules(_db.GetAllGames(includeHidden: true), _db.GetAllRules(), preserveActiveGameIds);
     }
 
     public void LoadRules(IEnumerable<Game> games, IReadOnlySet<long>? preserveActiveGameIds = null)
     {
         ArgumentNullException.ThrowIfNull(games);
+        var gameList = games as IReadOnlyList<Game> ?? games.ToList();
+        var synthesizedRules = new List<GameRule>(gameList.Count);
+        foreach (var game in gameList)
+        {
+            synthesizedRules.Add(new GameRule
+            {
+                Id = game.Id,
+                GameId = game.Id,
+                ExePath = game.ExePath,
+                ExeName = game.ExeName,
+                TitleRegex = game.TitleRegex
+            });
+        }
 
-        var trackedExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var regexExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var regexRulesByExe = new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase);
-        var directRulesByPath = new Dictionary<string, DirectRule>(StringComparer.Ordinal);
+        LoadRules(gameList, synthesizedRules, preserveActiveGameIds);
+    }
+
+    public void LoadRules(
+        IEnumerable<Game> games,
+        IEnumerable<GameRule> rules,
+        IReadOnlySet<long>? preserveActiveGameIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(games);
+        ArgumentNullException.ThrowIfNull(rules);
+
+        var allowedGameIds = new HashSet<long>();
         var hasPreservedPaused = false;
 
-        foreach (var game in games.OrderBy(static g => g.Id))
+        foreach (var game in games)
         {
             if (game.IsTrackingPaused)
             {
@@ -62,18 +83,31 @@ public sealed class RuleMatcher
                 hasPreservedPaused = true;
             }
 
-            if (string.IsNullOrWhiteSpace(game.ExeName))
+            allowedGameIds.Add(game.Id);
+        }
+
+        var trackedExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var regexExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var regexRulesByExe = new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase);
+        var directRulesByPath = new Dictionary<string, DirectRule>(StringComparer.Ordinal);
+
+        foreach (var rule in rules.OrderBy(static r => r.GameId).ThenBy(static r => r.Id))
+        {
+            if (!allowedGameIds.Contains(rule.GameId))
                 continue;
 
-            var exeName = PathNormalizer.NormalizeExeName(game.ExeName);
+            if (string.IsNullOrWhiteSpace(rule.ExeName))
+                continue;
 
-            if (!string.IsNullOrWhiteSpace(game.TitleRegex))
+            var exeName = PathNormalizer.NormalizeExeName(rule.ExeName);
+
+            if (!string.IsNullOrWhiteSpace(rule.TitleRegex))
             {
                 Regex compiled;
                 try
                 {
                     compiled = new Regex(
-                        game.TitleRegex,
+                        rule.TitleRegex,
                         RegexValidator.RuleOptions,
                         RegexValidator.DefaultTimeout);
                 }
@@ -88,14 +122,14 @@ public sealed class RuleMatcher
                     regexRulesByExe[exeName] = list;
                 }
 
-                list.Add(new CompiledRegexRule(game.Id, compiled));
+                list.Add(new CompiledRegexRule(rule.GameId, compiled));
                 trackedExes.Add(exeName);
                 regexExes.Add(exeName);
             }
-            else if (!string.IsNullOrWhiteSpace(game.ExePath))
+            else if (!string.IsNullOrWhiteSpace(rule.ExePath))
             {
-                var normalizedPath = PathNormalizer.NormalizeExePath(game.ExePath)!;
-                directRulesByPath[normalizedPath] = new DirectRule(game.Id, exeName);
+                var normalizedPath = PathNormalizer.NormalizeExePath(rule.ExePath)!;
+                directRulesByPath[normalizedPath] = new DirectRule(rule.GameId, exeName);
                 trackedExes.Add(exeName);
             }
         }

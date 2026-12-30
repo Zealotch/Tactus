@@ -166,6 +166,28 @@ public sealed record RecentActivityEntry
     public SessionEndReason? EndReason { get; init; }
 }
 
+public sealed record GameRule
+{
+    public long Id { get; init; }
+    public long GameId { get; init; }
+    public string? ExePath { get; init; }
+    public required string ExeName { get; init; }
+    public string? TitleRegex { get; init; }
+}
+
+public sealed record RelocateFolderResult
+{
+    public int UpdatedRuleCount { get; init; }
+    public IReadOnlyList<string> MissingExecutablePaths { get; init; } = [];
+    public string? NewPrimaryPath { get; init; }
+}
+
+public sealed record LibrarySummary
+{
+    public int GameCount { get; init; }
+    public long TotalSeconds { get; init; }
+}
+
 public sealed record DatabaseDiagnostics
 {
     public required string DatabasePath { get; init; }

@@ -1473,6 +1473,10 @@
                                                         ToolTip="More actions">
                                                     <Button.ContextMenu>
                                                         <ContextMenu>
+                                                            <MenuItem Header="Relocate Folder..."
+                                                                      IsEnabled="{Binding HasExePath}"
+                                                                      Click="RelocateFolder_Click" />
+                                                            <Separator />
                                                             <MenuItem Header="Change Icon..." Click="ChangeIcon_Click" />
                                                             <MenuItem Header="Re-extract Icon from .exe" Command="{Binding ReExtractIconCommand}" />
                                                             <Separator />
@@ -1841,7 +1845,24 @@
                                                     Padding="12,10"
                                                     Margin="0,0,0,14">
                                                 <StackPanel>
-                                                    <TextBlock Text="TRACKING &amp; STORAGE" Style="{StaticResource MicroHeaderStyle}" Margin="0,0,0,8" />
+                                                    <DockPanel Margin="0,0,0,8">
+                                                        <Border DockPanel.Dock="Right"
+                                                                Background="{StaticResource AccentSoftBgBrush}"
+                                                                BorderBrush="#55E09F3E"
+                                                                BorderThickness="1"
+                                                                CornerRadius="2"
+                                                                Padding="5,0.5"
+                                                                VerticalAlignment="Center"
+                                                                ToolTip="{Binding AllRulesTooltip}"
+                                                                Visibility="{Binding HasAdditionalRules, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="{Binding AdditionalRulesBadgeText}"
+                                                                       FontFamily="{StaticResource FontMono}"
+                                                                       FontSize="9.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource AccentPrimaryBrush}" />
+                                                        </Border>
+                                                        <TextBlock Text="TRACKING &amp; STORAGE" Style="{StaticResource MicroHeaderStyle}" VerticalAlignment="Center" />
+                                                    </DockPanel>
 
                                                     <TextBlock Text="{Binding RuleExeName}"
                                                                FontFamily="{StaticResource FontMono}"
