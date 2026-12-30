@@ -149,9 +149,9 @@ public partial class MainWindow : Window
 
         if (modifiers == ModifierKeys.None && e.Key == Key.Escape)
         {
-            if (!string.IsNullOrEmpty(_viewModel.SearchQuery))
+            if (_viewModel.HasAnyActiveFilter)
             {
-                _viewModel.SearchQuery = string.Empty;
+                _viewModel.ClearAllFilters();
                 e.Handled = true;
             }
 

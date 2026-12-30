@@ -29,6 +29,16 @@ public enum RecapPeriodMode
     Year
 }
 
+public sealed record StatusFilterOption(GameStatus? Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed record TagFilterOption(string? Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public sealed class GameListItemViewModel : ObservableObject
 {
     private BitmapSource? _icon;
@@ -226,6 +236,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _searchQuery = string.Empty;
     private GameSortOption _selectedSort = GameSortOption.LastPlayed;
     private bool _showHidden;
+    private bool _isFilterPanelOpen;
+    private StatusFilterOption _selectedStatusFilter;
+    private TagFilterOption _selectedTagFilter;
+    private bool _hasAvailableTags;
     private bool _isDaemonRunning;
     private bool _isGlobalTrackingPaused;
     private bool _isStartupEnabled;
@@ -317,6 +331,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _runningProcessService = runningProcessService;
         _dataDirectory = dataDirectory;
 
+        StatusFilterOptions =
+        [
+            new StatusFilterOption(null, "All Statuses"),
+            new StatusFilterOption(GameStatus.Playing, "Playing"),
+            new StatusFilterOption(GameStatus.Completed, "Completed"),
+            new StatusFilterOption(GameStatus.OnHold, "On Hold"),
+            new StatusFilterOption(GameStatus.Endless, "Endless"),
+            new StatusFilterOption(GameStatus.None, "None")
+        ];
+        _selectedStatusFilter = StatusFilterOptions[0];
+        _selectedTagFilter = new TagFilterOption(null, "No tags yet");
+        AvailableTagFilters.Add(_selectedTagFilter);
+
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync());
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => !IsDaemonRunning);
         ToggleGlobalPauseCommand = new AsyncRelayCommand(ToggleGlobalPauseAsync, () => !IsBusy);
@@ -324,7 +351,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
         SaveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, () => HasSelectedGame && HasUnsavedChanges);
         DiscardChangesCommand = new RelayCommand(DiscardChanges, () => HasSelectedGame && HasUnsavedChanges);
-        ClearFilterCommand = new RelayCommand(ClearFilter);
+        ToggleFilterPanelCommand = new RelayCommand(() => IsFilterPanelOpen = !IsFilterPanelOpen);
+        ClearFilterCommand = new RelayCommand(ClearAllFilters);
         OpenFolderCommand = new RelayCommand(OpenFolder, () => HasSelectedGame && HasExePath);
         CalculateFolderSizeCommand = new AsyncRelayCommand(CalculateFolderSizeAsync, () => HasSelectedGame && HasExePath && !IsCalculatingFolderSize);
         ReExtractIconCommand = new AsyncRelayCommand(ReExtractIconAsync, () => HasSelectedGame && HasExePath && !IsFolderRule);
@@ -361,6 +389,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RunningProcessService RunningProcessService => _runningProcessService;
 
     public ObservableCollection<GameListItemViewModel> FilteredGames { get; } = [];
+    public ObservableCollection<TagFilterOption> AvailableTagFilters { get; } = [];
     public ObservableCollection<SessionItemViewModel> RecentSessions { get; } = [];
     public ObservableCollection<string> SelectedGameTags { get; } = [];
     public ObservableCollection<HeatmapWeekColumnViewModel> HeatmapWeeks { get; } = [];
@@ -372,6 +401,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
     public IReadOnlyList<GameSortOption> SortOptions { get; } = Enum.GetValues<GameSortOption>();
+    public IReadOnlyList<StatusFilterOption> StatusFilterOptions { get; }
 
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand StartDaemonCommand { get; }
@@ -380,6 +410,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand OpenDataFolderCommand { get; }
     public AsyncRelayCommand SaveChangesCommand { get; }
     public RelayCommand DiscardChangesCommand { get; }
+    public RelayCommand ToggleFilterPanelCommand { get; }
     public RelayCommand ClearFilterCommand { get; }
     public RelayCommand OpenFolderCommand { get; }
     public AsyncRelayCommand CalculateFolderSizeCommand { get; }
@@ -560,18 +591,75 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get
         {
             var scope = ShowHidden ? _allGames : _allGames.Where(static g => !g.IsHidden);
-            int count = 0;
-            long totalSeconds = 0;
+            int visibleCount = 0;
+            long visibleTotalSeconds = 0;
             foreach (var g in scope)
             {
-                count++;
-                totalSeconds += g.TotalSeconds;
+                visibleCount++;
+                visibleTotalSeconds += g.TotalSeconds;
             }
 
-            var label = count == 1 ? "GAME" : "GAMES";
-            return $"{count} {label} • {Formatters.FormatDuration(totalSeconds)}";
+            if (HasAnyActiveFilter && FilteredGames.Count < visibleCount)
+            {
+                long filteredTotalSeconds = 0;
+                foreach (var g in FilteredGames)
+                    filteredTotalSeconds += g.TotalSeconds;
+
+                return $"{FilteredGames.Count} / {visibleCount} GAMES • {Formatters.FormatDuration(filteredTotalSeconds)}";
+            }
+
+            var label = visibleCount == 1 ? "GAME" : "GAMES";
+            return $"{visibleCount} {label} • {Formatters.FormatDuration(visibleTotalSeconds)}";
         }
     }
+
+    public bool IsFilterPanelOpen
+    {
+        get => _isFilterPanelOpen;
+        set => SetProperty(ref _isFilterPanelOpen, value);
+    }
+
+    public StatusFilterOption SelectedStatusFilter
+    {
+        get => _selectedStatusFilter;
+        set
+        {
+            var next = value ?? StatusFilterOptions[0];
+            if (SetProperty(ref _selectedStatusFilter, next))
+            {
+                OnPropertyChanged(nameof(HasFacetFilters));
+                OnPropertyChanged(nameof(HasAnyActiveFilter));
+                ApplyFilterAndSort();
+            }
+        }
+    }
+
+    public TagFilterOption SelectedTagFilter
+    {
+        get => _selectedTagFilter;
+        set
+        {
+            var next = value ?? (AvailableTagFilters.Count > 0 ? AvailableTagFilters[0] : new TagFilterOption(null, "All Tags"));
+            if (SetProperty(ref _selectedTagFilter, next))
+            {
+                OnPropertyChanged(nameof(HasFacetFilters));
+                OnPropertyChanged(nameof(HasAnyActiveFilter));
+                ApplyFilterAndSort();
+            }
+        }
+    }
+
+    public bool HasAvailableTags
+    {
+        get => _hasAvailableTags;
+        private set => SetProperty(ref _hasAvailableTags, value);
+    }
+
+    public bool HasFacetFilters =>
+        _selectedStatusFilter.Value.HasValue || !string.IsNullOrWhiteSpace(_selectedTagFilter.Value);
+
+    public bool HasAnyActiveFilter =>
+        !string.IsNullOrWhiteSpace(_searchQuery) || HasFacetFilters;
 
     public string SearchQuery
     {
@@ -579,7 +667,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (SetProperty(ref _searchQuery, value))
+            {
+                OnPropertyChanged(nameof(HasAnyActiveFilter));
                 ApplyFilterAndSort();
+            }
         }
     }
 
@@ -1054,6 +1145,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             IsGlobalTrackingPaused = globalPaused;
             _allGames = items;
             _activeOpenSessions = openSessions;
+            RebuildAvailableTagFilters();
             OnPropertyChanged(nameof(HasGames));
             OnPropertyChanged(nameof(LibrarySummaryText));
 
@@ -1543,23 +1635,61 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void RebuildAvailableTagFilters()
+    {
+        var previousTag = _selectedTagFilter.Value;
+        var distinctTags = LibraryFilter.ExtractDistinctTags(_allGames.Select(static g => g.TagsCsv));
+
+        AvailableTagFilters.Clear();
+        if (distinctTags.Count == 0)
+        {
+            HasAvailableTags = false;
+            var emptyOption = new TagFilterOption(null, "No tags yet");
+            AvailableTagFilters.Add(emptyOption);
+            _selectedTagFilter = emptyOption;
+        }
+        else
+        {
+            HasAvailableTags = true;
+            var allOption = new TagFilterOption(null, "All Tags");
+            AvailableTagFilters.Add(allOption);
+            TagFilterOption? restored = null;
+            foreach (var tag in distinctTags)
+            {
+                var opt = new TagFilterOption(tag, tag);
+                AvailableTagFilters.Add(opt);
+                if (!string.IsNullOrWhiteSpace(previousTag) &&
+                    string.Equals(tag, previousTag, StringComparison.OrdinalIgnoreCase))
+                {
+                    restored = opt;
+                }
+            }
+
+            _selectedTagFilter = restored ?? allOption;
+        }
+
+        OnPropertyChanged(nameof(SelectedTagFilter));
+        OnPropertyChanged(nameof(HasFacetFilters));
+        OnPropertyChanged(nameof(HasAnyActiveFilter));
+    }
+
     private void ApplyFilterAndSort(long? preferredGameId = null, bool keepNoSelection = false)
     {
         var currentSelectedId = preferredGameId ?? SelectedGameItem?.Id;
-        var query = SearchQuery.Trim();
+        var criteria = new LibraryFilterCriteria(
+            SearchQuery: SearchQuery,
+            StatusFilter: _selectedStatusFilter.Value,
+            TagFilter: _selectedTagFilter.Value,
+            IncludeHidden: ShowHidden);
 
-        IEnumerable<GameListItemViewModel> filtered = _allGames;
-        if (!ShowHidden)
-            filtered = filtered.Where(g => !g.IsHidden);
-
-        if (!string.IsNullOrEmpty(query))
-        {
-            filtered = filtered.Where(g =>
-                g.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                g.ExeName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                g.TagsCsv.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                (!string.IsNullOrEmpty(g.Developer) && g.Developer.Contains(query, StringComparison.OrdinalIgnoreCase)));
-        }
+        var filtered = _allGames.Where(g => LibraryFilter.Matches(
+            g.DisplayName,
+            g.Developer,
+            g.TagsCsv,
+            g.Game.Status,
+            g.IsHidden,
+            criteria,
+            g.ExeName));
 
         filtered = SelectedSort switch
         {
@@ -1582,6 +1712,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(HasFilteredGames));
         OnPropertyChanged(nameof(HasNoFilterMatches));
+        OnPropertyChanged(nameof(LibrarySummaryText));
 
         if ((keepNoSelection || IsOverviewSelected) && !preferredGameId.HasValue)
         {
@@ -2002,10 +2133,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ClearFilter()
+    public void ClearAllFilters()
     {
-        SearchQuery = string.Empty;
-        if (!HasFilteredGames && HasGames && !ShowHidden)
+        var hadAny = HasAnyActiveFilter;
+        _searchQuery = string.Empty;
+        _selectedStatusFilter = StatusFilterOptions[0];
+        if (AvailableTagFilters.Count > 0)
+            _selectedTagFilter = AvailableTagFilters[0];
+
+        OnPropertyChanged(nameof(SearchQuery));
+        OnPropertyChanged(nameof(SelectedStatusFilter));
+        OnPropertyChanged(nameof(SelectedTagFilter));
+        OnPropertyChanged(nameof(HasFacetFilters));
+        OnPropertyChanged(nameof(HasAnyActiveFilter));
+
+        ApplyFilterAndSort();
+
+        if (!hadAny && !HasFilteredGames && HasGames && !ShowHidden)
             ShowHidden = true;
     }
 
@@ -2418,8 +2562,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void FilterByTag(object? parameter)
     {
-        if (parameter is string tag && !string.IsNullOrWhiteSpace(tag))
-            SearchQuery = tag.Trim();
+        if (parameter is not string tag || string.IsNullOrWhiteSpace(tag))
+            return;
+
+        var trimmed = tag.Trim();
+        var matchingOption = AvailableTagFilters.FirstOrDefault(
+            t => !string.IsNullOrWhiteSpace(t.Value) && string.Equals(t.Value, trimmed, StringComparison.OrdinalIgnoreCase));
+
+        if (matchingOption is not null)
+        {
+            SelectedTagFilter = matchingOption;
+            IsFilterPanelOpen = true;
+        }
+        else
+        {
+            SearchQuery = $"tag:{trimmed}";
+        }
     }
 
     private void PopulateSelectedGameTags(string? tagsCsv)

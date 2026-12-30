@@ -28,6 +28,7 @@ VersionInfoProductName=Tactus
 VersionInfoDescription=Tactus Playtime Tracker Setup
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\Tactus
+DefaultGroupName=Tactus
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -54,6 +55,11 @@ Name: "autostart"; Description: "Start Tactus &Daemon automatically with Windows
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+Type: files; Name: "{group}\Tactus Daemon.lnk"
+Type: files; Name: "{autoprograms}\Tactus\Tactus Daemon.lnk"
+Type: files; Name: "{userprograms}\Tactus Daemon.lnk"
 
 [Icons]
 Name: "{autoprograms}\Tactus\Tactus"; Filename: "{app}\Tactus.UI.exe"; WorkingDir: "{app}"; Comment: "Tactus Playtime Tracker"

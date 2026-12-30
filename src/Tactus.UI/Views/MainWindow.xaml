@@ -434,13 +434,31 @@
                                 </Grid>
 
                                 <DockPanel>
-                                    <CheckBox DockPanel.Dock="Right"
-                                              Content="Hidden"
-                                              FontSize="11.5"
-                                              Foreground="{StaticResource TextSecondaryBrush}"
-                                              IsChecked="{Binding ShowHidden}"
-                                              VerticalAlignment="Center"
-                                              Margin="10,0,2,0" />
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                        <Button Command="{Binding ToggleFilterPanelCommand}"
+                                                Style="{StaticResource GhostButtonStyle}"
+                                                Padding="7,4"
+                                                Margin="0,0,6,0"
+                                                ToolTip="Filter by status or tag">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="Filter"
+                                                           FontSize="11.5"
+                                                           VerticalAlignment="Center" />
+                                                <Ellipse Width="5"
+                                                         Height="5"
+                                                         Fill="{StaticResource AccentPrimaryBrush}"
+                                                         Margin="5,0,0,0"
+                                                         VerticalAlignment="Center"
+                                                         Visibility="{Binding HasFacetFilters, Converter={StaticResource BoolToVis}}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <CheckBox Content="Hidden"
+                                                  FontSize="11.5"
+                                                  Foreground="{StaticResource TextSecondaryBrush}"
+                                                  IsChecked="{Binding ShowHidden}"
+                                                  VerticalAlignment="Center"
+                                                  Margin="2,0,2,0" />
+                                    </StackPanel>
                                     <ComboBox ItemsSource="{Binding SortOptions}"
                                               SelectedItem="{Binding SelectedSort}"
                                               FontSize="11.5"
@@ -452,6 +470,71 @@
                                         </ComboBox.ItemTemplate>
                                     </ComboBox>
                                 </DockPanel>
+
+                                <Border Visibility="{Binding IsFilterPanelOpen, Converter={StaticResource BoolToVis}}"
+                                        Background="{StaticResource BgCanvasBrush}"
+                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Padding="8,7"
+                                        Margin="0,8,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="48" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0"
+                                                   Text="Status"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="10.5"
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,6" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1"
+                                                  ItemsSource="{Binding StatusFilterOptions}"
+                                                  SelectedItem="{Binding SelectedStatusFilter}"
+                                                  FontSize="11.5"
+                                                  Padding="7,3"
+                                                  Margin="0,0,0,6" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0"
+                                                   Text="Tag"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="10.5"
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,6" />
+                                        <ComboBox Grid.Row="1" Grid.Column="1"
+                                                  ItemsSource="{Binding AvailableTagFilters}"
+                                                  SelectedItem="{Binding SelectedTagFilter}"
+                                                  IsEnabled="{Binding HasAvailableTags}"
+                                                  FontSize="11.5"
+                                                  Padding="7,3"
+                                                  Margin="0,0,0,6" />
+
+                                        <DockPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2">
+                                            <Button DockPanel.Dock="Right"
+                                                    Content="Clear"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    Foreground="{StaticResource AccentPrimaryBrush}"
+                                                    FontSize="11"
+                                                    Padding="6,2"
+                                                    IsEnabled="{Binding HasAnyActiveFilter}"
+                                                    Command="{Binding ClearFilterCommand}" />
+                                            <TextBlock Text="Tip: search tag:rpg"
+                                                       FontFamily="{StaticResource FontMono}"
+                                                       FontSize="10"
+                                                       Foreground="{StaticResource TextMutedBrush}"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Grid>
+                                </Border>
                             </StackPanel>
                         </Border>
 
@@ -701,12 +784,14 @@
                                         HorizontalAlignment="Center"
                                         Margin="20"
                                         Visibility="{Binding HasNoFilterMatches, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="No matching games"
-                                           FontSize="13"
+                                <TextBlock Text="No games match current filters."
+                                           FontSize="12.5"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource TextSecondaryBrush}"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap"
                                            HorizontalAlignment="Center" />
-                                <Button Content="Clear filter"
+                                <Button Content="Clear Filters"
                                         Style="{StaticResource GhostButtonStyle}"
                                         Foreground="{StaticResource AccentPrimaryBrush}"
                                         Command="{Binding ClearFilterCommand}"

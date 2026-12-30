@@ -5,6 +5,17 @@ All notable changes to **Tactus** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-30
+
+### Added
+- **Global Tracking Pause (`AppSettings`, schema `v7`):** Persistent global pause/resume synchronized across the system tray, Unified Title Bar Daemon chip (`DAEMON LIVE` / `TRACKING PAUSED` / `DAEMON STOPPED`), and Diagnostics dialog. Enabling global pause cleanly closes active sessions (`EndReason = Normal`) without losing tracked duration and suspends polling until resumed.
+- **System Tray Quality-of-Life (`Tactus.Daemon`):** Dynamic tooltip (`<= 127` chars, updated on state changes and every ~60s only while playing), live status row in the right-click context menu, bold `Open Tactus`, `Pause/Resume Tracking`, `Open Data Folder`, and double-click tray icon to focus or launch `Tactus.UI`.
+- **Per-User Windows Installer (`Tactus-v0.4.0-win-x64-setup.exe`):** Zero-UAC Inno Setup installer (`%LocalAppData%\Programs\Tactus`) with graceful `WM_CLOSE` process shutdown before upgrade/uninstall, automatic `.NET 10 Desktop Runtime (x64)` detection, synchronized `HKCU\...\Run\TactusDaemon` startup registration, and full protection of user data in `%LocalAppData%\Tactus`.
+- **Library Rail Status & Tag Filtering (`LibraryFilter`):** Collapsible `Status` and `Tag` filter controls in the sidebar with active amber indicator, `tag:` search syntax, `Esc` quick clear, empty filter state, and filtered count/playtime footer summary.
+
+### Changed / Fixed
+- **Application Icon & Start Menu Hygiene:** Verified official `tactus.ico` embedding on `Tactus.Daemon.exe` (both managed and Native AOT) and added installer `[InstallDelete]` rules to clean up legacy `Tactus Daemon.lnk` Start Menu shortcuts.
+
 ## [0.3.0] - 2026-12-30
 
 ### Added
