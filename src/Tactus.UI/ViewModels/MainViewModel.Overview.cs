@@ -38,14 +38,59 @@ public sealed partial class MainViewModel
             {
                 OnPropertyChanged(nameof(IsOverviewActivityTab));
                 OnPropertyChanged(nameof(IsOverviewRecapTab));
+                OnPropertyChanged(nameof(IsOverviewAnnualTab));
                 if (value == OverviewSubTab.PeriodRecap)
                     _ = LoadRecapAsync();
+                else if (value == OverviewSubTab.AnnualRecap)
+                    _ = LoadAnnualRecapAsync();
             }
         }
     }
 
     public bool IsOverviewActivityTab => _selectedOverviewTab == OverviewSubTab.Activity;
     public bool IsOverviewRecapTab => _selectedOverviewTab == OverviewSubTab.PeriodRecap;
+    public bool IsOverviewAnnualTab => _selectedOverviewTab == OverviewSubTab.AnnualRecap;
+
+    public int SelectedAnnualYear
+    {
+        get => _selectedAnnualYear;
+        set
+        {
+            if (SetProperty(ref _selectedAnnualYear, value))
+            {
+                OnPropertyChanged(nameof(AnnualTopGamesHeaderText));
+                OnPropertyChanged(nameof(AnnualCompletedHeaderText));
+                OnPropertyChanged(nameof(AnnualEmptyYearText));
+                OnPropertyChanged(nameof(AnnualExportFileName));
+                if (!_suppressAnnualYearReload)
+                    _ = LoadAnnualRecapAsync();
+            }
+        }
+    }
+
+    public AnnualRecapReport? CurrentAnnualReport => _currentAnnualReport;
+    public string AnnualTotalPlaytimeText { get => _annualTotalPlaytimeText; private set => SetProperty(ref _annualTotalPlaytimeText, value); }
+    public bool AnnualHasPlaytime { get => _annualHasPlaytime; private set => SetProperty(ref _annualHasPlaytime, value); }
+    public bool AnnualHasData { get => _annualHasData; private set => SetProperty(ref _annualHasData, value); }
+    public bool AnnualHasSessions { get => _annualHasSessions; private set => SetProperty(ref _annualHasSessions, value); }
+    public string AnnualSessionsText { get => _annualSessionsText; private set => SetProperty(ref _annualSessionsText, value); }
+    public string AnnualActiveDaysText { get => _annualActiveDaysText; private set => SetProperty(ref _annualActiveDaysText, value); }
+    public string AnnualPlayedGamesText { get => _annualPlayedGamesText; private set => SetProperty(ref _annualPlayedGamesText, value); }
+    public string AnnualLongestStreakText { get => _annualLongestStreakText; private set => SetProperty(ref _annualLongestStreakText, value); }
+    public string AnnualPeakMonthText { get => _annualPeakMonthText; private set => SetProperty(ref _annualPeakMonthText, value); }
+    public string AnnualPeakMonthSubText { get => _annualPeakMonthSubText; private set => SetProperty(ref _annualPeakMonthSubText, value); }
+    public string AnnualFavoriteDayText { get => _annualFavoriteDayText; private set => SetProperty(ref _annualFavoriteDayText, value); }
+    public bool AnnualHasLongestSession { get => _annualHasLongestSession; private set => SetProperty(ref _annualHasLongestSession, value); }
+    public long AnnualLongestSessionGameId { get => _annualLongestSessionGameId; private set => SetProperty(ref _annualLongestSessionGameId, value); }
+    public string AnnualLongestSessionDurationText { get => _annualLongestSessionDurationText; private set => SetProperty(ref _annualLongestSessionDurationText, value); }
+    public string AnnualLongestSessionGameText { get => _annualLongestSessionGameText; private set => SetProperty(ref _annualLongestSessionGameText, value); }
+    public string AnnualLongestSessionDateText { get => _annualLongestSessionDateText; private set => SetProperty(ref _annualLongestSessionDateText, value); }
+    public bool HasAnnualTopGames => AnnualTopGames.Count > 0;
+    public bool HasAnnualCompletedGames => AnnualCompletedGames.Count > 0;
+    public string AnnualTopGamesHeaderText => $"TOP 5 GAMES OF {_selectedAnnualYear}";
+    public string AnnualCompletedHeaderText => $"COMPLETED IN {_selectedAnnualYear}";
+    public string AnnualEmptyYearText => $"No recorded sessions in {_selectedAnnualYear} yet.";
+    public string AnnualExportFileName => $"Tactus-{_selectedAnnualYear}-Recap.png";
 
     public RecapPeriodMode RecapMode
     {
@@ -137,6 +182,8 @@ public sealed partial class MainViewModel
         _ = LoadOverviewAsync();
         if (IsOverviewRecapTab)
             _ = LoadRecapAsync();
+        else if (IsOverviewAnnualTab)
+            _ = LoadAnnualRecapAsync();
     }
 
     public void OpenOverviewActivity()
@@ -158,11 +205,22 @@ public sealed partial class MainViewModel
         _ = LoadRecapAsync();
     }
 
+    public void OpenOverviewAnnual()
+    {
+        if (!HasGames)
+            return;
+
+        SelectOverview();
+        SelectedOverviewTab = OverviewSubTab.AnnualRecap;
+        _ = LoadAnnualRecapAsync();
+    }
+
     private void SetOverviewTab(object? parameter)
     {
         var tab = parameter switch
         {
             OverviewSubTab t => t,
+            string s when s.Equals("Annual", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.AnnualRecap,
             string s when s.Equals("Recap", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.PeriodRecap,
             string s when s.Equals("Activity", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.Activity,
             _ => SelectedOverviewTab
@@ -409,6 +467,149 @@ public sealed partial class MainViewModel
         {
             IsBusy = false;
         }
+    }
+
+    public async Task LoadAnnualRecapAsync()
+    {
+        _annualCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _annualCts = cts;
+        var token = cts.Token;
+
+        var includeHidden = ShowHidden;
+        var requestedYear = _selectedAnnualYear;
+
+        try
+        {
+            var (years, targetYear, report, openSessions, snapshotUtc) = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var nowUtc = DateTimeOffset.UtcNow;
+                var availableYears = _db.GetAvailableRecapYears(includeHidden, utcNow: nowUtc);
+                var resolvedYear = availableYears.Contains(requestedYear)
+                    ? requestedYear
+                    : availableYears.Count > 0 ? availableYears[0] : DateTime.Now.Year;
+                var annualReport = _db.GetAnnualRecap(resolvedYear, includeHidden, utcNow: nowUtc);
+                var open = _db.GetOpenSessions().ToList();
+                return (availableYears, resolvedYear, annualReport, open, nowUtc);
+            }, token);
+
+            if (token.IsCancellationRequested)
+                return;
+
+            _suppressAnnualYearReload = true;
+            try
+            {
+                if (!AnnualRecapYears.SequenceEqual(years))
+                {
+                    AnnualRecapYears.Clear();
+                    foreach (var y in years)
+                        AnnualRecapYears.Add(y);
+                }
+
+                if (_selectedAnnualYear != targetYear)
+                    SelectedAnnualYear = targetYear;
+            }
+            finally
+            {
+                _suppressAnnualYearReload = false;
+            }
+
+            _currentAnnualReport = report;
+            _activeOpenSessions = openSessions;
+
+            var hiddenGameIds = _allGames.Where(static g => g.IsHidden).Select(static g => g.Id).ToHashSet();
+            long annualOpenAtSnapshot = 0;
+            if (targetYear == DateTime.Now.Year)
+            {
+                foreach (var open in openSessions)
+                {
+                    if (!includeHidden && hiddenGameIds.Contains(open.GameId))
+                        continue;
+
+                    if (open.StartedAtUtc.ToLocalTime().Year == targetYear)
+                        annualOpenAtSnapshot += TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, snapshotUtc);
+                }
+            }
+
+            _annualYear = targetYear;
+            _baseAnnualClosedSeconds = Math.Max(0L, report.TotalSeconds - annualOpenAtSnapshot);
+            _hasAnnualBase = true;
+
+            AnnualTotalPlaytimeText = Formatters.FormatDuration(report.TotalSeconds);
+            AnnualHasPlaytime = report.TotalSeconds > 0;
+            AnnualHasSessions = report.TotalSessions > 0;
+            AnnualHasData = report.TotalSessions > 0 || report.CompletedGames.Count > 0;
+            AnnualSessionsText = report.TotalSessions.ToString(CultureInfo.InvariantCulture);
+            AnnualActiveDaysText = report.ActiveDays.ToString(CultureInfo.InvariantCulture);
+            AnnualPlayedGamesText = report.PlayedGamesCount.ToString(CultureInfo.InvariantCulture);
+            AnnualLongestStreakText = report.LongestDailyStreakDays > 0 ? $"{report.LongestDailyStreakDays}d" : "—";
+            AnnualPeakMonthText = report.PeakMonth?.MonthLabel ?? "—";
+            AnnualPeakMonthSubText = report.PeakMonth is not null ? Formatters.FormatDuration(report.PeakMonth.TotalSeconds) : string.Empty;
+            AnnualFavoriteDayText = report.FavoriteDayOfWeek ?? "—";
+
+            AnnualHasLongestSession = report.LongestSession is not null;
+            if (report.LongestSession is not null)
+            {
+                AnnualLongestSessionGameId = report.LongestSession.GameId;
+                AnnualLongestSessionDurationText = Formatters.FormatSessionDuration(report.LongestSession.DurationSeconds);
+                AnnualLongestSessionGameText = report.LongestSession.GameDisplayName;
+                AnnualLongestSessionDateText = report.LongestSession.StartedAtLocal.ToString("yyyy-MM-dd • HH:mm", CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                AnnualLongestSessionGameId = 0;
+                AnnualLongestSessionDurationText = "—";
+                AnnualLongestSessionGameText = string.Empty;
+                AnnualLongestSessionDateText = string.Empty;
+            }
+
+            AnnualMonths.Clear();
+            foreach (var bucket in report.MonthlyActivity)
+                AnnualMonths.Add(new AnnualMonthBarViewModel(bucket));
+
+            var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
+            AnnualTopGames.Clear();
+            for (int i = 0; i < report.TopGames.Count; i++)
+            {
+                var entry = report.TopGames[i];
+                iconsById.TryGetValue(entry.GameId, out var icon);
+                AnnualTopGames.Add(new AnnualTopGameItemViewModel(i + 1, entry, icon));
+            }
+
+            AnnualCompletedGames.Clear();
+            foreach (var comp in report.CompletedGames)
+                AnnualCompletedGames.Add(new AnnualCompletedGameItemViewModel(comp));
+
+            OnPropertyChanged(nameof(HasAnnualTopGames));
+            OnPropertyChanged(nameof(HasAnnualCompletedGames));
+            OnPropertyChanged(nameof(AnnualTopGamesHeaderText));
+            OnPropertyChanged(nameof(AnnualCompletedHeaderText));
+            OnPropertyChanged(nameof(AnnualEmptyYearText));
+            OnPropertyChanged(nameof(AnnualExportFileName));
+            ApplyLiveTickInMemory();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed loading annual recap: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_annualCts, cts))
+                _annualCts = null;
+            cts.Dispose();
+        }
+    }
+
+    public void ExportAnnualPoster(string targetPath)
+    {
+        var report = _db.GetAnnualRecap(_selectedAnnualYear, ShowHidden, utcNow: DateTimeOffset.UtcNow);
+        var exporter = new AnnualRecapPosterExporter();
+        exporter.ExportPng(report, _iconCacheService.IconsDirectory, targetPath);
+        StatusMessage = "Annual recap poster saved.";
     }
 
     private void SetOverviewPeriod(object? parameter)

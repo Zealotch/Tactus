@@ -12,11 +12,18 @@ public partial class OverviewView : UserControl
 
     public UIElement ActivityPanel => OverviewActivityPanel;
     public UIElement RecapPanel => OverviewRecapPanel;
+    public UIElement AnnualPanel => OverviewAnnualPanel;
 
     public event RoutedEventHandler? ExportRecapRequested;
+    public event RoutedEventHandler? ExportAnnualPosterRequested;
 
     private void ExportRecapMarkdown_Click(object sender, RoutedEventArgs e)
     {
         ExportRecapRequested?.Invoke(this, e);
+    }
+
+    private void ExportAnnualPoster_Click(object sender, RoutedEventArgs e)
+    {
+        ExportAnnualPosterRequested?.Invoke(this, e);
     }
 }

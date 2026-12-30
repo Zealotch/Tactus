@@ -1071,4 +1071,331 @@ public sealed partial class TactusDb
         };
     }
 
+    private static readonly string[] ShortMonthLabels =
+    [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ];
+
+    private static readonly string[] FullMonthLabels =
+    [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    ];
+
+    public IReadOnlyList<int> GetAvailableRecapYears(
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var nowLocal = TimeZoneInfo.ConvertTime((utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime(), tz);
+        var years = new HashSet<int> { nowLocal.Year };
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+
+        using var conn = OpenConnection();
+
+        using (var sessCmd = conn.CreateCommand())
+        {
+            sessCmd.CommandText = """
+                SELECT s.StartedAtUtc
+                FROM Sessions s
+                INNER JOIN Games g ON g.Id = s.GameId
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0);
+                """;
+            sessCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = sessCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var startedUtc = ParseUtc(reader.GetString(0));
+                years.Add(TimeZoneInfo.ConvertTime(startedUtc, tz).Year);
+            }
+        }
+
+        using (var compCmd = conn.CreateCommand())
+        {
+            compCmd.CommandText = """
+                SELECT CompletedAtUtc
+                FROM Games
+                WHERE Status = @completed
+                  AND CompletedAtUtc IS NOT NULL
+                  AND (@includeHidden = 1 OR IsHidden = 0);
+                """;
+            compCmd.Parameters.AddWithValue("@completed", GameStatus.Completed.ToDbString());
+            compCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = compCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var completedUtc = ParseUtc(reader.GetString(0));
+                years.Add(TimeZoneInfo.ConvertTime(completedUtc, tz).Year);
+            }
+        }
+
+        return years.OrderByDescending(static y => y).ToList();
+    }
+
+    public AnnualRecapReport GetAnnualRecap(
+        int year,
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        if (year < 1 || year > 9999)
+            throw new ArgumentOutOfRangeException(nameof(year), "Year must be between 1 and 9999.");
+
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var localNow = TimeZoneInfo.ConvertTime(nowUtc, tz);
+        var includeOpenSessions = year == localNow.Year;
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+
+        var startDateLocal = new DateOnly(year, 1, 1);
+        var endDateLocal = new DateOnly(year, 12, 31);
+        var startBoundUtc = new DateTimeOffset(startDateLocal.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var endBoundUtc = new DateTimeOffset(endDateLocal.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+        long totalSeconds = 0;
+        int totalSessions = 0;
+        var activeDates = new HashSet<DateOnly>();
+        var monthlyTotals = new long[12];
+        var monthlyCounts = new int[12];
+        var weekdayTotals = new Dictionary<DayOfWeek, (long Seconds, int Count)>(7);
+        foreach (var dow in OrderedWeekdays)
+            weekdayTotals[dow] = (0, 0);
+
+        AnnualLongestSession? longestSession = null;
+        var gameTotals = new Dictionary<long, (string DisplayName, string? Developer, string? IconPath, long Seconds, int Sessions)>();
+
+        using var conn = OpenConnection();
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT s.GameId, g.DisplayName, g.Developer, g.IconCachePath, s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+                FROM Sessions s
+                INNER JOIN Games g ON g.Id = s.GameId
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+                  AND s.StartedAtUtc >= @startBound
+                  AND s.StartedAtUtc < @endBound
+                ORDER BY s.StartedAtUtc ASC, s.Id ASC;
+                """;
+            cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+            cmd.Parameters.AddWithValue("@startBound", FormatUtc(startBoundUtc));
+            cmd.Parameters.AddWithValue("@endBound", FormatUtc(endBoundUtc));
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var isOpen = reader.GetInt64(6) != 0;
+                if (isOpen && !includeOpenSessions)
+                    continue;
+
+                var startedUtc = ParseUtc(reader.GetString(4));
+                var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, tz);
+                var localDate = DateOnly.FromDateTime(startedLocal.DateTime);
+                if (localDate.Year != year)
+                    continue;
+
+                var gameId = reader.GetInt64(0);
+                var displayName = reader.GetString(1);
+                var developer = reader.IsDBNull(2) ? null : reader.GetString(2);
+                var iconPath = reader.IsDBNull(3) ? null : reader.GetString(3);
+                var storedDuration = reader.GetInt64(5);
+
+                var duration = isOpen
+                    ? GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen: true, nowUtc)
+                    : Math.Max(0L, storedDuration);
+
+                totalSeconds += duration;
+                totalSessions++;
+                activeDates.Add(localDate);
+
+                var monthIdx = localDate.Month - 1;
+                monthlyTotals[monthIdx] += duration;
+                monthlyCounts[monthIdx]++;
+
+                var dow = localDate.DayOfWeek;
+                var wd = weekdayTotals[dow];
+                weekdayTotals[dow] = (wd.Seconds + duration, wd.Count + 1);
+
+                if (longestSession is null || duration > longestSession.DurationSeconds)
+                {
+                    longestSession = new AnnualLongestSession
+                    {
+                        GameId = gameId,
+                        GameDisplayName = displayName,
+                        DurationSeconds = duration,
+                        StartedAtLocal = startedLocal
+                    };
+                }
+
+                if (gameTotals.TryGetValue(gameId, out var acc))
+                    gameTotals[gameId] = (acc.DisplayName, acc.Developer, acc.IconPath, acc.Seconds + duration, acc.Sessions + 1);
+                else
+                    gameTotals[gameId] = (displayName, developer, iconPath, duration, 1);
+            }
+        }
+
+        int longestDailyStreak = 0;
+        if (activeDates.Count > 0)
+        {
+            var sortedDates = activeDates.OrderBy(static d => d).ToList();
+            int currentStreak = 0;
+            for (int i = 0; i < sortedDates.Count; i++)
+            {
+                if (i == 0 || sortedDates[i].DayNumber == sortedDates[i - 1].DayNumber + 1)
+                    currentStreak++;
+                else
+                    currentStreak = 1;
+
+                if (currentStreak > longestDailyStreak)
+                    longestDailyStreak = currentStreak;
+            }
+        }
+
+        long maxMonthSeconds = 0;
+        int peakMonthIdx = -1;
+        for (int i = 0; i < 12; i++)
+        {
+            if (monthlyTotals[i] > maxMonthSeconds)
+            {
+                maxMonthSeconds = monthlyTotals[i];
+                peakMonthIdx = i;
+            }
+        }
+
+        var monthlyActivity = new List<AnnualMonthBucket>(12);
+        for (int i = 0; i < 12; i++)
+        {
+            monthlyActivity.Add(new AnnualMonthBucket
+            {
+                MonthIndex = i + 1,
+                MonthLabel = ShortMonthLabels[i],
+                TotalSeconds = monthlyTotals[i],
+                SessionCount = monthlyCounts[i],
+                RelativeBarRatio = maxMonthSeconds > 0 ? (double)monthlyTotals[i] / maxMonthSeconds : 0.0,
+                IsPeak = peakMonthIdx == i && maxMonthSeconds > 0
+            });
+        }
+
+        AnnualPeakMonth? peakMonth = peakMonthIdx >= 0 && maxMonthSeconds > 0
+            ? new AnnualPeakMonth
+            {
+                MonthIndex = peakMonthIdx + 1,
+                MonthLabel = FullMonthLabels[peakMonthIdx],
+                TotalSeconds = maxMonthSeconds
+            }
+            : null;
+
+        string? favoriteDayOfWeek = null;
+        if (totalSessions > 0)
+        {
+            long bestWeekdaySeconds = -1;
+            int bestWeekdayCount = -1;
+            DayOfWeek? bestDay = null;
+            foreach (var dow in OrderedWeekdays)
+            {
+                var (sec, cnt) = weekdayTotals[dow];
+                if (cnt == 0)
+                    continue;
+
+                if (sec > bestWeekdaySeconds || (sec == bestWeekdaySeconds && cnt > bestWeekdayCount))
+                {
+                    bestWeekdaySeconds = sec;
+                    bestWeekdayCount = cnt;
+                    bestDay = dow;
+                }
+            }
+
+            if (bestDay.HasValue)
+                favoriteDayOfWeek = bestDay.Value.ToString();
+        }
+
+        var rankedGames = gameTotals
+            .Where(static kvp => kvp.Value.Seconds > 0 || kvp.Value.Sessions > 0)
+            .OrderByDescending(static kvp => kvp.Value.Seconds)
+            .ThenByDescending(static kvp => kvp.Value.Sessions)
+            .ThenBy(static kvp => kvp.Value.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        long maxGameSeconds = rankedGames.Count > 0 ? rankedGames[0].Value.Seconds : 0;
+        var topGames = new List<AnnualTopGame>(Math.Min(5, rankedGames.Count));
+        for (int i = 0; i < rankedGames.Count && i < 5; i++)
+        {
+            var kvp = rankedGames[i];
+            topGames.Add(new AnnualTopGame
+            {
+                GameId = kvp.Key,
+                DisplayName = kvp.Value.DisplayName,
+                Developer = kvp.Value.Developer,
+                IconPath = kvp.Value.IconPath,
+                TotalSeconds = kvp.Value.Seconds,
+                SessionCount = kvp.Value.Sessions,
+                SharePercent = totalSeconds > 0 ? (double)kvp.Value.Seconds * 100.0 / totalSeconds : 0.0,
+                BarRatio = maxGameSeconds > 0 ? (double)kvp.Value.Seconds / maxGameSeconds : 0.0
+            });
+        }
+
+        var completedGames = new List<AnnualCompletedGame>();
+        using (var compCmd = conn.CreateCommand())
+        {
+            compCmd.CommandText = """
+                SELECT Id, DisplayName, CompletedAtUtc, PersonalRating
+                FROM Games
+                WHERE Status = @completed
+                  AND CompletedAtUtc IS NOT NULL
+                  AND (@includeHidden = 1 OR IsHidden = 0);
+                """;
+            compCmd.Parameters.AddWithValue("@completed", GameStatus.Completed.ToDbString());
+            compCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = compCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var completedUtc = ParseUtc(reader.GetString(2));
+                var completedLocal = TimeZoneInfo.ConvertTime(completedUtc, tz);
+                if (completedLocal.Year != year)
+                    continue;
+
+                var gameId = reader.GetInt64(0);
+                var displayName = reader.GetString(1);
+                int? rating = reader.IsDBNull(3) ? null : (int)reader.GetInt64(3);
+                long yearPlaytime = gameTotals.TryGetValue(gameId, out var gt) ? gt.Seconds : 0L;
+
+                completedGames.Add(new AnnualCompletedGame
+                {
+                    GameId = gameId,
+                    DisplayName = displayName,
+                    CompletedAtLocal = completedLocal,
+                    PersonalRating = rating,
+                    YearPlaytimeSeconds = yearPlaytime
+                });
+            }
+        }
+
+        completedGames.Sort(static (a, b) =>
+        {
+            var cmp = b.CompletedAtLocal.CompareTo(a.CompletedAtLocal);
+            return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName);
+        });
+
+        return new AnnualRecapReport
+        {
+            Year = year,
+            TotalSeconds = totalSeconds,
+            TotalSessions = totalSessions,
+            ActiveDays = activeDates.Count,
+            PlayedGamesCount = gameTotals.Count,
+            LongestDailyStreakDays = longestDailyStreak,
+            PeakMonth = peakMonth,
+            FavoriteDayOfWeek = favoriteDayOfWeek,
+            LongestSession = longestSession,
+            MonthlyActivity = monthlyActivity,
+            TopGames = topGames,
+            CompletedGames = completedGames
+        };
+    }
+
 }

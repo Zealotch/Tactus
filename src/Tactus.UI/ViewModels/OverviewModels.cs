@@ -342,3 +342,88 @@ public sealed class BreakdownItemViewModel
     public double BarRatio { get; }
     public string ToolTipText { get; }
 }
+
+public sealed class AnnualMonthBarViewModel
+{
+    private static readonly string[] FullMonths =
+    [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    ];
+
+    public AnnualMonthBarViewModel(AnnualMonthBucket bucket)
+    {
+        MonthIndex = bucket.MonthIndex;
+        MonthLabel = bucket.MonthLabel;
+        var fullName = bucket.MonthIndex is >= 1 and <= 12 ? FullMonths[bucket.MonthIndex - 1] : bucket.MonthLabel;
+        DurationText = Formatters.FormatDuration(bucket.TotalSeconds);
+        RelativeBarRatio = bucket.RelativeBarRatio > 0 ? Math.Clamp(bucket.RelativeBarRatio, 0.06, 1.0) : 0.0;
+        IsPeak = bucket.IsPeak;
+        HasActivity = bucket.TotalSeconds > 0;
+        ToolTipText = bucket.SessionCount == 0
+            ? $"{fullName} • No activity"
+            : $"{fullName} • {DurationText} • {bucket.SessionCount} {(bucket.SessionCount == 1 ? "session" : "sessions")}";
+    }
+
+    public int MonthIndex { get; }
+    public string MonthLabel { get; }
+    public string DurationText { get; }
+    public double RelativeBarRatio { get; }
+    public bool IsPeak { get; }
+    public bool HasActivity { get; }
+    public string ToolTipText { get; }
+}
+
+public sealed class AnnualTopGameItemViewModel
+{
+    public AnnualTopGameItemViewModel(int rank, AnnualTopGame entry, BitmapSource? icon)
+    {
+        Rank = rank;
+        RankText = $"#{rank}";
+        IsFirst = rank == 1;
+        GameId = entry.GameId;
+        DisplayName = entry.DisplayName;
+        Icon = icon;
+        DurationText = Formatters.FormatDuration(entry.TotalSeconds);
+        SharePercentText = entry.SharePercent <= 0
+            ? "0%"
+            : entry.SharePercent < 0.5
+                ? "<1%"
+                : $"{Math.Round(entry.SharePercent):0}%";
+        BarRatio = entry.BarRatio > 0 ? Math.Clamp(entry.BarRatio, 0.04, 1.0) : 0.0;
+        SessionCountText = entry.SessionCount == 1 ? "1 session" : $"{entry.SessionCount} sessions";
+    }
+
+    public int Rank { get; }
+    public string RankText { get; }
+    public bool IsFirst { get; }
+    public long GameId { get; }
+    public string DisplayName { get; }
+    public BitmapSource? Icon { get; }
+    public string DurationText { get; }
+    public string SharePercentText { get; }
+    public double BarRatio { get; }
+    public string SessionCountText { get; }
+}
+
+public sealed class AnnualCompletedGameItemViewModel
+{
+    public AnnualCompletedGameItemViewModel(AnnualCompletedGame entry)
+    {
+        GameId = entry.GameId;
+        DisplayName = entry.DisplayName;
+        CompletedDateText = entry.CompletedAtLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
+        HasRating = entry.PersonalRating.HasValue;
+        RatingText = entry.PersonalRating.HasValue ? $"{entry.PersonalRating.Value}/10" : string.Empty;
+        HasYearPlaytime = entry.YearPlaytimeSeconds > 0;
+        YearPlaytimeText = entry.YearPlaytimeSeconds > 0 ? Formatters.FormatDuration(entry.YearPlaytimeSeconds) : string.Empty;
+    }
+
+    public long GameId { get; }
+    public string DisplayName { get; }
+    public string CompletedDateText { get; }
+    public bool HasRating { get; }
+    public string RatingText { get; }
+    public bool HasYearPlaytime { get; }
+    public string YearPlaytimeText { get; }
+}

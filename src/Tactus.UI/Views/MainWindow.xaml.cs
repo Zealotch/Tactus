@@ -99,7 +99,12 @@ public partial class MainWindow : Window
 
         if (_viewModel.IsOverviewSelected)
         {
-            if (_viewModel.IsOverviewRecapTab)
+            if (_viewModel.IsOverviewAnnualTab)
+            {
+                target = OverviewControl.AnnualPanel;
+                key = "overview:annual";
+            }
+            else if (_viewModel.IsOverviewRecapTab)
             {
                 target = OverviewControl.RecapPanel;
                 key = "overview:recap";
@@ -196,6 +201,17 @@ public partial class MainWindow : Window
             if (_viewModel.HasGames)
             {
                 _viewModel.OpenOverviewRecap();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (modifiers == ModifierKeys.Control && (e.Key == Key.D3 || e.Key == Key.NumPad3))
+        {
+            if (_viewModel.HasGames)
+            {
+                _viewModel.OpenOverviewAnnual();
                 e.Handled = true;
             }
         }
@@ -654,6 +670,37 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 TactusMessageDialog.ShowError(this, "Export Period Recap", $"Recap export failed:\n{ex.Message}");
+            }
+        }
+    }
+
+    private void ExportAnnualPoster_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.AnnualHasSessions)
+        {
+            TactusMessageDialog.ShowInfo(
+                this,
+                "Export Annual Recap Poster",
+                $"No recorded sessions in {_viewModel.SelectedAnnualYear} yet. Record or log at least one session before exporting a poster.");
+            return;
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Annual Recap Poster (PNG)",
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = _viewModel.AnnualExportFileName
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                _viewModel.ExportAnnualPoster(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Export Annual Recap Poster", $"Poster export failed:\n{ex.Message}");
             }
         }
     }

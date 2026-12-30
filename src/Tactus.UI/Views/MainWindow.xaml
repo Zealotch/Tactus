@@ -856,7 +856,8 @@
                     <Grid Grid.Column="2" Background="{StaticResource BgCanvasBrush}">
                         <controls:OverviewView x:Name="OverviewControl"
                                                Visibility="{Binding IsOverviewSelected, Converter={StaticResource BoolToVis}}"
-                                               ExportRecapRequested="ExportRecapMarkdown_Click" />
+                                               ExportRecapRequested="ExportRecapMarkdown_Click"
+                                               ExportAnnualPosterRequested="ExportAnnualPoster_Click" />
 
                         <controls:GameDossierView x:Name="GameDossierControl"
                                                   Visibility="{Binding IsDossierVisible, Converter={StaticResource BoolToVis}}"

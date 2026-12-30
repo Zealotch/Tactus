@@ -323,3 +323,65 @@ public sealed record LibraryBreakdownSummary
     public IReadOnlyList<BreakdownEntry> ByStatus { get; init; } = [];
     public IReadOnlyList<BreakdownEntry> ByTag { get; init; } = [];
 }
+
+public sealed record AnnualPeakMonth
+{
+    public int MonthIndex { get; init; }
+    public required string MonthLabel { get; init; }
+    public long TotalSeconds { get; init; }
+}
+
+public sealed record AnnualLongestSession
+{
+    public long GameId { get; init; }
+    public required string GameDisplayName { get; init; }
+    public long DurationSeconds { get; init; }
+    public DateTimeOffset StartedAtLocal { get; init; }
+}
+
+public sealed record AnnualMonthBucket
+{
+    public int MonthIndex { get; init; }
+    public required string MonthLabel { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public double RelativeBarRatio { get; init; }
+    public bool IsPeak { get; init; }
+}
+
+public sealed record AnnualTopGame
+{
+    public long GameId { get; init; }
+    public required string DisplayName { get; init; }
+    public string? Developer { get; init; }
+    public string? IconPath { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public double SharePercent { get; init; }
+    public double BarRatio { get; init; }
+}
+
+public sealed record AnnualCompletedGame
+{
+    public long GameId { get; init; }
+    public required string DisplayName { get; init; }
+    public DateTimeOffset CompletedAtLocal { get; init; }
+    public int? PersonalRating { get; init; }
+    public long YearPlaytimeSeconds { get; init; }
+}
+
+public sealed record AnnualRecapReport
+{
+    public int Year { get; init; }
+    public long TotalSeconds { get; init; }
+    public int TotalSessions { get; init; }
+    public int ActiveDays { get; init; }
+    public int PlayedGamesCount { get; init; }
+    public int LongestDailyStreakDays { get; init; }
+    public AnnualPeakMonth? PeakMonth { get; init; }
+    public string? FavoriteDayOfWeek { get; init; }
+    public AnnualLongestSession? LongestSession { get; init; }
+    public IReadOnlyList<AnnualMonthBucket> MonthlyActivity { get; init; } = [];
+    public IReadOnlyList<AnnualTopGame> TopGames { get; init; } = [];
+    public IReadOnlyList<AnnualCompletedGame> CompletedGames { get; init; } = [];
+}

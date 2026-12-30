@@ -20,7 +20,8 @@ public enum GameSortOption
 public enum OverviewSubTab
 {
     Activity,
-    PeriodRecap
+    PeriodRecap,
+    AnnualRecap
 }
 
 public enum RecapPeriodMode
@@ -242,6 +243,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _detailCts;
     private CancellationTokenSource? _overviewCts;
     private CancellationTokenSource? _recapCts;
+    private CancellationTokenSource? _annualCts;
     private CancellationTokenSource? _folderSizeCts;
     private CancellationTokenSource? _statusClearCts;
     private CancellationTokenSource? _toastCts;
@@ -265,6 +267,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private DateOnly _recapRangeEnd;
     private long _baseRecapClosedSeconds;
     private int _baseRecapSessionCount;
+    private bool _hasAnnualBase;
+    private int _annualYear = DateTime.Now.Year;
+    private long _baseAnnualClosedSeconds;
+    private bool _suppressAnnualYearReload;
+    private int _selectedAnnualYear = DateTime.Now.Year;
+    private AnnualRecapReport? _currentAnnualReport;
     private bool _isLoadingDetail;
     private bool _suppressDetailAutoLoad;
 
@@ -360,6 +368,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _recapPeakDayText = "—";
     private string _recapPeakDaySubText = string.Empty;
     private string _recapPeakHourSummaryText = "—";
+
+    private string _annualTotalPlaytimeText = "0m";
+    private bool _annualHasPlaytime;
+    private bool _annualHasData;
+    private bool _annualHasSessions;
+    private string _annualSessionsText = "0";
+    private string _annualActiveDaysText = "0";
+    private string _annualPlayedGamesText = "0";
+    private string _annualLongestStreakText = "—";
+    private string _annualPeakMonthText = "—";
+    private string _annualPeakMonthSubText = string.Empty;
+    private string _annualFavoriteDayText = "—";
+    private bool _annualHasLongestSession;
+    private long _annualLongestSessionGameId;
+    private string _annualLongestSessionDurationText = "—";
+    private string _annualLongestSessionGameText = string.Empty;
+    private string _annualLongestSessionDateText = string.Empty;
 
     public MainViewModel(
         TactusDb db,
@@ -473,6 +498,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<WeekdayBarItemViewModel> RecapWeekdays { get; } = [];
     public ObservableCollection<HourlyBarItemViewModel> RecapHours { get; } = [];
     public ObservableCollection<TopGameItemViewModel> RecapTopGames { get; } = [];
+    public ObservableCollection<int> AnnualRecapYears { get; } = [DateTime.Now.Year];
+    public ObservableCollection<AnnualMonthBarViewModel> AnnualMonths { get; } = [];
+    public ObservableCollection<AnnualTopGameItemViewModel> AnnualTopGames { get; } = [];
+    public ObservableCollection<AnnualCompletedGameItemViewModel> AnnualCompletedGames { get; } = [];
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
     public IReadOnlyList<RatingOption> RatingOptions { get; }
@@ -733,6 +762,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 await LoadOverviewAsync();
                 if (IsOverviewSelected && IsOverviewRecapTab)
                     await LoadRecapAsync();
+                else if (IsOverviewSelected && IsOverviewAnnualTab)
+                    await LoadAnnualRecapAsync();
             }
 
             ApplyLiveTickInMemory();
@@ -912,6 +943,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 RecapAvgSessionText = Formatters.FormatSessionDuration(liveRecapTotal / _baseRecapSessionCount);
         }
 
+        if (_hasAnnualBase && _annualYear == DateTime.Now.Year)
+        {
+            long annualLiveOpenSeconds = 0;
+            foreach (var open in _activeOpenSessions)
+            {
+                if (!ShowHidden && hiddenGameIds.Contains(open.GameId))
+                    continue;
+
+                var localYear = open.StartedAtUtc.ToLocalTime().Year;
+                if (localYear == _annualYear)
+                    annualLiveOpenSeconds += TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, nowUtc);
+            }
+
+            var liveAnnualTotal = _baseAnnualClosedSeconds + annualLiveOpenSeconds;
+            AnnualTotalPlaytimeText = Formatters.FormatDuration(liveAnnualTotal);
+            AnnualHasPlaytime = liveAnnualTotal > 0;
+        }
+
         if (SelectedGameItem is null || !IsSelectedPlaying)
             return;
 
@@ -1017,5 +1066,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var recapCts = _recapCts;
         _recapCts = null;
         recapCts?.Cancel();
+
+        var annualCts = _annualCts;
+        _annualCts = null;
+        annualCts?.Cancel();
     }
 }

@@ -29,6 +29,8 @@ public sealed partial class IconCacheService
         _iconsDirectory = Path.GetFullPath(iconsDirectory);
     }
 
+    public string IconsDirectory => _iconsDirectory;
+
     public Task<string?> ExtractAndCacheIconAsync(string exePath, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
