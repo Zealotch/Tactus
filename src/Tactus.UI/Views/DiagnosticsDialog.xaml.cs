@@ -27,6 +27,7 @@ public partial class DiagnosticsDialog : Window
     {
         var appVersion = GetAppVersionDisplay();
         var dbDiag = _db.GetDatabaseDiagnostics();
+        var globalPaused = _db.IsGlobalTrackingPaused();
         var runtime = _daemonBridge.GetDaemonRuntimeInfo();
         var backupStatus = AutoBackupService.GetStatus(runtime.DataDirectory);
         _errorLogPath = runtime.ErrorLogPath;
@@ -34,7 +35,9 @@ public partial class DiagnosticsDialog : Window
         AppVersionValue.Text = appVersion;
 
         DaemonStatusValue.Text = runtime.IsRunning ? "Live" : "Stopped";
-        DaemonStatusValue.Foreground = (Brush)FindResource(runtime.IsRunning ? "SignalLiveBrush" : "SignalWarnBrush");
+        DaemonStatusValue.Foreground = (Brush)FindResource(runtime.IsRunning ? "SignalLiveBrush" : "SignalDangerBrush");
+        TrackingStateValue.Text = globalPaused ? "Paused (Global)" : "Active";
+        TrackingStateValue.Foreground = (Brush)FindResource(globalPaused ? "AccentPrimaryBrush" : "SignalLiveBrush");
         DaemonPidValue.Text = runtime.ProcessId.HasValue ? runtime.ProcessId.Value.ToString(CultureInfo.InvariantCulture) : "—";
         DaemonMemoryValue.Text = runtime.PrivateMemoryBytes.HasValue
             ? $"{(runtime.PrivateMemoryBytes.Value / (1024.0 * 1024.0)).ToString("0.00", CultureInfo.InvariantCulture)} MB"
@@ -69,7 +72,7 @@ public partial class DiagnosticsDialog : Window
             OpenLogButton.Visibility = Visibility.Collapsed;
         }
 
-        _plainReport = BuildPlainReport(appVersion, dbDiag, runtime, backupStatus);
+        _plainReport = BuildPlainReport(appVersion, dbDiag, runtime, backupStatus, globalPaused);
     }
 
     private static string GetAppVersionDisplay()
@@ -98,7 +101,7 @@ public partial class DiagnosticsDialog : Window
         return $"{status.SnapshotCount} {label} • Latest: {latestDate}";
     }
 
-    private static string BuildPlainReport(string appVersion, DatabaseDiagnostics dbDiag, DaemonRuntimeInfo runtime, AutoBackupResult backupStatus)
+    private static string BuildPlainReport(string appVersion, DatabaseDiagnostics dbDiag, DaemonRuntimeInfo runtime, AutoBackupResult backupStatus, bool globalPaused)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Tactus Diagnostics Report");
@@ -107,6 +110,7 @@ public partial class DiagnosticsDialog : Window
         sb.AppendLine();
         sb.AppendLine("[Daemon]");
         sb.AppendLine($"Status: {(runtime.IsRunning ? "Live" : "Stopped")}");
+        sb.AppendLine($"Tracking State: {(globalPaused ? "Paused (Global)" : "Active")}");
         sb.AppendLine($"PID: {(runtime.ProcessId.HasValue ? runtime.ProcessId.Value.ToString(CultureInfo.InvariantCulture) : "N/A")}");
         sb.AppendLine($"Private Memory: {(runtime.PrivateMemoryBytes.HasValue ? $"{runtime.PrivateMemoryBytes.Value / (1024.0 * 1024.0):0.00} MB" : "N/A")}");
         sb.AppendLine($"Uptime: {(runtime.Uptime.HasValue ? Formatters.FormatUptime(runtime.Uptime.Value) : "N/A")}");

@@ -30,10 +30,12 @@ public sealed class BackupService
             var games = TactusDb.GetAllGames(conn, tx, includeHidden: true);
             var gameRules = TactusDb.GetAllRules(conn, tx);
             var sessions = TactusDb.GetAllSessions(conn, tx);
+            var globalPaused = TactusDb.IsGlobalTrackingPaused(conn, tx);
             payload = new TactusBackupPayload
             {
                 SchemaVersion = TactusDb.CurrentSchemaVersion,
                 ExportedAtUtc = _systemClock.UtcNow.ToUniversalTime(),
+                GlobalTrackingPaused = globalPaused,
                 Games = games,
                 GameRules = gameRules,
                 Sessions = sessions
@@ -213,6 +215,8 @@ public sealed class BackupService
                 insertSession.Parameters.AddWithValue("@note", (object?)normalizedNote ?? DBNull.Value);
                 insertSession.ExecuteNonQuery();
             }
+
+            TactusDb.SetGlobalTrackingPaused(conn, tx, payload.GlobalTrackingPaused ?? false, _systemClock.UtcNow);
 
             using (var fkCheck = conn.CreateCommand())
             {

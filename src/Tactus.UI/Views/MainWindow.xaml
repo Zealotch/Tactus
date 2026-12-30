@@ -150,9 +150,11 @@
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Click="DaemonMenuButton_Click"
                                 Padding="8,4"
-                                ToolTip="Daemon &amp; Windows startup options">
+                                ToolTip="Daemon, tracking &amp; Windows startup options">
                             <Button.ContextMenu>
                                 <ContextMenu>
+                                    <MenuItem Header="{Binding ToggleGlobalPauseMenuHeader}" Command="{Binding ToggleGlobalPauseCommand}" />
+                                    <Separator />
                                     <MenuItem Header="Start Daemon" Command="{Binding StartDaemonCommand}" />
                                     <MenuItem Header="Run Daemon on Windows Startup"
                                               IsCheckable="True"
@@ -167,10 +169,13 @@
                                 <Ellipse Width="6" Height="6" Margin="0,0,7,0" VerticalAlignment="Center">
                                     <Ellipse.Style>
                                         <Style TargetType="Ellipse">
-                                            <Setter Property="Fill" Value="{StaticResource SignalWarnBrush}" />
+                                            <Setter Property="Fill" Value="{StaticResource SignalDangerBrush}" />
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsDaemonRunning}" Value="True">
+                                                <DataTrigger Binding="{Binding DaemonChipState}" Value="Live">
                                                     <Setter Property="Fill" Value="{StaticResource SignalLiveBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding DaemonChipState}" Value="Paused">
+                                                    <Setter Property="Fill" Value="{StaticResource AccentPrimaryBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -183,10 +188,13 @@
                                            VerticalAlignment="Center">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{StaticResource SignalWarnBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource SignalDangerBrush}" />
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsDaemonRunning}" Value="True">
+                                                <DataTrigger Binding="{Binding DaemonChipState}" Value="Live">
                                                     <Setter Property="Foreground" Value="{StaticResource SignalLiveBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding DaemonChipState}" Value="Paused">
+                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>

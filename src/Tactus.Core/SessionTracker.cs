@@ -2,6 +2,8 @@ using System.Runtime.ExceptionServices;
 
 namespace Tactus.Core;
 
+public readonly record struct ActiveSessionSnapshot(long GameId, long DurationSeconds);
+
 /// <summary>
 /// Tracks parallel active game sessions and persists checkpoints and session closures to SQLite.
 /// </summary>
@@ -31,8 +33,45 @@ public sealed class SessionTracker
 
     public int ActiveSessionCount => _activeSessions.Count;
     public bool IsSuspended { get; private set; }
+    public bool IsGloballyPaused { get; private set; }
     public IReadOnlySet<long> GetActiveGameIds() =>
         _activeSessions.Count == 0 ? EmptyGameIds : new HashSet<long>(_activeSessions.Keys);
+
+    public IReadOnlyList<ActiveSessionSnapshot> GetActiveSessionSnapshots()
+    {
+        if (_activeSessions.Count == 0)
+            return [];
+
+        var list = new List<ActiveSessionSnapshot>(_activeSessions.Count);
+        foreach (var (gameId, session) in _activeSessions)
+            list.Add(new ActiveSessionSnapshot(gameId, session.WholeSeconds));
+        list.Sort(static (a, b) => a.GameId.CompareTo(b.GameId));
+        return list;
+    }
+
+    public void SetGlobalPause(bool paused)
+    {
+        if (paused == IsGloballyPaused)
+            return;
+
+        if (paused)
+        {
+            try
+            {
+                FlushAndCloseAll(SessionEndReason.Normal);
+            }
+            finally
+            {
+                IsGloballyPaused = true;
+                _lastUnbiasedTime = null;
+            }
+        }
+        else
+        {
+            IsGloballyPaused = false;
+            _lastUnbiasedTime = null;
+        }
+    }
 
     private static readonly HashSet<long> EmptyGameIds = [];
 
@@ -40,7 +79,7 @@ public sealed class SessionTracker
     {
         ArgumentNullException.ThrowIfNull(activeGameIds);
 
-        if (IsSuspended)
+        if (IsSuspended || IsGloballyPaused)
             return;
 
         var currentUnbiased = _unbiasedClock.GetUnbiasedTime();

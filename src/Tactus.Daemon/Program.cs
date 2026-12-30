@@ -6,6 +6,7 @@ namespace Tactus.Daemon;
 internal static unsafe class Program
 {
     private const long MaxErrorLogBytes = 256 * 1024;
+    private const int ActiveTooltipRefreshTickModulo = 12;
 
     private static int Main()
     {
@@ -46,15 +47,82 @@ internal static unsafe class Program
             var tracker = new SessionTracker(db, unbiasedClock, systemClock);
             tracker.RecoverOpenSessions();
 
+            if (db.IsGlobalTrackingPaused())
+                tracker.SetGlobalPause(true);
+
             var matcher = new RuleMatcher(db);
             var scanner = new ProcessScanner();
             bool sessionShutdownDone = false;
+            int activeTickCounter = 0;
+            TrayWindowHost? trayHost = null;
+
+            List<ActiveTrayGame> GetActiveTrayGames()
+            {
+                var snapshots = tracker.GetActiveSessionSnapshots();
+                if (snapshots.Count == 0)
+                    return [];
+
+                var list = new List<ActiveTrayGame>(snapshots.Count);
+                foreach (var snap in snapshots)
+                {
+                    var name = matcher.GetGameDisplayName(snap.GameId) ?? $"Game #{snap.GameId}";
+                    list.Add(new ActiveTrayGame(name, snap.DurationSeconds));
+                }
+
+                return list;
+            }
+
+            string FormatCurrentTooltip() =>
+                TrayStatusFormatter.FormatTooltip(
+                    tracker.IsGloballyPaused,
+                    GetActiveTrayGames(),
+                    matcher.TrackedGameCount);
+
+            TrayMenuState GetMenuState()
+            {
+                var statusText = TrayStatusFormatter.FormatMenuStatus(
+                    tracker.IsGloballyPaused,
+                    GetActiveTrayGames(),
+                    matcher.TrackedGameCount);
+                return new TrayMenuState(statusText, tracker.IsGloballyPaused);
+            }
+
+            void RefreshTooltipSafe()
+            {
+                try
+                {
+                    trayHost?.UpdateTooltip(FormatCurrentTooltip());
+                }
+                catch (Exception ex)
+                {
+                    LogError("UpdateTooltip", ex);
+                }
+            }
+
+            void SyncGlobalPauseFromDbSafe()
+            {
+                try
+                {
+                    bool pausedInDb = db.IsGlobalTrackingPaused();
+                    if (pausedInDb != tracker.IsGloballyPaused)
+                    {
+                        tracker.SetGlobalPause(pausedInDb);
+                        activeTickCounter = 0;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogError("SyncGlobalPause", ex);
+                }
+            }
 
             void ReloadRulesSafe()
             {
                 try
                 {
+                    SyncGlobalPauseFromDbSafe();
                     matcher.Reload(tracker.GetActiveGameIds());
+                    RefreshTooltipSafe();
                 }
                 catch (Exception ex)
                 {
@@ -66,18 +134,59 @@ internal static unsafe class Program
             {
                 try
                 {
-                    if (tracker.IsSuspended)
+                    if (tracker.IsSuspended || tracker.IsGloballyPaused)
                         return;
 
-                    var beforeCount = tracker.ActiveSessionCount;
+                    var beforeIds = tracker.GetActiveGameIds();
                     var activeGameIds = scanner.ScanActiveGames(matcher);
                     tracker.ProcessTick(activeGameIds);
-                    if (matcher.HasPreservedPausedRules && tracker.ActiveSessionCount < beforeCount)
-                        matcher.Reload(tracker.GetActiveGameIds());
+                    var afterIds = tracker.GetActiveGameIds();
+
+                    if (matcher.HasPreservedPausedRules && afterIds.Count < beforeIds.Count)
+                        matcher.Reload(afterIds);
+
+                    bool activeSetChanged = beforeIds.Count != afterIds.Count || !beforeIds.SetEquals(afterIds);
+                    if (activeSetChanged)
+                    {
+                        activeTickCounter = 0;
+                        RefreshTooltipSafe();
+                    }
+                    else if (afterIds.Count > 0)
+                    {
+                        activeTickCounter++;
+                        if (activeTickCounter >= ActiveTooltipRefreshTickModulo)
+                        {
+                            activeTickCounter = 0;
+                            RefreshTooltipSafe();
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
                     LogError("ScanTick", ex);
+                }
+            }
+
+            void ToggleGlobalPauseSafe()
+            {
+                try
+                {
+                    bool nextPaused = !tracker.IsGloballyPaused;
+                    db.SetGlobalTrackingPaused(nextPaused);
+                    tracker.SetGlobalPause(nextPaused);
+                    activeTickCounter = 0;
+
+                    if (!nextPaused)
+                    {
+                        matcher.Reload(tracker.GetActiveGameIds());
+                        PerformScanTickSafe();
+                    }
+
+                    RefreshTooltipSafe();
+                }
+                catch (Exception ex)
+                {
+                    LogError("ToggleGlobalPause", ex);
                 }
             }
 
@@ -86,8 +195,10 @@ internal static unsafe class Program
                 try
                 {
                     tracker.OnSystemSuspend();
+                    activeTickCounter = 0;
                     if (matcher.HasPreservedPausedRules)
                         matcher.Reload();
+                    RefreshTooltipSafe();
                 }
                 catch (Exception ex)
                 {
@@ -100,6 +211,8 @@ internal static unsafe class Program
                 try
                 {
                     tracker.OnSystemResume();
+                    activeTickCounter = 0;
+                    RefreshTooltipSafe();
                 }
                 catch (Exception ex)
                 {
@@ -127,19 +240,25 @@ internal static unsafe class Program
 
             try
             {
-                using var trayHost = new TrayWindowHost(
+                using var host = new TrayWindowHost(
+                    dataPaths.DataDirectory,
                     PerformScanTickSafe,
-                    ReloadRulesSafe,
+                    GetMenuState,
+                    ToggleGlobalPauseSafe,
                     SuspendSafe,
                     ResumeSafe,
                     ShutdownSessionSafe,
-                    LogError);
+                    LogError,
+                    FormatCurrentTooltip());
+                trayHost = host;
 
                 PerformScanTickSafe();
+                RefreshTooltipSafe();
                 RunMessageLoop(configReloadEvent, ReloadRulesSafe, PerformScanTickSafe, LogError);
             }
             finally
             {
+                trayHost = null;
                 ShutdownSessionSafe();
             }
 

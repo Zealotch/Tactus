@@ -47,3 +47,68 @@ jobs:
             $rel = [System.IO.Path]::GetRelativePath((Resolve-Path "artifacts/daemon-aot").Path, $_.FullName)
             Write-Host ("  {0,-45} {1,12:N0} bytes" -f $rel, $_.Length)
           }
+
+      - name: Build Per-User Inno Setup Installer (win-x64)
+        shell: pwsh
+        run: |
+          $stageDir = (Join-Path $PWD "artifacts\installer-stage")
+          $outDir = (Join-Path $PWD "artifacts\installer")
+          $aotDir = (Join-Path $PWD "artifacts\daemon-aot")
+
+          if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
+          if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+
+          dotnet publish src/Tactus.UI/Tactus.UI.csproj -c Release -r win-x64 --no-self-contained -o $stageDir
+          Get-ChildItem $stageDir -Filter "Tactus.Daemon.*" -ErrorAction SilentlyContinue | Remove-Item -Force
+          Copy-Item (Join-Path $aotDir "Tactus.Daemon.exe") $stageDir -Force
+
+          $aotSqlite = Get-ChildItem $aotDir -Recurse -Filter "e_sqlite3.dll" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -ne $aotSqlite) {
+            Copy-Item $aotSqlite.FullName (Join-Path $stageDir "e_sqlite3.dll") -Force
+          }
+          if (-not (Test-Path (Join-Path $stageDir "e_sqlite3.dll"))) {
+            $uiSqlite = Get-ChildItem $stageDir -Recurse -Filter "e_sqlite3.dll" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -ne $uiSqlite) {
+              Copy-Item $uiSqlite.FullName (Join-Path $stageDir "e_sqlite3.dll") -Force
+            }
+          }
+          if (-not (Test-Path (Join-Path $stageDir "e_sqlite3.dll"))) {
+            throw "Required native dependency e_sqlite3.dll is missing from installer stage."
+          }
+
+          Get-ChildItem $stageDir -Recurse -Include "*.pdb","*.dbg" -File | Remove-Item -Force
+          $portableFlag = Join-Path $stageDir "portable.flag"
+          if (Test-Path $portableFlag) { Remove-Item $portableFlag -Force }
+
+          $iscc = @(
+            (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe not found after installation attempt." }
+
+          [xml]$props = Get-Content "Directory.Build.props"
+          $appVersion = $props.Project.PropertyGroup.Version.Trim().TrimStart('v', 'V')
+          $numericVersion = $props.Project.PropertyGroup.FileVersion.Trim()
+
+          & $iscc `
+            "/DMyAppVersion=$appVersion" `
+            "/DMyNumericVersion=$numericVersion" `
+            "/DSourceDir=$stageDir" `
+            "/DOutputDir=$outDir" `
+            "installer\Tactus.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $setupExe = Get-Item (Join-Path $outDir "Tactus-v$appVersion-win-x64-setup.exe")
+          $setupMb = [math]::Round($setupExe.Length / 1MB, 2)
+          Write-Host "Inno Setup Installer size: $setupMb MB ($($setupExe.Length) bytes) -> $($setupExe.Name)"

@@ -201,8 +201,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _folderSizeCts;
     private CancellationTokenSource? _statusClearCts;
     private readonly DispatcherTimer _liveTimer;
+    private readonly DispatcherTimer _daemonStatusSyncTimer;
     private int _liveTickCounter;
     private bool _isCheckingOpenSessions;
+    private bool _isSyncingDaemonState;
     private bool _isDisposed;
     private long _baseDetailClosedRecordedSeconds;
     private long _baseDetailManualOffsetSeconds;
@@ -225,6 +227,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private GameSortOption _selectedSort = GameSortOption.LastPlayed;
     private bool _showHidden;
     private bool _isDaemonRunning;
+    private bool _isGlobalTrackingPaused;
     private bool _isStartupEnabled;
     private bool _autoStartAttempted;
     private bool _isBusy;
@@ -316,6 +319,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync());
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => !IsDaemonRunning);
+        ToggleGlobalPauseCommand = new AsyncRelayCommand(ToggleGlobalPauseAsync, () => !IsBusy);
         ToggleStartupCommand = new RelayCommand(ToggleStartup);
         OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
         SaveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, () => HasSelectedGame && HasUnsavedChanges);
@@ -341,6 +345,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Interval = TimeSpan.FromSeconds(1)
         };
         _liveTimer.Tick += OnLiveTimerTick;
+
+        _daemonStatusSyncTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(5)
+        };
+        _daemonStatusSyncTimer.Tick += OnDaemonStatusSyncTimerTick;
+        _daemonStatusSyncTimer.Start();
     }
 
     public TactusDb Database => _db;
@@ -364,6 +375,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand StartDaemonCommand { get; }
+    public AsyncRelayCommand ToggleGlobalPauseCommand { get; }
     public RelayCommand ToggleStartupCommand { get; }
     public RelayCommand OpenDataFolderCommand { get; }
     public AsyncRelayCommand SaveChangesCommand { get; }
@@ -607,13 +619,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(DaemonStatusText));
                 OnPropertyChanged(nameof(DaemonBadgeText));
+                OnPropertyChanged(nameof(DaemonChipState));
                 StartDaemonCommand.RaiseCanExecuteChanged();
             }
         }
     }
 
-    public string DaemonStatusText => IsDaemonRunning ? "Daemon: Running" : "Daemon: Stopped";
-    public string DaemonBadgeText => IsDaemonRunning ? "DAEMON LIVE" : "DAEMON STOPPED";
+    public bool IsGlobalTrackingPaused
+    {
+        get => _isGlobalTrackingPaused;
+        private set
+        {
+            if (SetProperty(ref _isGlobalTrackingPaused, value))
+            {
+                OnPropertyChanged(nameof(DaemonStatusText));
+                OnPropertyChanged(nameof(DaemonBadgeText));
+                OnPropertyChanged(nameof(DaemonChipState));
+                OnPropertyChanged(nameof(ToggleGlobalPauseMenuHeader));
+            }
+        }
+    }
+
+    public string DaemonChipState => !IsDaemonRunning ? "Stopped" : (IsGlobalTrackingPaused ? "Paused" : "Live");
+    public string DaemonStatusText => !IsDaemonRunning ? "Daemon: Stopped" : (IsGlobalTrackingPaused ? "Daemon: Tracking Paused" : "Daemon: Running");
+    public string DaemonBadgeText => !IsDaemonRunning ? "DAEMON STOPPED" : (IsGlobalTrackingPaused ? "TRACKING PAUSED" : "DAEMON LIVE");
+    public string ToggleGlobalPauseMenuHeader => IsGlobalTrackingPaused ? "Resume Tracking" : "Pause All Tracking";
 
     public bool IsStartupEnabled
     {
@@ -908,6 +938,84 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         IsDaemonRunning = _daemonBridge.IsDaemonRunning();
         IsStartupEnabled = _daemonBridge.IsWindowsStartupEnabled();
+        try
+        {
+            IsGlobalTrackingPaused = _db.IsGlobalTrackingPaused();
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task ToggleGlobalPauseAsync()
+    {
+        var nextPaused = !IsGlobalTrackingPaused;
+        try
+        {
+            await Task.Run(() => _db.SetGlobalTrackingPaused(nextPaused));
+            IsGlobalTrackingPaused = nextPaused;
+            _daemonBridge.SignalConfigReload();
+
+            StatusMessage = nextPaused ? "All tracking paused." : "Tracking resumed.";
+            ScheduleStatusClear();
+
+            if (nextPaused && _activeOpenSessions.Count > 0)
+            {
+                await Task.Delay(200);
+                if (!_isDisposed)
+                    await RefreshAsync(SelectedGameItem?.Id, preserveSessionCount: Math.Max(SessionPageSize, _loadedSessions.Count));
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update tracking state: {ex.Message}";
+        }
+    }
+
+    private void OnDaemonStatusSyncTimerTick(object? sender, EventArgs e)
+    {
+        if (_isDisposed || _isSyncingDaemonState || IsBusy)
+            return;
+
+        _ = SyncDaemonStatusAsync();
+    }
+
+    private async Task SyncDaemonStatusAsync()
+    {
+        if (_isSyncingDaemonState || _isDisposed)
+            return;
+
+        _isSyncingDaemonState = true;
+        try
+        {
+            var (daemonRunning, globalPaused, openCount) = await Task.Run(() =>
+            {
+                var running = _daemonBridge.IsDaemonRunning();
+                var paused = _db.IsGlobalTrackingPaused();
+                var open = _db.GetOpenSessions().Count;
+                return (running, paused, open);
+            });
+
+            if (_isDisposed)
+                return;
+
+            var pausedChanged = globalPaused != IsGlobalTrackingPaused;
+            IsDaemonRunning = daemonRunning;
+            IsGlobalTrackingPaused = globalPaused;
+
+            if ((pausedChanged && (_activeOpenSessions.Count > 0 || openCount > 0)) ||
+                (!_liveTimer.IsEnabled && openCount > 0))
+            {
+                await RefreshAsync(SelectedGameItem?.Id, preserveSessionCount: Math.Max(SessionPageSize, _loadedSessions.Count));
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _isSyncingDaemonState = false;
+        }
     }
 
     public async Task RefreshAsync(long? selectGameId = null, int? preserveSessionCount = null)
@@ -918,7 +1026,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var stayInOverview = IsOverviewSelected && !selectGameId.HasValue;
             var previousId = selectGameId ?? SelectedGameItem?.Id;
 
-            var (items, openSessions, daemonRunning, startupEnabled) = await Task.Run(() =>
+            var (items, openSessions, daemonRunning, startupEnabled, globalPaused) = await Task.Run(() =>
             {
                 var snapshotUtc = DateTimeOffset.UtcNow;
                 var summaries = _db.GetGameSummaries(includeHidden: true, utcNow: snapshotUtc);
@@ -938,11 +1046,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     list.Add(new GameListItemViewModel(summary, icon, openSec));
                 }
 
-                return (list, open, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled());
+                return (list, open, _daemonBridge.IsDaemonRunning(), _daemonBridge.IsWindowsStartupEnabled(), _db.IsGlobalTrackingPaused());
             });
 
             IsDaemonRunning = daemonRunning;
             IsStartupEnabled = startupEnabled;
+            IsGlobalTrackingPaused = globalPaused;
             _allGames = items;
             _activeOpenSessions = openSessions;
             OnPropertyChanged(nameof(HasGames));
@@ -2749,6 +2858,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _isDisposed = true;
         StopLiveTimer();
         _liveTimer.Tick -= OnLiveTimerTick;
+        if (_daemonStatusSyncTimer.IsEnabled)
+            _daemonStatusSyncTimer.Stop();
+        _daemonStatusSyncTimer.Tick -= OnDaemonStatusSyncTimerTick;
         CancelStatusClearTimer();
         CancelFolderSizeCalculation();
         var detailCts = _detailCts;

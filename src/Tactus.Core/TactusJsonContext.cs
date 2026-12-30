@@ -6,6 +6,7 @@ public sealed record TactusBackupPayload
 {
     public int SchemaVersion { get; init; }
     public DateTimeOffset ExportedAtUtc { get; init; }
+    public bool? GlobalTrackingPaused { get; init; }
     public List<Game> Games { get; init; } = [];
     public List<GameRule>? GameRules { get; init; }
     public List<Session> Sessions { get; init; } = [];

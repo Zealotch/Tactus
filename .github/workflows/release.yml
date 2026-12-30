@@ -83,13 +83,18 @@ jobs:
             Write-Host ("  {0,-50} {1,12:N0} bytes" -f $rel, $_.Length)
           }
 
-      - name: Package standard and portable ZIPs + SHA256SUMS
+      - name: Package standard/portable ZIPs, Inno Setup installer & SHA256SUMS
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          $staging = "artifacts/release-staging"
-          $portable = "artifacts/release-portable"
-          $dist = "artifacts/dist"
+          $version = $tag.TrimStart('v', 'V')
+          $baseParts = @(($version -split '-')[0].Split('.'))
+          while ($baseParts.Count -lt 4) { $baseParts += '0' }
+          $numericVersion = ($baseParts[0..3] -join '.')
+
+          $staging = (Join-Path $PWD "artifacts\release-staging")
+          $portable = (Join-Path $PWD "artifacts\release-portable")
+          $dist = (Join-Path $PWD "artifacts\dist")
 
           if (Test-Path $portable) { Remove-Item $portable -Recurse -Force }
           if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
@@ -105,8 +110,36 @@ jobs:
           Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $stdZip -CompressionLevel Optimal
           Compress-Archive -Path (Join-Path $portable "*") -DestinationPath $portZip -CompressionLevel Optimal
 
+          $iscc = @(
+            (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe not found after installation attempt." }
+
+          & $iscc `
+            "/DMyAppVersion=$version" `
+            "/DMyNumericVersion=$numericVersion" `
+            "/DSourceDir=$staging" `
+            "/DOutputDir=$dist" `
+            "installer\Tactus.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $setupExe = Join-Path $dist "Tactus-v$version-win-x64-setup.exe"
+          if (-not (Test-Path $setupExe)) { throw "Expected installer missing: $setupExe" }
+          $setupInfo = Get-Item $setupExe
+          Write-Host "Release Inno Setup Installer: $([math]::Round($setupInfo.Length / 1MB, 2)) MB ($($setupInfo.Length) bytes)"
+
           $hashLines = @()
-          foreach ($file in @($stdZip, $portZip)) {
+          foreach ($file in @($setupExe, $stdZip, $portZip)) {
             $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
             $name = [System.IO.Path]::GetFileName($file)
             $hashLines += "$hash  $name"
@@ -123,6 +156,7 @@ jobs:
           $tag = "${{ steps.meta.outputs.tag }}"
           $version = $tag.TrimStart('v', 'V')
           $dist = "artifacts/dist"
+          $setupExe = Join-Path $dist "Tactus-v$version-win-x64-setup.exe"
           $stdZip = Join-Path $dist "Tactus-$tag-win-x64.zip"
           $portZip = Join-Path $dist "Tactus-$tag-win-x64-portable.zip"
           $sums = Join-Path $dist "SHA256SUMS.txt"
@@ -140,7 +174,7 @@ jobs:
 
           if (-not [string]::IsNullOrWhiteSpace($extracted)) {
             [System.IO.File]::WriteAllText($notesFile, $extracted, [System.Text.UTF8Encoding]::new($false))
-            gh release create $tag $stdZip $portZip $sums --title "Tactus $tag" --notes-file $notesFile
+            gh release create $tag $setupExe $stdZip $portZip $sums --title "Tactus $tag" --notes-file $notesFile
           } else {
-            gh release create $tag $stdZip $portZip $sums --title "Tactus $tag" --generate-notes
+            gh release create $tag $setupExe $stdZip $portZip $sums --title "Tactus $tag" --generate-notes
           }

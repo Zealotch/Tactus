@@ -6,7 +6,8 @@ namespace Tactus.Core;
 
 public sealed class TactusDb : IDisposable
 {
-    public const int CurrentSchemaVersion = 6;
+    public const int CurrentSchemaVersion = 7;
+    public const string GlobalTrackingPausedSettingKey = "GlobalTrackingPaused";
     public const long MaxManualSessionDurationSeconds = 86400;
     public const int MaxSessionNoteLength = 240;
     public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
@@ -242,8 +243,84 @@ public sealed class TactusDb : IDisposable
             bumpCmd.ExecuteNonQuery();
         }
 
+        if (version < 7)
+        {
+            using var settingsCmd = conn.CreateCommand();
+            settingsCmd.Transaction = tx;
+            settingsCmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS AppSettings (
+                    Key TEXT PRIMARY KEY NOT NULL,
+                    Value TEXT NOT NULL,
+                    UpdatedAtUtc TEXT NOT NULL
+                );
+                PRAGMA user_version = 7;
+                """;
+            settingsCmd.ExecuteNonQuery();
+        }
+
         tx.Commit();
     }
+
+    public string? GetSetting(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        using var conn = OpenConnection();
+        return GetSetting(conn, null, key);
+    }
+
+    public void SetSetting(string key, string value, DateTimeOffset? updatedAtUtc = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(value);
+        using var conn = OpenConnection();
+        SetSetting(conn, null, key, value, updatedAtUtc);
+    }
+
+    public bool IsGlobalTrackingPaused()
+    {
+        using var conn = OpenConnection();
+        return IsGlobalTrackingPaused(conn, null);
+    }
+
+    public void SetGlobalTrackingPaused(bool paused, DateTimeOffset? updatedAtUtc = null)
+    {
+        using var conn = OpenConnection();
+        SetGlobalTrackingPaused(conn, null, paused, updatedAtUtc);
+    }
+
+    internal static string? GetSetting(SqliteConnection conn, SqliteTransaction? tx, string key)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT Value FROM AppSettings WHERE Key = @key;";
+        cmd.Parameters.AddWithValue("@key", key.Trim());
+        var result = cmd.ExecuteScalar();
+        return result is null || result == DBNull.Value ? null : Convert.ToString(result, CultureInfo.InvariantCulture);
+    }
+
+    internal static void SetSetting(SqliteConnection conn, SqliteTransaction? tx, string key, string value, DateTimeOffset? updatedAtUtc = null)
+    {
+        var nowUtc = (updatedAtUtc ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO AppSettings (Key, Value, UpdatedAtUtc)
+            VALUES (@key, @value, @updatedAtUtc)
+            ON CONFLICT(Key) DO UPDATE SET
+                Value = excluded.Value,
+                UpdatedAtUtc = excluded.UpdatedAtUtc;
+            """;
+        cmd.Parameters.AddWithValue("@key", key.Trim());
+        cmd.Parameters.AddWithValue("@value", value);
+        cmd.Parameters.AddWithValue("@updatedAtUtc", FormatUtc(nowUtc));
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static bool IsGlobalTrackingPaused(SqliteConnection conn, SqliteTransaction? tx) =>
+        string.Equals(GetSetting(conn, tx, GlobalTrackingPausedSettingKey), "1", StringComparison.Ordinal);
+
+    internal static void SetGlobalTrackingPaused(SqliteConnection conn, SqliteTransaction? tx, bool paused, DateTimeOffset? updatedAtUtc = null) =>
+        SetSetting(conn, tx, GlobalTrackingPausedSettingKey, paused ? "1" : "0", updatedAtUtc);
 
     private static HashSet<string> GetTableColumnNames(SqliteConnection conn, SqliteTransaction tx, string tableName)
     {

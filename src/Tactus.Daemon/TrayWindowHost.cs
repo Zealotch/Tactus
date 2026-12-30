@@ -5,23 +5,30 @@ using System.Runtime.InteropServices;
 
 namespace Tactus.Daemon;
 
+internal readonly record struct TrayMenuState(string StatusText, bool IsGloballyPaused);
+
 internal sealed unsafe class TrayWindowHost : IDisposable
 {
     private const string WindowClassName = "TactusDaemonWindowClass";
-    private const string TrayTooltip = "Tactus Playtime Tracker";
+    private const string DefaultTooltip = "Tactus — Idle";
+    private const string UiWindowTitle = "Tactus";
     private const uint TrayIconId = 1;
     private const uint WM_TRAYICON = NativeMethods.WM_APP + 1;
     private const nuint TIMER_ID_SCAN = 1;
     private const uint ScanIntervalMs = 5000;
 
+    private const uint CMD_STATUS = 1000;
     private const uint CMD_OPEN = 1001;
-    private const uint CMD_RELOAD = 1002;
-    private const uint CMD_EXIT = 1003;
+    private const uint CMD_TOGGLE_PAUSE = 1002;
+    private const uint CMD_OPEN_DATA = 1003;
+    private const uint CMD_EXIT = 1004;
 
     private static TrayWindowHost? _activeInstance;
 
+    private readonly string _dataDirectory;
     private readonly Action _onScanTick;
-    private readonly Action _onReloadRules;
+    private readonly Func<TrayMenuState> _getMenuState;
+    private readonly Action _onToggleGlobalPause;
     private readonly Action _onSystemSuspend;
     private readonly Action _onSystemResume;
     private readonly Action _onSessionShutdown;
@@ -34,6 +41,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
 
     private nint _hwnd;
     private nint _powerNotifyHandle;
+    private string _currentTooltip;
     private bool _classRegistered;
     private bool _trayIconAdded;
     private bool _timerStarted;
@@ -42,19 +50,25 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private bool _disposed;
 
     public TrayWindowHost(
+        string dataDirectory,
         Action onScanTick,
-        Action onReloadRules,
+        Func<TrayMenuState> getMenuState,
+        Action onToggleGlobalPause,
         Action onSystemSuspend,
         Action onSystemResume,
         Action onSessionShutdown,
-        Action<string, Exception?> logError)
+        Action<string, Exception?> logError,
+        string? initialTooltip = null)
     {
+        _dataDirectory = dataDirectory;
         _onScanTick = onScanTick;
-        _onReloadRules = onReloadRules;
+        _getMenuState = getMenuState;
+        _onToggleGlobalPause = onToggleGlobalPause;
         _onSystemSuspend = onSystemSuspend;
         _onSystemResume = onSystemResume;
         _onSessionShutdown = onSessionShutdown;
         _logError = logError;
+        _currentTooltip = ClampTooltip(initialTooltip);
 
         _hInstance = NativeMethods.GetModuleHandleW(null);
         _taskbarCreatedMessage = NativeMethods.RegisterWindowMessageW("TaskbarCreated");
@@ -105,7 +119,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
             _hwnd = NativeMethods.CreateWindowExW(
                 NativeMethods.WS_EX_TOOLWINDOW,
                 WindowClassName,
-                TrayTooltip,
+                "Tactus Playtime Tracker",
                 NativeMethods.WS_POPUP,
                 0,
                 0,
@@ -137,6 +151,43 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         }
     }
 
+    public void UpdateTooltip(string? tooltip)
+    {
+        var clamped = ClampTooltip(tooltip);
+        if (string.Equals(_currentTooltip, clamped, StringComparison.Ordinal))
+            return;
+
+        _currentTooltip = clamped;
+
+        if (!_trayIconAdded || _hwnd == 0 || _windowDestroyed)
+            return;
+
+        NativeMethods.NOTIFYICONDATAW nid = default;
+        nid.cbSize = (uint)sizeof(NativeMethods.NOTIFYICONDATAW);
+        nid.hWnd = _hwnd;
+        nid.uID = TrayIconId;
+        nid.uFlags = NativeMethods.NIF_TIP;
+        CopyTooltip(ref nid, _currentTooltip);
+
+        NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_MODIFY, in nid);
+    }
+
+    private static string ClampTooltip(string? tooltip)
+    {
+        if (string.IsNullOrWhiteSpace(tooltip))
+            return DefaultTooltip;
+
+        return tooltip.Length <= 127 ? tooltip : tooltip[..127];
+    }
+
+    private static void CopyTooltip(ref NativeMethods.NOTIFYICONDATAW nid, string text)
+    {
+        int tipLen = Math.Min(text.Length, 127);
+        for (int i = 0; i < tipLen; i++)
+            nid.szTip[i] = text[i];
+        nid.szTip[tipLen] = '\0';
+    }
+
     private void AddTrayIcon()
     {
         if (_hwnd == 0)
@@ -149,11 +200,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         nid.uFlags = NativeMethods.NIF_MESSAGE | NativeMethods.NIF_ICON | NativeMethods.NIF_TIP;
         nid.uCallbackMessage = WM_TRAYICON;
         nid.hIcon = _trayIcon;
-
-        int tipLen = Math.Min(TrayTooltip.Length, 127);
-        for (int i = 0; i < tipLen; i++)
-            nid.szTip[i] = TrayTooltip[i];
-        nid.szTip[tipLen] = '\0';
+        CopyTooltip(ref nid, _currentTooltip);
 
         if (NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_ADD, in nid))
             _trayIconAdded = true;
@@ -172,22 +219,141 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_DELETE, in nid);
     }
 
-    private void TryLaunchUi()
+    private void TryLaunchOrFocusUi()
     {
         try
         {
+            if (TryFocusExistingUiWindow())
+                return;
+
             string uiPath = Path.Combine(AppContext.BaseDirectory, "Tactus.UI.exe");
             if (!File.Exists(uiPath))
                 return;
 
             using var process = Process.Start(new ProcessStartInfo(uiPath)
             {
+                WorkingDirectory = AppContext.BaseDirectory,
                 UseShellExecute = true
             });
         }
         catch (Exception ex)
         {
             _logError("LaunchUI", ex);
+        }
+    }
+
+    private static bool TryFocusExistingUiWindow()
+    {
+        var context = new UiWindowSearchContext(NativeMethods.GetCurrentProcessId());
+        var gcHandle = GCHandle.Alloc(context);
+        try
+        {
+            NativeMethods.EnumWindows(&EnumUiWindowsCallback, GCHandle.ToIntPtr(gcHandle));
+        }
+        finally
+        {
+            gcHandle.Free();
+        }
+
+        if (context.MatchedHwnd == 0)
+            return false;
+
+        NativeMethods.ShowWindow(context.MatchedHwnd, NativeMethods.SW_RESTORE);
+        NativeMethods.SetForegroundWindow(context.MatchedHwnd);
+        return true;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static int EnumUiWindowsCallback(nint hwnd, nint lParam)
+    {
+        try
+        {
+            var context = (UiWindowSearchContext?)GCHandle.FromIntPtr(lParam).Target;
+            if (context is null)
+                return 0;
+
+            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0 || pid == context.CurrentPid)
+                return 1;
+
+            int titleLen = NativeMethods.GetWindowTextLengthW(hwnd);
+            if (titleLen != UiWindowTitle.Length)
+                return 1;
+
+            char* titleBuf = stackalloc char[UiWindowTitle.Length + 2];
+            int copied = NativeMethods.GetWindowTextW(hwnd, titleBuf, UiWindowTitle.Length + 2);
+            if (copied != UiWindowTitle.Length)
+                return 1;
+
+            var title = new string(titleBuf, 0, copied);
+            if (!string.Equals(title, UiWindowTitle, StringComparison.Ordinal))
+                return 1;
+
+            var exePath = TryQueryProcessPath(pid);
+            if (string.IsNullOrWhiteSpace(exePath))
+                return 1;
+
+            var procName = Path.GetFileNameWithoutExtension(exePath);
+            if (!string.Equals(procName, "Tactus.UI", StringComparison.OrdinalIgnoreCase))
+                return 1;
+
+            context.MatchedHwnd = hwnd;
+            return 0;
+        }
+        catch
+        {
+            return 1;
+        }
+    }
+
+    private static string? TryQueryProcessPath(uint pid)
+    {
+        nint handle = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (handle == 0)
+            return null;
+
+        try
+        {
+            char[] buffer = new char[1024];
+            uint size = (uint)buffer.Length;
+            fixed (char* ptr = buffer)
+            {
+                if (NativeMethods.QueryFullProcessImageNameW(handle, 0, ptr, ref size))
+                    return new string(ptr, 0, (int)size);
+            }
+
+            if (Marshal.GetLastPInvokeError() == NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+            {
+                buffer = new char[4096];
+                size = (uint)buffer.Length;
+                fixed (char* ptr = buffer)
+                {
+                    if (NativeMethods.QueryFullProcessImageNameW(handle, 0, ptr, ref size))
+                        return new string(ptr, 0, (int)size);
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(handle);
+        }
+    }
+
+    private void TryOpenDataFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(_dataDirectory);
+            using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_dataDirectory}\"")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            _logError("OpenDataFolder", ex);
         }
     }
 
@@ -206,8 +372,22 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         _menuOpen = true;
         try
         {
+            var menuState = _getMenuState();
+
+            NativeMethods.AppendMenuW(
+                hMenu,
+                NativeMethods.MF_STRING | NativeMethods.MF_GRAYED | NativeMethods.MF_DISABLED,
+                CMD_STATUS,
+                menuState.StatusText);
+            NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_SEPARATOR, 0, null);
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_STRING, CMD_OPEN, "Open Tactus");
-            NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_STRING, CMD_RELOAD, "Reload Rules");
+            NativeMethods.SetMenuDefaultItem(hMenu, CMD_OPEN, false);
+            NativeMethods.AppendMenuW(
+                hMenu,
+                NativeMethods.MF_STRING,
+                CMD_TOGGLE_PAUSE,
+                menuState.IsGloballyPaused ? "Resume Tracking" : "Pause Tracking");
+            NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_STRING, CMD_OPEN_DATA, "Open Data Folder");
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_SEPARATOR, 0, null);
             NativeMethods.AppendMenuW(hMenu, NativeMethods.MF_STRING, CMD_EXIT, "Exit");
 
@@ -226,10 +406,13 @@ internal sealed unsafe class TrayWindowHost : IDisposable
             switch (cmd)
             {
                 case CMD_OPEN:
-                    TryLaunchUi();
+                    TryLaunchOrFocusUi();
                     break;
-                case CMD_RELOAD:
-                    _onReloadRules();
+                case CMD_TOGGLE_PAUSE:
+                    _onToggleGlobalPause();
+                    break;
+                case CMD_OPEN_DATA:
+                    TryOpenDataFolder();
                     break;
                 case CMD_EXIT:
                     NativeMethods.PostMessageW(_hwnd, NativeMethods.WM_CLOSE, 0, 0);
@@ -279,7 +462,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                 uint trayEvent = (uint)(lParam & 0xFFFF);
                 if (trayEvent == NativeMethods.WM_LBUTTONDBLCLK)
                 {
-                    TryLaunchUi();
+                    TryLaunchOrFocusUi();
                     return 0;
                 }
 
@@ -389,5 +572,11 @@ internal sealed unsafe class TrayWindowHost : IDisposable
 
         if (ReferenceEquals(_activeInstance, this))
             _activeInstance = null;
+    }
+
+    private sealed class UiWindowSearchContext(uint currentPid)
+    {
+        public uint CurrentPid { get; } = currentPid;
+        public nint MatchedHwnd { get; set; }
     }
 }
