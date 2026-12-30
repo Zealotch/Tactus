@@ -28,20 +28,22 @@ public sealed class RuleMatcher
 
     public IReadOnlySet<string> TrackedExeNames => _snapshot.TrackedExeNames;
     public IReadOnlySet<string> TitleRegexExeNames => _snapshot.TitleRegexExeNames;
+    public bool HasPreservedPausedRules => _snapshot.HasPreservedPausedRules;
 
     /// <summary>
     /// Reloads all game rules from the attached database, intentionally passing <c>includeHidden: true</c>
     /// because <see cref="Game.IsHidden"/> only hides entries from the main UI view without stopping tracking.
+    /// Paused games are excluded unless their ID is present in <paramref name="preserveActiveGameIds"/>.
     /// </summary>
-    public void Reload()
+    public void Reload(IReadOnlySet<long>? preserveActiveGameIds = null)
     {
         if (_db is null)
             throw new InvalidOperationException("No database attached to RuleMatcher.");
 
-        LoadRules(_db.GetAllGames(includeHidden: true));
+        LoadRules(_db.GetAllGames(includeHidden: true), preserveActiveGameIds);
     }
 
-    public void LoadRules(IEnumerable<Game> games)
+    public void LoadRules(IEnumerable<Game> games, IReadOnlySet<long>? preserveActiveGameIds = null)
     {
         ArgumentNullException.ThrowIfNull(games);
 
@@ -49,9 +51,17 @@ public sealed class RuleMatcher
         var regexExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var regexRulesByExe = new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase);
         var directRulesByPath = new Dictionary<string, DirectRule>(StringComparer.Ordinal);
+        var hasPreservedPaused = false;
 
         foreach (var game in games.OrderBy(static g => g.Id))
         {
+            if (game.IsTrackingPaused)
+            {
+                if (preserveActiveGameIds is null || !preserveActiveGameIds.Contains(game.Id))
+                    continue;
+                hasPreservedPaused = true;
+            }
+
             if (string.IsNullOrWhiteSpace(game.ExeName))
                 continue;
 
@@ -90,7 +100,7 @@ public sealed class RuleMatcher
             }
         }
 
-        _snapshot = new RuleSnapshot(trackedExes, regexExes, regexRulesByExe, directRulesByPath);
+        _snapshot = new RuleSnapshot(trackedExes, regexExes, regexRulesByExe, directRulesByPath, hasPreservedPaused);
     }
 
     public long? Match(string exeName, string? exePath, IReadOnlyList<string>? windowTitles)
@@ -146,17 +156,20 @@ public sealed class RuleMatcher
         HashSet<string> trackedExeNames,
         HashSet<string> titleRegexExeNames,
         Dictionary<string, List<CompiledRegexRule>> regexRulesByExe,
-        Dictionary<string, DirectRule> directRulesByPath)
+        Dictionary<string, DirectRule> directRulesByPath,
+        bool hasPreservedPausedRules)
     {
         public static readonly RuleSnapshot Empty = new(
             new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase),
-            new Dictionary<string, DirectRule>(StringComparer.Ordinal));
+            new Dictionary<string, DirectRule>(StringComparer.Ordinal),
+            false);
 
         public HashSet<string> TrackedExeNames { get; } = trackedExeNames;
         public HashSet<string> TitleRegexExeNames { get; } = titleRegexExeNames;
         public Dictionary<string, List<CompiledRegexRule>> RegexRulesByExe { get; } = regexRulesByExe;
         public Dictionary<string, DirectRule> DirectRulesByPath { get; } = directRulesByPath;
+        public bool HasPreservedPausedRules { get; } = hasPreservedPausedRules;
     }
 }

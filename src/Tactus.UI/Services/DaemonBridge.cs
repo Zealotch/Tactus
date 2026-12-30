@@ -7,6 +7,20 @@ using Tactus.Core;
 
 namespace Tactus.UI.Services;
 
+public sealed record DaemonRuntimeInfo
+{
+    public bool IsRunning { get; init; }
+    public int? ProcessId { get; init; }
+    public long? PrivateMemoryBytes { get; init; }
+    public TimeSpan? Uptime { get; init; }
+    public bool IsWindowsStartupEnabled { get; init; }
+    public required string DataDirectory { get; init; }
+    public required string ErrorLogPath { get; init; }
+    public bool ErrorLogExists { get; init; }
+    public long ErrorLogSizeBytes { get; init; }
+    public DateTimeOffset? ErrorLogLastModifiedUtc { get; init; }
+}
+
 public sealed partial class DaemonBridge
 {
     public const string UiMutexName = @"Local\Tactus_UiMutex";
@@ -138,6 +152,108 @@ public sealed partial class DaemonBridge
             using var _ = Process.Start(new ProcessStartInfo
             {
                 FileName = paths.DataDirectory,
+                UseShellExecute = true
+            });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public DaemonRuntimeInfo GetDaemonRuntimeInfo()
+    {
+        var paths = new DataPaths();
+        var errorLogPath = Path.Combine(paths.DataDirectory, "daemon-error.log");
+        var isRunning = IsDaemonRunning();
+        var startupEnabled = IsWindowsStartupEnabled();
+
+        int? pid = null;
+        long? privateMemoryBytes = null;
+        TimeSpan? uptime = null;
+
+        if (isRunning)
+        {
+            Process[] procs = [];
+            try
+            {
+                procs = Process.GetProcessesByName("Tactus.Daemon");
+                if (procs.Length > 0)
+                {
+                    var proc = procs[0];
+                    pid = proc.Id;
+                    try
+                    {
+                        privateMemoryBytes = proc.PrivateMemorySize64;
+                    }
+                    catch
+                    {
+                    }
+
+                    try
+                    {
+                        var startUtc = proc.StartTime.ToUniversalTime();
+                        var elapsed = DateTime.UtcNow - startUtc;
+                        uptime = elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed;
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                foreach (var p in procs)
+                    p.Dispose();
+            }
+        }
+
+        bool logExists = false;
+        long logSize = 0;
+        DateTimeOffset? logModifiedUtc = null;
+        try
+        {
+            if (File.Exists(errorLogPath))
+            {
+                var info = new FileInfo(errorLogPath);
+                logExists = true;
+                logSize = info.Length;
+                logModifiedUtc = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+            }
+        }
+        catch
+        {
+        }
+
+        return new DaemonRuntimeInfo
+        {
+            IsRunning = isRunning,
+            ProcessId = pid,
+            PrivateMemoryBytes = privateMemoryBytes,
+            Uptime = uptime,
+            IsWindowsStartupEnabled = startupEnabled,
+            DataDirectory = paths.DataDirectory,
+            ErrorLogPath = errorLogPath,
+            ErrorLogExists = logExists,
+            ErrorLogSizeBytes = logSize,
+            ErrorLogLastModifiedUtc = logModifiedUtc
+        };
+    }
+
+    public bool TryOpenErrorLog(string errorLogPath)
+    {
+        if (string.IsNullOrWhiteSpace(errorLogPath) || !File.Exists(errorLogPath))
+            return false;
+
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo
+            {
+                FileName = errorLogPath,
                 UseShellExecute = true
             });
             return true;

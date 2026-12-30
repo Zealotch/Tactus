@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Tactus.Core;
 using Tactus.UI.Services;
 
@@ -46,6 +47,7 @@ public sealed class GameListItemViewModel : ObservableObject
     public string SubLabel => string.IsNullOrWhiteSpace(Developer) ? ExeName : Developer;
     public string TagsCsv => Game.TagsCsv;
     public bool IsHidden => Game.IsHidden;
+    public bool IsTrackingPaused => Game.IsTrackingPaused;
     public bool IsCurrentlyPlaying => Summary.IsCurrentlyPlaying;
     public long TotalSeconds => Summary.TotalSeconds;
     public DateTimeOffset? LastPlayedUtc => Summary.LastPlayedUtc;
@@ -59,16 +61,22 @@ public sealed class GameListItemViewModel : ObservableObject
     }
 }
 
-public sealed class SessionItemViewModel
+public sealed class SessionItemViewModel : ObservableObject
 {
+    private string _durationText;
+    private double _relativeDurationRatio;
+
     public SessionItemViewModel(Session session, long maxDurationSeconds)
     {
         SessionId = session.Id;
+        StartedAtUtc = session.StartedAtUtc;
+        DurationSeconds = session.DurationSeconds;
         StartedText = Formatters.FormatLocalDateTime(session.StartedAtUtc);
-        DurationText = Formatters.FormatSessionDuration(session.DurationSeconds);
         IsOpen = session.IsOpen;
         CanDelete = !session.IsOpen;
+        CanEdit = !session.IsOpen;
         DeleteToolTip = session.IsOpen ? "Cannot delete active session" : "Delete session";
+        EditToolTip = session.IsOpen ? "Cannot edit active session" : "Edit / trim session duration";
         StatusText = session.IsOpen
             ? "Open"
             : session.EndReason?.ToString() ?? "Closed";
@@ -81,20 +89,52 @@ public sealed class SessionItemViewModel
                 SessionEndReason.CrashRecovery => "Danger",
                 _ => "Normal"
             };
-        RelativeDurationRatio = maxDurationSeconds > 0 && session.DurationSeconds > 0
-            ? Math.Clamp((double)session.DurationSeconds / maxDurationSeconds, 0.05, 1.0)
+
+        var displaySeconds = session.IsOpen
+            ? Math.Max(session.DurationSeconds, (long)Math.Max(0, (DateTimeOffset.UtcNow - session.StartedAtUtc).TotalSeconds))
+            : session.DurationSeconds;
+        var effectiveMax = Math.Max(maxDurationSeconds, displaySeconds);
+        _durationText = session.IsOpen
+            ? Formatters.FormatLiveSessionDuration(displaySeconds)
+            : Formatters.FormatSessionDuration(session.DurationSeconds);
+        _relativeDurationRatio = effectiveMax > 0 && displaySeconds > 0
+            ? Math.Clamp((double)displaySeconds / effectiveMax, 0.05, 1.0)
             : 0.0;
     }
 
     public long SessionId { get; }
+    public DateTimeOffset StartedAtUtc { get; }
+    public long DurationSeconds { get; }
     public string StartedText { get; }
-    public string DurationText { get; }
+    public string DurationText
+    {
+        get => _durationText;
+        private set => SetProperty(ref _durationText, value);
+    }
     public bool IsOpen { get; }
     public bool CanDelete { get; }
+    public bool CanEdit { get; }
     public string DeleteToolTip { get; }
+    public string EditToolTip { get; }
     public string StatusText { get; }
     public string StatusKind { get; }
-    public double RelativeDurationRatio { get; }
+    public double RelativeDurationRatio
+    {
+        get => _relativeDurationRatio;
+        private set => SetProperty(ref _relativeDurationRatio, value);
+    }
+
+    public void UpdateLiveDuration(long liveSeconds, long maxDurationSeconds)
+    {
+        if (!IsOpen)
+            return;
+
+        DurationText = Formatters.FormatLiveSessionDuration(liveSeconds);
+        var effectiveMax = Math.Max(maxDurationSeconds, liveSeconds);
+        RelativeDurationRatio = effectiveMax > 0 && liveSeconds > 0
+            ? Math.Clamp((double)liveSeconds / effectiveMax, 0.05, 1.0)
+            : 0.0;
+    }
 }
 
 public sealed class MainViewModel : ObservableObject, IDisposable
@@ -118,6 +158,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _overviewCts;
     private CancellationTokenSource? _folderSizeCts;
     private CancellationTokenSource? _statusClearCts;
+    private readonly DispatcherTimer _liveTimer;
+    private int _liveTickCounter;
+    private bool _isCheckingOpenSessions;
+    private bool _isDisposed;
+    private long _baseDetailRecordedSeconds;
+    private long _baseDetailManualOffsetSeconds;
     private bool _isLoadingDetail;
     private bool _suppressDetailAutoLoad;
 
@@ -153,6 +199,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _last7DaysText = "0m";
     private string _last30DaysText = "0m";
     private bool _isSelectedPlaying;
+    private bool _isSelectedTrackingPaused;
     private bool _isSelectedPossibleBootstrapper;
 
     private string _ruleExePath = string.Empty;
@@ -201,11 +248,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OpenFolderCommand = new RelayCommand(OpenFolder, () => HasSelectedGame && HasExePath);
         CalculateFolderSizeCommand = new AsyncRelayCommand(CalculateFolderSizeAsync, () => HasSelectedGame && HasExePath && !IsCalculatingFolderSize);
         ReExtractIconCommand = new AsyncRelayCommand(ReExtractIconAsync, () => HasSelectedGame && HasExePath);
+        ToggleTrackingPausedCommand = new AsyncRelayCommand(ToggleTrackingPausedAsync, () => HasSelectedGame);
         LoadMoreSessionsCommand = new AsyncRelayCommand(LoadMoreSessionsAsync, () => HasSelectedGame && HasMoreSessions);
         SelectOverviewCommand = new RelayCommand(SelectOverview);
         SelectOverviewPeriodCommand = new RelayCommand(SetOverviewPeriod);
         JumpToGameCommand = new RelayCommand(JumpToGameParameter);
         FilterByTagCommand = new RelayCommand(FilterByTag);
+
+        _liveTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _liveTimer.Tick += OnLiveTimerTick;
     }
 
     public TactusDb Database => _db;
@@ -234,6 +288,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand OpenFolderCommand { get; }
     public AsyncRelayCommand CalculateFolderSizeCommand { get; }
     public AsyncRelayCommand ReExtractIconCommand { get; }
+    public AsyncRelayCommand ToggleTrackingPausedCommand { get; }
     public AsyncRelayCommand LoadMoreSessionsCommand { get; }
     public RelayCommand SelectOverviewCommand { get; }
     public RelayCommand SelectOverviewPeriodCommand { get; }
@@ -263,6 +318,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OpenFolderCommand.RaiseCanExecuteChanged();
                 CalculateFolderSizeCommand.RaiseCanExecuteChanged();
                 ReExtractIconCommand.RaiseCanExecuteChanged();
+                ToggleTrackingPausedCommand.RaiseCanExecuteChanged();
                 LoadMoreSessionsCommand.RaiseCanExecuteChanged();
 
                 if (!_suppressDetailAutoLoad)
@@ -542,6 +598,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string Last7DaysText { get => _last7DaysText; private set => SetProperty(ref _last7DaysText, value); }
     public string Last30DaysText { get => _last30DaysText; private set => SetProperty(ref _last30DaysText, value); }
     public bool IsSelectedPlaying { get => _isSelectedPlaying; private set => SetProperty(ref _isSelectedPlaying, value); }
+    public bool IsSelectedTrackingPaused
+    {
+        get => _isSelectedTrackingPaused;
+        private set
+        {
+            if (SetProperty(ref _isSelectedTrackingPaused, value))
+            {
+                OnPropertyChanged(nameof(TrackingStateText));
+                OnPropertyChanged(nameof(ToggleTrackingButtonText));
+            }
+        }
+    }
+    public string TrackingStateText => IsSelectedTrackingPaused ? "Tracking: Paused" : "Tracking: Active";
+    public string ToggleTrackingButtonText => IsSelectedTrackingPaused ? "Resume Tracking" : "Pause Tracking";
     public bool IsSelectedPossibleBootstrapper { get => _isSelectedPossibleBootstrapper; private set => SetProperty(ref _isSelectedPossibleBootstrapper, value); }
     public bool HasSelectedGameTags => SelectedGameTags.Count > 0;
 
@@ -682,6 +752,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             if (HasGames)
                 await LoadOverviewAsync();
+
+            UpdateLiveTimerState();
         }
         catch (Exception ex)
         {
@@ -918,6 +990,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RuleTitleRegex = game.TitleRegex ?? string.Empty;
             IsEmulatorRule = !string.IsNullOrWhiteSpace(game.TitleRegex);
             HasExePath = !string.IsNullOrWhiteSpace(game.ExePath);
+            IsSelectedTrackingPaused = game.IsTrackingPaused;
             ApplyPersistedFolderSize(game);
             PopulateSelectedGameTags(game.TagsCsv);
         }
@@ -941,6 +1014,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
                 return;
 
+            _baseDetailRecordedSeconds = stats.RecordedSeconds;
+            _baseDetailManualOffsetSeconds = game.ManualOffsetSeconds;
             var totalSeconds = stats.RecordedSeconds + game.ManualOffsetSeconds;
             TotalPlaytimeText = Formatters.FormatDuration(totalSeconds);
             HasPlaytime = totalSeconds > 0;
@@ -966,6 +1041,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RebuildRecentSessions();
             OnPropertyChanged(nameof(TotalSessionCount));
             NotifySessionPaginationChanged();
+            ApplyLiveTickInMemory();
+            UpdateLiveTimerState();
         }
         catch (OperationCanceledException)
         {
@@ -1081,6 +1158,72 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    public async Task EditSessionDurationAsync(SessionItemViewModel sessionItem, long newDurationSeconds)
+    {
+        if (SelectedGameItem is null || sessionItem.IsOpen)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+        IsBusy = true;
+        try
+        {
+            var updated = await Task.Run(() => _db.UpdateClosedSessionDuration(sessionItem.SessionId, newDurationSeconds));
+            if (!updated)
+            {
+                StatusMessage = "Cannot edit an active or missing session.";
+                return;
+            }
+
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = "Session duration updated.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to update session: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task ToggleTrackingPausedAsync()
+    {
+        if (SelectedGameItem is null)
+            return;
+
+        var gameId = SelectedGameItem.Id;
+        var displayName = SelectedGameItem.DisplayName;
+        var targetPaused = !IsSelectedTrackingPaused;
+        var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+
+        IsBusy = true;
+        try
+        {
+            var updated = await Task.Run(() => _db.SetGameTrackingPaused(gameId, targetPaused));
+            if (!updated)
+            {
+                StatusMessage = "Failed to update tracking state.";
+                return;
+            }
+
+            _daemonBridge.SignalConfigReload();
+            await RefreshAsync(gameId, preserveSessionCount: keepLimit);
+            StatusMessage = targetPaused
+                ? $"Tracking paused for {displayName}."
+                : $"Tracking resumed for {displayName}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to update tracking state: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private void RebuildRecentSessions()
     {
         RecentSessions.Clear();
@@ -1127,7 +1270,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Last7DaysText = "0m";
             Last30DaysText = "0m";
             IsSelectedPlaying = false;
+            IsSelectedTrackingPaused = false;
             IsSelectedPossibleBootstrapper = false;
+            _baseDetailRecordedSeconds = 0;
+            _baseDetailManualOffsetSeconds = 0;
 
             RuleExePath = string.Empty;
             RuleExeName = string.Empty;
@@ -1685,8 +1831,117 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsCalculatingFolderSize = false;
     }
 
+    private void UpdateLiveTimerState()
+    {
+        if (_isDisposed)
+            return;
+
+        var hasOpenSession = _allGames.Any(g => g.IsCurrentlyPlaying) || _loadedSessions.Any(s => s.IsOpen);
+        if (hasOpenSession)
+        {
+            if (!_liveTimer.IsEnabled)
+            {
+                _liveTickCounter = 0;
+                _liveTimer.Start();
+            }
+        }
+        else
+        {
+            StopLiveTimer();
+        }
+    }
+
+    private void ApplyLiveTickInMemory()
+    {
+        if (SelectedGameItem is null || !IsSelectedPlaying)
+            return;
+
+        long extraRecordedSeconds = 0;
+        long maxDuration = _loadedSessions.Count > 0 ? _loadedSessions.Max(s => s.DurationSeconds) : 0;
+        var nowUtc = DateTimeOffset.UtcNow;
+
+        foreach (var item in RecentSessions)
+        {
+            if (!item.IsOpen)
+                continue;
+
+            var elapsed = (long)Math.Max(0, (nowUtc - item.StartedAtUtc).TotalSeconds);
+            var liveSeconds = Math.Max(item.DurationSeconds, elapsed);
+            item.UpdateLiveDuration(liveSeconds, maxDuration);
+            extraRecordedSeconds += Math.Max(0, liveSeconds - item.DurationSeconds);
+        }
+
+        if (extraRecordedSeconds > 0)
+        {
+            var liveRecorded = _baseDetailRecordedSeconds + extraRecordedSeconds;
+            var liveTotal = liveRecorded + _baseDetailManualOffsetSeconds;
+            RecordedPlaytimeText = Formatters.FormatDuration(liveRecorded);
+            TotalPlaytimeText = Formatters.FormatDuration(liveTotal);
+            HasPlaytime = liveTotal > 0;
+        }
+    }
+
+    private void OnLiveTimerTick(object? sender, EventArgs e)
+    {
+        if (_isDisposed)
+        {
+            StopLiveTimer();
+            return;
+        }
+
+        ApplyLiveTickInMemory();
+
+        _liveTickCounter++;
+        if (_liveTickCounter % 10 == 0 && !_isCheckingOpenSessions && !IsBusy)
+            _ = CheckOpenSessionsAsync();
+    }
+
+    private async Task CheckOpenSessionsAsync()
+    {
+        if (_isCheckingOpenSessions || _isDisposed)
+            return;
+
+        _isCheckingOpenSessions = true;
+        try
+        {
+            var openSessions = await Task.Run(() => _db.GetOpenSessions());
+            if (_isDisposed)
+                return;
+
+            var openGameIds = openSessions.Select(s => s.GameId).ToHashSet();
+            var cachedPlayingIds = _allGames.Where(g => g.IsCurrentlyPlaying).Select(g => g.Id).ToHashSet();
+
+            if (!openGameIds.SetEquals(cachedPlayingIds))
+            {
+                var keepLimit = Math.Max(SessionPageSize, _loadedSessions.Count);
+                await RefreshAsync(SelectedGameItem?.Id, preserveSessionCount: keepLimit);
+            }
+            else if (openSessions.Count == 0)
+            {
+                StopLiveTimer();
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _isCheckingOpenSessions = false;
+        }
+    }
+
+    public void StopLiveTimer()
+    {
+        if (_liveTimer.IsEnabled)
+            _liveTimer.Stop();
+        _liveTickCounter = 0;
+    }
+
     public void Dispose()
     {
+        _isDisposed = true;
+        StopLiveTimer();
+        _liveTimer.Tick -= OnLiveTimerTick;
         CancelStatusClearTimer();
         CancelFolderSizeCalculation();
         var detailCts = _detailCts;

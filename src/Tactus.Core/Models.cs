@@ -79,6 +79,7 @@ public sealed record Game
     public string Notes { get; init; } = string.Empty;
     public string? IconCachePath { get; init; }
     public bool IsHidden { get; init; }
+    public bool IsTrackingPaused { get; init; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public long? InstallSizeBytes { get; init; }
     public DateTimeOffset? InstallSizeUpdatedAtUtc { get; init; }
@@ -163,4 +164,20 @@ public sealed record RecentActivityEntry
     public long DurationSeconds { get; init; }
     public bool IsOpen { get; init; }
     public SessionEndReason? EndReason { get; init; }
+}
+
+public sealed record DatabaseDiagnostics
+{
+    public required string DatabasePath { get; init; }
+    public long DatabaseSizeBytes { get; init; }
+    public long WalSizeBytes { get; init; }
+    public long ShmSizeBytes { get; init; }
+    public int SchemaVersion { get; init; }
+    public required string JournalMode { get; init; }
+    public int TotalGames { get; init; }
+    public int ActiveTrackedGames { get; init; }
+    public int PausedGames { get; init; }
+    public int HiddenGames { get; init; }
+    public int TotalSessions { get; init; }
+    public int OpenSessions { get; init; }
 }

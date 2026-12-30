@@ -36,6 +36,37 @@ public static class Formatters
         return $"{seconds}s";
     }
 
+    public static string FormatLiveSessionDuration(long totalSeconds)
+    {
+        if (totalSeconds <= 0)
+            return "0s";
+
+        var hours = totalSeconds / 3600;
+        var minutes = (totalSeconds % 3600) / 60;
+        var seconds = totalSeconds % 60;
+
+        if (hours > 0)
+            return $"{hours}h {minutes:D2}m {seconds:D2}s";
+        if (minutes > 0)
+            return $"{minutes}m {seconds:D2}s";
+        return $"{seconds}s";
+    }
+
+    public static string FormatUptime(TimeSpan uptime)
+    {
+        if (uptime < TimeSpan.Zero)
+            uptime = TimeSpan.Zero;
+
+        var totalDays = (int)uptime.TotalDays;
+        if (totalDays > 0)
+            return $"{totalDays}d {uptime.Hours}h {uptime.Minutes}m";
+        if (uptime.Hours > 0)
+            return $"{uptime.Hours}h {uptime.Minutes}m {uptime.Seconds}s";
+        if (uptime.Minutes > 0)
+            return $"{uptime.Minutes}m {uptime.Seconds}s";
+        return $"{uptime.Seconds}s";
+    }
+
     public static string FormatLastPlayed(DateTimeOffset? lastPlayedUtc, DateTimeOffset? referenceLocal = null)
     {
         if (!lastPlayedUtc.HasValue)

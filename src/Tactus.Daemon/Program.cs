@@ -54,7 +54,7 @@ internal static unsafe class Program
             {
                 try
                 {
-                    matcher.Reload();
+                    matcher.Reload(tracker.GetActiveGameIds());
                 }
                 catch (Exception ex)
                 {
@@ -69,8 +69,11 @@ internal static unsafe class Program
                     if (tracker.IsSuspended)
                         return;
 
+                    var beforeCount = tracker.ActiveSessionCount;
                     var activeGameIds = scanner.ScanActiveGames(matcher);
                     tracker.ProcessTick(activeGameIds);
+                    if (matcher.HasPreservedPausedRules && tracker.ActiveSessionCount < beforeCount)
+                        matcher.Reload(tracker.GetActiveGameIds());
                 }
                 catch (Exception ex)
                 {
@@ -83,6 +86,8 @@ internal static unsafe class Program
                 try
                 {
                     tracker.OnSystemSuspend();
+                    if (matcher.HasPreservedPausedRules)
+                        matcher.Reload();
                 }
                 catch (Exception ex)
                 {

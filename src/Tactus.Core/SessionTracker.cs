@@ -31,6 +31,10 @@ public sealed class SessionTracker
 
     public int ActiveSessionCount => _activeSessions.Count;
     public bool IsSuspended { get; private set; }
+    public IReadOnlySet<long> GetActiveGameIds() =>
+        _activeSessions.Count == 0 ? EmptyGameIds : new HashSet<long>(_activeSessions.Keys);
+
+    private static readonly HashSet<long> EmptyGameIds = [];
 
     public void ProcessTick(IReadOnlySet<long> activeGameIds)
     {

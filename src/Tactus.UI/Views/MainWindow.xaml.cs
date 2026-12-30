@@ -29,6 +29,11 @@ public partial class MainWindow : Window
         await _viewModel.InitializeAsync(_autoStartDaemon);
     }
 
+    private void Window_Closed(object? sender, EventArgs e)
+    {
+        _viewModel.StopLiveTimer();
+    }
+
     private void Window_StateChanged(object sender, EventArgs e)
     {
         UpdateMaximizedChromePadding();
@@ -135,6 +140,15 @@ public partial class MainWindow : Window
             await _viewModel.ChangeIconAsync(dialog.FileName);
     }
 
+    private void Diagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new DiagnosticsDialog(_viewModel.Database, _viewModel.DaemonBridge)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
+    }
+
     private async void LogManualSession_Click(object sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedGameItem is null)
@@ -147,6 +161,25 @@ public partial class MainWindow : Window
 
         if (dialog.ShowDialog() == true)
             await _viewModel.AddManualSessionAsync(dialog.ResultStartedAt, dialog.ResultDurationSeconds);
+    }
+
+    private async void EditSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedGameItem is null ||
+            sender is not FrameworkElement { DataContext: SessionItemViewModel session } ||
+            session.IsOpen)
+            return;
+
+        var dialog = new EditSessionDialog(
+            _viewModel.SelectedGameItem.DisplayName,
+            session.StartedText,
+            session.DurationSeconds)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() == true)
+            await _viewModel.EditSessionDurationAsync(session, dialog.ResultDurationSeconds);
     }
 
     private async void DeleteSession_Click(object sender, RoutedEventArgs e)

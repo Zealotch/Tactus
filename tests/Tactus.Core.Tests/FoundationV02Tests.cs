@@ -65,7 +65,7 @@ public sealed class FoundationV02Tests
             db.Initialize();
             db.Initialize(); // Idempotent re-run check
 
-            Assert.Equal(2, db.GetSchemaVersion());
+            Assert.Equal(TactusDb.CurrentSchemaVersion, db.GetSchemaVersion());
 
             var legacyGame = db.GetGameById(1);
             Assert.NotNull(legacyGame);

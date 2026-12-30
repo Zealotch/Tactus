@@ -114,12 +114,12 @@ public sealed class BackupService
                     INSERT INTO Games (
                         Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                         ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                        InstallSizeBytes, InstallSizeUpdatedAtUtc
+                        InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused
                     )
                     VALUES (
                         @id, @displayName, @exePath, @exeName, @titleRegex, @developer,
                         @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
-                        @installSizeBytes, @installSizeUpdatedAt
+                        @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused
                     );
                     """;
                 insertGame.Parameters.AddWithValue("@id", game.Id);
