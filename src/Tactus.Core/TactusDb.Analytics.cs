@@ -2027,7 +2027,7 @@ public sealed partial class TactusDb
                 {
                     Id = id,
                     Title = title,
-                    Reason = $"{Math.Round(peakBucket.SharePercent):0}% playtime between {rangeLabel}",
+                    Reason = $"{Math.Round(peakBucket.SharePercent).ToString("0", CultureInfo.InvariantCulture)}% playtime between {rangeLabel}",
                     Category = "Tempo"
                 });
             }
@@ -2072,7 +2072,7 @@ public sealed partial class TactusDb
                 {
                     Id = "weekend-warrior",
                     Title = "Weekend Warrior",
-                    Reason = $"{Math.Round(weekendShare):0}% playtime logged on Sat–Sun",
+                    Reason = $"{Math.Round(weekendShare).ToString("0", CultureInfo.InvariantCulture)}% playtime logged on Sat–Sun",
                     Category = "Tempo"
                 });
             }
@@ -2126,7 +2126,7 @@ public sealed partial class TactusDb
             {
                 Id = "deep-diver",
                 Title = "Deep Diver",
-                Reason = $"{topGame.DisplayName} leads with {Math.Round(topGame.SharePercent):0}% of playtime",
+                Reason = $"{topGame.DisplayName} leads with {Math.Round(topGame.SharePercent).ToString("0", CultureInfo.InvariantCulture)}% of playtime",
                 Category = "Focus"
             });
         }

@@ -3,12 +3,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Threading;
 
 namespace Tactus.UI.Helpers;
 
 public static class IsoDatePickerBehavior
 {
+    private static readonly XmlLanguage GregorianLanguage = XmlLanguage.GetLanguage("en-US");
+
     public static readonly DependencyProperty IsEnabledProperty =
         DependencyProperty.RegisterAttached(
             "IsEnabled",
@@ -26,10 +29,14 @@ public static class IsoDatePickerBehavior
 
         if ((bool)e.NewValue)
         {
+            // Force Gregorian calendar semantics on WPF's internal DatePicker parsing so
+            // non-Gregorian locales (e.g., th-TH Buddhist calendar) never shift years by 543.
+            dp.Language = GregorianLanguage;
             dp.Loaded += OnLoaded;
             dp.SelectedDateChanged += OnSelectedDateChanged;
             dp.CalendarClosed += OnCalendarClosed;
             dp.DateValidationError += OnDateValidationError;
+            dp.PreviewLostKeyboardFocus += OnPreviewLostKeyboardFocus;
             dp.LostKeyboardFocus += OnLostKeyboardFocus;
             dp.PreviewKeyDown += OnPreviewKeyDown;
         }
@@ -39,6 +46,7 @@ public static class IsoDatePickerBehavior
             dp.SelectedDateChanged -= OnSelectedDateChanged;
             dp.CalendarClosed -= OnCalendarClosed;
             dp.DateValidationError -= OnDateValidationError;
+            dp.PreviewLostKeyboardFocus -= OnPreviewLostKeyboardFocus;
             dp.LostKeyboardFocus -= OnLostKeyboardFocus;
             dp.PreviewKeyDown -= OnPreviewKeyDown;
         }
@@ -62,6 +70,15 @@ public static class IsoDatePickerBehavior
             ScheduleFormat(dp);
     }
 
+    private static void OnPreviewLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is DatePicker dp)
+        {
+            if (TryCommitIsoText(dp))
+                FormatImmediate(dp);
+        }
+    }
+
     private static void OnLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         if (sender is DatePicker dp && !dp.IsKeyboardFocusWithin)
@@ -77,6 +94,7 @@ public static class IsoDatePickerBehavior
         {
             if (TryCommitIsoText(dp))
             {
+                FormatImmediate(dp);
                 ScheduleFormat(dp);
                 e.Handled = true;
             }
@@ -88,14 +106,14 @@ public static class IsoDatePickerBehavior
         if (sender is not DatePicker dp)
             return;
 
-        if (DateTime.TryParseExact(
+        if (DateOnly.TryParseExact(
             e.Text?.Trim(),
             "yyyy-MM-dd",
             CultureInfo.InvariantCulture,
             DateTimeStyles.None,
             out var parsed))
         {
-            dp.SelectedDate = parsed;
+            dp.SelectedDate = parsed.ToDateTime(TimeOnly.MinValue);
             e.ThrowException = false;
             ScheduleFormat(dp);
         }
@@ -111,14 +129,29 @@ public static class IsoDatePickerBehavior
         if (string.IsNullOrEmpty(raw))
             return false;
 
-        if (DateTime.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        if (DateOnly.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
         {
-            if (dp.SelectedDate?.Date != parsed.Date)
-                dp.SelectedDate = parsed;
+            var dt = parsed.ToDateTime(TimeOnly.MinValue);
+            if (dp.SelectedDate?.Date != dt.Date)
+                dp.SelectedDate = dt;
             return true;
         }
 
         return false;
+    }
+
+    private static void FormatImmediate(DatePicker dp)
+    {
+        dp.ApplyTemplate();
+        if (dp.Template?.FindName("PART_TextBox", dp) is not DatePickerTextBox tb)
+            return;
+
+        if (dp.SelectedDate is { } dt)
+        {
+            var iso = dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (!string.Equals(tb.Text, iso, StringComparison.Ordinal))
+                tb.Text = iso;
+        }
     }
 
     private static void ScheduleFormat(DatePicker dp)
@@ -128,16 +161,7 @@ public static class IsoDatePickerBehavior
             if (!dp.IsLoaded)
                 return;
 
-            dp.ApplyTemplate();
-            if (dp.Template?.FindName("PART_TextBox", dp) is not DatePickerTextBox tb)
-                return;
-
-            if (dp.SelectedDate is { } dt)
-            {
-                var iso = dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                if (!string.Equals(tb.Text, iso, StringComparison.Ordinal))
-                    tb.Text = iso;
-            }
+            FormatImmediate(dp);
         });
     }
 }

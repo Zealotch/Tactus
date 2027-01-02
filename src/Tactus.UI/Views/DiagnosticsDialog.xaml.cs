@@ -130,14 +130,14 @@ public partial class DiagnosticsDialog : Window
         var sb = new StringBuilder();
         sb.AppendLine("Tactus Diagnostics Report");
         sb.AppendLine($"App Version: {appVersion}");
-        sb.AppendLine($"Generated: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
+        sb.AppendLine($"Generated: {DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)}");
         sb.AppendLine();
         sb.AppendLine("[Daemon]");
         sb.AppendLine($"Status: {(runtime.IsRunning ? "Live" : "Stopped")}");
         sb.AppendLine($"Tracking State: {(globalPaused ? "Paused (Global)" : "Active")}");
         sb.AppendLine($"Tracking Overlay: {overlaySummary}");
         sb.AppendLine($"PID: {(runtime.ProcessId.HasValue ? runtime.ProcessId.Value.ToString(CultureInfo.InvariantCulture) : "N/A")}");
-        sb.AppendLine($"Private Memory: {(runtime.PrivateMemoryBytes.HasValue ? $"{runtime.PrivateMemoryBytes.Value / (1024.0 * 1024.0):0.00} MB" : "N/A")}");
+        sb.AppendLine($"Private Memory: {(runtime.PrivateMemoryBytes.HasValue ? $"{(runtime.PrivateMemoryBytes.Value / (1024.0 * 1024.0)).ToString("0.00", CultureInfo.InvariantCulture)} MB" : "N/A")}");
         sb.AppendLine($"Uptime: {(runtime.Uptime.HasValue ? Formatters.FormatUptime(runtime.Uptime.Value) : "N/A")}");
         sb.AppendLine($"Windows Startup: {(runtime.IsWindowsStartupEnabled ? "Enabled" : "Disabled")}");
         sb.AppendLine();

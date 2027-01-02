@@ -179,30 +179,51 @@ public sealed partial class TactusDb
         if (sessionIds.Count == 0)
             return map;
 
-        var idList = string.Join(",", sessionIds);
-        using var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = $"""
-            SELECT Id, FilePath, RootFolder, FileSizeBytes, LastWriteUtc, CapturedUtc, MatchedGameId, MatchedSessionId
-            FROM ScreenshotCache
-            WHERE MatchedSessionId IN ({idList})
-            ORDER BY CapturedUtc ASC, Id ASC;
-            """;
-
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
+        const int chunkSize = 500;
+        var distinctIds = new List<long>(sessionIds.Count);
+        var seen = new HashSet<long>();
+        foreach (var id in sessionIds)
         {
-            var item = ReadCachedScreenshot(reader);
-            if (!item.MatchedSessionId.HasValue)
-                continue;
+            if (seen.Add(id))
+                distinctIds.Add(id);
+        }
 
-            if (!map.TryGetValue(item.MatchedSessionId.Value, out var bucket))
+        for (int offset = 0; offset < distinctIds.Count; offset += chunkSize)
+        {
+            int count = Math.Min(chunkSize, distinctIds.Count - offset);
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+
+            var paramNames = new string[count];
+            for (int i = 0; i < count; i++)
             {
-                bucket = [];
-                map[item.MatchedSessionId.Value] = bucket;
+                var name = $"@p{i.ToString(CultureInfo.InvariantCulture)}";
+                paramNames[i] = name;
+                cmd.Parameters.AddWithValue(name, distinctIds[offset + i]);
             }
 
-            bucket.Add(item);
+            cmd.CommandText = $"""
+                SELECT Id, FilePath, RootFolder, FileSizeBytes, LastWriteUtc, CapturedUtc, MatchedGameId, MatchedSessionId
+                FROM ScreenshotCache
+                WHERE MatchedSessionId IN ({string.Join(",", paramNames)})
+                ORDER BY CapturedUtc ASC, Id ASC;
+                """;
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var item = ReadCachedScreenshot(reader);
+                if (!item.MatchedSessionId.HasValue)
+                    continue;
+
+                if (!map.TryGetValue(item.MatchedSessionId.Value, out var bucket))
+                {
+                    bucket = [];
+                    map[item.MatchedSessionId.Value] = bucket;
+                }
+
+                bucket.Add(item);
+            }
         }
 
         return map;
@@ -216,6 +237,42 @@ public sealed partial class TactusDb
     {
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction(deferred: false);
+
+        HashSet<long>? liveGameIds = null;
+        HashSet<long>? liveSessionIds = null;
+        if (upserts.Count > 0 || matchUpdates.Count > 0)
+        {
+            liveGameIds = new HashSet<long>();
+            using (var gCmd = conn.CreateCommand())
+            {
+                gCmd.Transaction = tx;
+                gCmd.CommandText = "SELECT Id FROM Games;";
+                using var reader = gCmd.ExecuteReader();
+                while (reader.Read())
+                    liveGameIds.Add(reader.GetInt64(0));
+            }
+
+            liveSessionIds = new HashSet<long>();
+            using (var sCmd = conn.CreateCommand())
+            {
+                sCmd.Transaction = tx;
+                sCmd.CommandText = "SELECT Id FROM Sessions;";
+                using var reader = sCmd.ExecuteReader();
+                while (reader.Read())
+                    liveSessionIds.Add(reader.GetInt64(0));
+            }
+        }
+
+        (long? GameId, long? SessionId) SanitizeMatchIds(long? gameId, long? sessionId)
+        {
+            if (!gameId.HasValue || liveGameIds is null || !liveGameIds.Contains(gameId.Value))
+                return (null, null);
+
+            if (!sessionId.HasValue || liveSessionIds is null || !liveSessionIds.Contains(sessionId.Value))
+                return (gameId, null);
+
+            return (gameId, sessionId);
+        }
 
         if (deleteIds.Count > 0)
         {
@@ -259,13 +316,14 @@ public sealed partial class TactusDb
 
             foreach (var item in upserts)
             {
+                var (safeGameId, safeSessionId) = SanitizeMatchIds(item.MatchedGameId, item.MatchedSessionId);
                 pFilePath.Value = item.FilePath;
                 pRootFolder.Value = item.RootFolder;
                 pFileSize.Value = item.FileSizeBytes;
                 pLastWrite.Value = FormatUtc(item.LastWriteUtc);
                 pCaptured.Value = FormatUtc(item.CapturedUtc);
-                pGameId.Value = item.MatchedGameId.HasValue ? item.MatchedGameId.Value : DBNull.Value;
-                pSessionId.Value = item.MatchedSessionId.HasValue ? item.MatchedSessionId.Value : DBNull.Value;
+                pGameId.Value = safeGameId.HasValue ? safeGameId.Value : DBNull.Value;
+                pSessionId.Value = safeSessionId.HasValue ? safeSessionId.Value : DBNull.Value;
                 upsertCmd.ExecuteNonQuery();
             }
         }
@@ -286,9 +344,10 @@ public sealed partial class TactusDb
 
             foreach (var (id, matchedGameId, matchedSessionId) in matchUpdates)
             {
+                var (safeGameId, safeSessionId) = SanitizeMatchIds(matchedGameId, matchedSessionId);
                 pId.Value = id;
-                pGameId.Value = matchedGameId.HasValue ? matchedGameId.Value : DBNull.Value;
-                pSessionId.Value = matchedSessionId.HasValue ? matchedSessionId.Value : DBNull.Value;
+                pGameId.Value = safeGameId.HasValue ? safeGameId.Value : DBNull.Value;
+                pSessionId.Value = safeSessionId.HasValue ? safeSessionId.Value : DBNull.Value;
                 updCmd.ExecuteNonQuery();
             }
         }

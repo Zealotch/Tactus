@@ -148,7 +148,7 @@ public sealed class ExportService
         sb.AppendLine($"- **Peak Day:** {peakDayText}");
 
         var peakHourText = recap.PeakHour.HasValue
-            ? $"{recap.PeakHour.Value:D2}:00–{recap.PeakHour.Value:D2}:59"
+            ? $"{recap.PeakHour.Value.ToString("D2", CultureInfo.InvariantCulture)}:00–{recap.PeakHour.Value.ToString("D2", CultureInfo.InvariantCulture)}:59"
             : "—";
         sb.AppendLine($"- **Peak Hour:** {peakHourText}");
         sb.AppendLine();

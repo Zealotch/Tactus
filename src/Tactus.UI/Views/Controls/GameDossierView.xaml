@@ -764,9 +764,9 @@
 
                 <Grid Margin="26,14,26,28">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.22*" />
-                        <ColumnDefinition Width="18" />
-                        <ColumnDefinition Width="0.78*" MinWidth="270" />
+                        <ColumnDefinition Width="1.28*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="0.72*" MinWidth="250" />
                     </Grid.ColumnDefinitions>
 
                     <Grid Grid.Column="0" VerticalAlignment="Top">
@@ -901,8 +901,7 @@
                                 Background="{StaticResource BgSurfaceBrush}"
                                 BorderBrush="{StaticResource BorderSubtleBrush}"
                                 BorderThickness="1"
-                                CornerRadius="6"
-                                ClipToBounds="True">
+                                CornerRadius="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -915,13 +914,13 @@
                                         BorderBrush="#242428"
                                         BorderThickness="0,0,0,1"
                                         CornerRadius="5,5,0,0"
-                                        Padding="10,0,10,0">
+                                        Padding="8,0,8,0">
                                     <Grid VerticalAlignment="Center">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="206" />
-                                            <ColumnDefinition Width="*" MinWidth="104" />
-                                            <ColumnDefinition Width="102" />
-                                            <ColumnDefinition Width="124" />
+                                            <ColumnDefinition Width="1.35*" MinWidth="136" />
+                                            <ColumnDefinition Width="0.95*" MinWidth="82" />
+                                            <ColumnDefinition Width="82" />
+                                            <ColumnDefinition Width="96" />
                                         </Grid.ColumnDefinitions>
 
                                         <TextBlock Grid.Column="0"
@@ -963,7 +962,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Border x:Name="SessionRowBorder"
-                                                            Padding="10,7,10,7"
+                                                            Padding="8,7,8,7"
                                                             BorderBrush="#1F1F1C"
                                                             BorderThickness="0,0,0,1">
                                                         <Border.Style>
@@ -979,10 +978,10 @@
                                                         <StackPanel>
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="206" />
-                                                                    <ColumnDefinition Width="*" MinWidth="104" />
-                                                                    <ColumnDefinition Width="102" />
-                                                                    <ColumnDefinition Width="124" />
+                                                                    <ColumnDefinition Width="1.35*" MinWidth="136" />
+                                                                    <ColumnDefinition Width="0.95*" MinWidth="82" />
+                                                                    <ColumnDefinition Width="82" />
+                                                                    <ColumnDefinition Width="96" />
                                                                 </Grid.ColumnDefinitions>
 
                                                                 <TextBlock Grid.Column="0"

@@ -3364,7 +3364,7 @@
                         <ColumnDefinition Width="0.75*" />
                     </Grid.ColumnDefinitions>
 
-                    <Grid Grid.Column="0">
+                    <Grid Grid.Column="0" VerticalAlignment="Top">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
@@ -3557,11 +3557,15 @@
                                 BorderBrush="{StaticResource BorderSubtleBrush}"
                                 BorderThickness="1"
                                 CornerRadius="6"
-                                Padding="0,4">
+                                Padding="0,4"
+                                MaxHeight="590"
+                                VerticalAlignment="Top">
                             <Grid>
-                                <ItemsControl ItemsSource="{Binding SelectedCalendarDaySessions}"
-                                              VerticalAlignment="Top"
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
                                               Visibility="{Binding HasSelectedCalendarDaySessions, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl ItemsSource="{Binding SelectedCalendarDaySessions}"
+                                              VerticalAlignment="Top">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="Transparent"
@@ -3749,7 +3753,7 @@
                                                                                VerticalAlignment="Center"
                                                                                RenderOptions.BitmapScalingMode="HighQuality"
                                                                                Visibility="{Binding HasRepresentativeThumbnail, Converter={StaticResource BoolToVis}}" />
-                                                                        <TextBlock Text="Loading capture..."
+                                                                        <TextBlock Text="{Binding ThumbnailPlaceholderText}"
                                                                                    FontFamily="{StaticResource FontMono}"
                                                                                    FontSize="10"
                                                                                    Foreground="{StaticResource TextMutedBrush}"
@@ -3796,6 +3800,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                                </ScrollViewer>
 
                                 <StackPanel HorizontalAlignment="Center"
                                             VerticalAlignment="Center"

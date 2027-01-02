@@ -59,6 +59,13 @@ public sealed class AsyncRelayCommand : ICommand
         {
             await _execute(parameter);
         }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (!App.IsFatalException(ex))
+        {
+            App.LogUiException("AsyncRelayCommand", ex);
+        }
         finally
         {
             _isRunning = false;

@@ -17,6 +17,8 @@ public sealed class BackupService
     private readonly TactusDb _db;
     private readonly ISystemClock _systemClock;
 
+    internal Action? AfterSwapBeforeInitializeForTesting { get; set; }
+
     public BackupService(TactusDb db, ISystemClock? systemClock = null)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
@@ -370,7 +372,7 @@ public sealed class BackupService
         }
     }
 
-    public void ExportCompleteBackupZip(string destinationZipPath, string dataDirectory, string appVersion = "0.7.0-dev")
+    public void ExportCompleteBackupZip(string destinationZipPath, string dataDirectory, string appVersion = TactusAppVersion.Fallback)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationZipPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
@@ -416,7 +418,7 @@ public sealed class BackupService
                 var manifest = new CompleteBackupManifest
                 {
                     FormatVersion = 1,
-                    AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.0.0" : appVersion.Trim(),
+                    AppVersion = string.IsNullOrWhiteSpace(appVersion) ? TactusAppVersion.Current : appVersion.Trim(),
                     SchemaVersion = TactusDb.CurrentSchemaVersion,
                     CreatedAtUtc = _systemClock.UtcNow.ToUniversalTime(),
                     IconCount = iconCount
@@ -492,7 +494,7 @@ public sealed class BackupService
             ValidateSqliteDatabaseFile(stagedDbPath);
 
             var safetyBackupPath = CreatePreRestoreSafetyBackup(fullDataDir);
-            ReplaceLiveDatabaseFromFile(stagedDbPath);
+            ReplaceLiveDatabaseFromFileWithRollback(stagedDbPath, safetyBackupPath);
 
             int restoredIcons = 0;
             var stagedIconsDir = Path.Combine(stagingDir, DataPaths.IconsFolderName);
@@ -570,18 +572,10 @@ public sealed class BackupService
         if (!File.Exists(fullPath))
             return new BackupValidationResult(false, 0, 0, 0, "Backup file does not exist.");
 
-        var connStr = new SqliteConnectionStringBuilder
-        {
-            DataSource = fullPath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Pooling = false
-        }.ToString();
-
         SqliteConnection? conn = null;
         try
         {
-            conn = new SqliteConnection(connStr);
-            conn.Open();
+            conn = OpenReadOnlyValidationConnection(fullPath);
 
             using (var checkCmd = conn.CreateCommand())
             {
@@ -612,8 +606,22 @@ public sealed class BackupService
             if (!tables.Contains("Games") || !tables.Contains("Sessions"))
                 return new BackupValidationResult(false, version, 0, 0, "Backup database is missing required Tactus tables (Games, Sessions).");
 
+            if (version >= 4 && !tables.Contains("GameRules"))
+                return new BackupValidationResult(false, version, 0, 0, "Backup database is missing required GameRules table.");
+
             if (version >= 7 && !tables.Contains("AppSettings"))
                 return new BackupValidationResult(false, version, 0, 0, "Backup database is missing required AppSettings table.");
+
+            if (version >= 9 &&
+                (!tables.Contains("ScreenshotCache") || !tables.Contains("TierLists") || !tables.Contains("TierListEntries")))
+            {
+                return new BackupValidationResult(
+                    false,
+                    version,
+                    0,
+                    0,
+                    "Backup database is missing required v9 tables (ScreenshotCache, TierLists, TierListEntries).");
+            }
 
             int gameCount;
             using (var gCmd = conn.CreateCommand())
@@ -680,6 +688,59 @@ public sealed class BackupService
         };
     }
 
+    private static SqliteConnection OpenReadOnlyValidationConnection(string fullPath)
+    {
+        var standardConnStr = new SqliteConnectionStringBuilder
+        {
+            DataSource = fullPath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false
+        }.ToString();
+
+        var conn = new SqliteConnection(standardConnStr);
+        try
+        {
+            conn.Open();
+            using var probe = conn.CreateCommand();
+            probe.CommandText = "PRAGMA schema_version;";
+            probe.ExecuteScalar();
+            return conn;
+        }
+        catch (SqliteException)
+        {
+            try
+            {
+                conn.Close();
+                SqliteConnection.ClearPool(conn);
+                conn.Dispose();
+            }
+            catch
+            {
+            }
+
+            // Fallback for read-only media / FileAttributes.ReadOnly files that still carry a WAL header flag.
+            var uriSource = $"{new Uri(fullPath).AbsoluteUri}?immutable=1";
+            var immutableConnStr = new SqliteConnectionStringBuilder
+            {
+                DataSource = uriSource,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString();
+
+            var immutableConn = new SqliteConnection(immutableConnStr);
+            try
+            {
+                immutableConn.Open();
+                return immutableConn;
+            }
+            catch
+            {
+                immutableConn.Dispose();
+                throw;
+            }
+        }
+    }
+
     private void CreateConsistentSqliteSnapshot(string destinationDbPath)
     {
         using var sourceConn = _db.OpenConnection();
@@ -690,9 +751,18 @@ public sealed class BackupService
             Pooling = false
         }.ToString();
 
-        using var destConn = new SqliteConnection(destConnStr);
-        destConn.Open();
-        sourceConn.BackupDatabase(destConn);
+        using (var destConn = new SqliteConnection(destConnStr))
+        {
+            destConn.Open();
+            sourceConn.BackupDatabase(destConn);
+
+            using var journalCmd = destConn.CreateCommand();
+            journalCmd.CommandText = "PRAGMA journal_mode=DELETE;";
+            journalCmd.ExecuteNonQuery();
+        }
+
+        TryDeleteTempFile($"{destinationDbPath}-wal");
+        TryDeleteTempFile($"{destinationDbPath}-shm");
     }
 
     private string? CreatePreRestoreSafetyBackup(string fullDataDir)
@@ -700,6 +770,7 @@ public sealed class BackupService
         if (!File.Exists(_db.DatabasePath))
             return null;
 
+        string? tempSafety = null;
         try
         {
             var backupsDir = Path.Combine(fullDataDir, DataPaths.BackupsFolderName);
@@ -709,53 +780,98 @@ public sealed class BackupService
             if (File.Exists(safetyPath))
                 safetyPath = Path.Combine(backupsDir, $"tactus-pre-restore-{stamp}-{Guid.NewGuid().ToString("N")[..6]}.db");
 
-            var tempSafety = $"{safetyPath}.{Guid.NewGuid():N}.tmp";
+            tempSafety = $"{safetyPath}.{Guid.NewGuid():N}.tmp";
             CreateConsistentSqliteSnapshot(tempSafety);
             File.Move(tempSafety, safetyPath);
+            tempSafety = null;
             return safetyPath;
         }
-        catch
+        catch (Exception ex)
         {
-            return null;
+            if (tempSafety is not null)
+                TryDeleteTempFile(tempSafety);
+
+            throw new InvalidOperationException(
+                $"Failed to create mandatory pre-restore safety backup before modifying the live database: {ex.Message}",
+                ex);
         }
     }
 
-    private void ReplaceLiveDatabaseFromFile(string sourceDbPath) =>
-        ReplaceLiveDatabaseFromFileWithRollback(sourceDbPath, safetyBackupPath: null);
-
-    private void ReplaceLiveDatabaseFromFileWithRollback(string sourceDbPath, string? safetyBackupPath)
+    internal void ReplaceLiveDatabaseFromFileWithRollback(string sourceDbPath, string? safetyBackupPath)
     {
         SqliteConnection.ClearAllPools();
-        TryDeleteTempFile($"{_db.DatabasePath}-wal");
-        TryDeleteTempFile($"{_db.DatabasePath}-shm");
+        DeleteSidecarStrictOrThrow($"{_db.DatabasePath}-wal");
+        DeleteSidecarStrictOrThrow($"{_db.DatabasePath}-shm");
 
         var targetDir = Path.GetDirectoryName(_db.DatabasePath);
         if (!string.IsNullOrEmpty(targetDir))
             Directory.CreateDirectory(targetDir);
 
+        var stagedSwapPath = $"{_db.DatabasePath}.{Guid.NewGuid():N}.restore.tmp";
+
         try
         {
-            File.Copy(sourceDbPath, _db.DatabasePath, overwrite: true);
+            File.Copy(sourceDbPath, stagedSwapPath, overwrite: true);
+            if (File.Exists(_db.DatabasePath))
+                File.Replace(stagedSwapPath, _db.DatabasePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            else
+                File.Move(stagedSwapPath, _db.DatabasePath);
+
+            stagedSwapPath = string.Empty;
+
+            AfterSwapBeforeInitializeForTesting?.Invoke();
             _db.Initialize();
         }
         catch
         {
+            if (!string.IsNullOrEmpty(stagedSwapPath))
+                TryDeleteTempFile(stagedSwapPath);
+
             if (!string.IsNullOrWhiteSpace(safetyBackupPath) && File.Exists(safetyBackupPath))
             {
+                var rollbackStage = $"{_db.DatabasePath}.{Guid.NewGuid():N}.rollback.tmp";
                 try
                 {
                     SqliteConnection.ClearAllPools();
                     TryDeleteTempFile($"{_db.DatabasePath}-wal");
                     TryDeleteTempFile($"{_db.DatabasePath}-shm");
-                    File.Copy(safetyBackupPath, _db.DatabasePath, overwrite: true);
+                    File.Copy(safetyBackupPath, rollbackStage, overwrite: true);
+                    if (File.Exists(_db.DatabasePath))
+                        File.Replace(rollbackStage, _db.DatabasePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                    else
+                        File.Move(rollbackStage, _db.DatabasePath);
                     _db.Initialize();
                 }
                 catch
                 {
+                    TryDeleteTempFile(rollbackStage);
                 }
             }
 
             throw;
+        }
+    }
+
+    private static void DeleteSidecarStrictOrThrow(string sidecarPath)
+    {
+        if (!File.Exists(sidecarPath))
+            return;
+
+        try
+        {
+            File.Delete(sidecarPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(
+                $"Cannot remove active SQLite sidecar '{Path.GetFileName(sidecarPath)}' before restore. Close any process holding the database and retry.",
+                ex);
+        }
+
+        if (File.Exists(sidecarPath))
+        {
+            throw new IOException(
+                $"SQLite sidecar '{Path.GetFileName(sidecarPath)}' still exists after deletion; aborting restore to prevent WAL corruption.");
         }
     }
 

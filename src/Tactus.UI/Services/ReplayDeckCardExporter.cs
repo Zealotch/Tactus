@@ -434,7 +434,7 @@ public sealed class ReplayDeckCardExporter
         });
         heroRight.Children.Add(new TextBlock
         {
-            Text = $"{Math.Round(hero.SharePercent):0}% OF PERIOD  •  {hero.SessionCount} {(hero.SessionCount == 1 ? "SESSION" : "SESSIONS")}",
+            Text = $"{Math.Round(hero.SharePercent).ToString("0", CultureInfo.InvariantCulture)}% OF PERIOD  •  {hero.SessionCount.ToString(CultureInfo.InvariantCulture)} {(hero.SessionCount == 1 ? "SESSION" : "SESSIONS")}",
             FontFamily = MonoFont,
             FontSize = 10.5,
             Foreground = TextSecondaryBrush,
@@ -581,7 +581,7 @@ public sealed class ReplayDeckCardExporter
         });
         titleStack.Children.Add(new TextBlock
         {
-            Text = $"{entry.SessionCount} {(entry.SessionCount == 1 ? "session" : "sessions")} • {Math.Round(entry.SharePercent):0}%",
+            Text = $"{entry.SessionCount.ToString(CultureInfo.InvariantCulture)} {(entry.SessionCount == 1 ? "session" : "sessions")} • {Math.Round(entry.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%",
             FontFamily = MonoFont,
             FontSize = 10,
             Foreground = TextMutedBrush,
@@ -711,7 +711,7 @@ public sealed class ReplayDeckCardExporter
                 margin: new Thickness(0, 10, 0, 9)));
 
             var bottomRow = new DockPanel();
-            var shareStr = bucket.SharePercent <= 0 ? "0%" : (bucket.SharePercent < 0.5 ? "<1%" : $"{Math.Round(bucket.SharePercent):0}%");
+            var shareStr = bucket.SharePercent <= 0 ? "0%" : (bucket.SharePercent < 0.5 ? "<1%" : $"{Math.Round(bucket.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%");
             var statsRight = new TextBlock
             {
                 Text = $"{shareStr}  •  {bucket.SessionCount} {(bucket.SessionCount == 1 ? "session" : "sessions")}",
@@ -1167,7 +1167,7 @@ public sealed class ReplayDeckCardExporter
                 var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
                 var pct = new TextBlock
                 {
-                    Text = $"{Math.Round(seg.SharePercent):0}%",
+                    Text = $"{Math.Round(seg.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%",
                     FontFamily = MonoFont,
                     FontSize = 11,
                     FontWeight = FontWeights.SemiBold,
@@ -1294,7 +1294,7 @@ public sealed class ReplayDeckCardExporter
             });
             nameStack.Children.Add(new TextBlock
             {
-                Text = $"{g.SessionCount} {(g.SessionCount == 1 ? "session" : "sessions")} • {Math.Round(g.SharePercent):0}%",
+                Text = $"{g.SessionCount.ToString(CultureInfo.InvariantCulture)} {(g.SessionCount == 1 ? "session" : "sessions")} • {Math.Round(g.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%",
                 FontFamily = MonoFont,
                 FontSize = 10,
                 Foreground = TextMutedBrush

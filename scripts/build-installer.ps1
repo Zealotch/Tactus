@@ -18,7 +18,7 @@ $rawVersion = if (-not [string]::IsNullOrWhiteSpace($VersionOverride)) {
 }
 $appVersion = $rawVersion.TrimStart('v', 'V')
 
-$numericVersion = if ($propsXml.Project.PropertyGroup.FileVersion) {
+$numericVersion = if ([string]::IsNullOrWhiteSpace($VersionOverride) -and $propsXml.Project.PropertyGroup.FileVersion) {
     $propsXml.Project.PropertyGroup.FileVersion.Trim()
 } else {
     $base = ($appVersion -split '-')[0]
@@ -34,7 +34,8 @@ if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 
-dotnet publish (Join-Path $repoRoot "src\Tactus.UI\Tactus.UI.csproj") -c $Configuration -r win-x64 --no-self-contained -o $stageDir
+dotnet publish (Join-Path $repoRoot "src\Tactus.UI\Tactus.UI.csproj") -c $Configuration -r win-x64 --no-self-contained `
+    "-p:Version=$appVersion" "-p:AssemblyVersion=$numericVersion" "-p:FileVersion=$numericVersion" -o $stageDir
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if (-not [string]::IsNullOrWhiteSpace($DaemonAotDir) -and (Test-Path (Join-Path $DaemonAotDir "Tactus.Daemon.exe"))) {
@@ -45,7 +46,8 @@ if (-not [string]::IsNullOrWhiteSpace($DaemonAotDir) -and (Test-Path (Join-Path 
         Copy-Item $aotSqlite.FullName (Join-Path $stageDir "e_sqlite3.dll") -Force
     }
 } else {
-    dotnet publish (Join-Path $repoRoot "src\Tactus.Daemon\Tactus.Daemon.csproj") -c $Configuration -r win-x64 --no-self-contained -o $stageDir
+    dotnet publish (Join-Path $repoRoot "src\Tactus.Daemon\Tactus.Daemon.csproj") -c $Configuration -r win-x64 --no-self-contained `
+        "-p:Version=$appVersion" "-p:AssemblyVersion=$numericVersion" "-p:FileVersion=$numericVersion" -o $stageDir
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 

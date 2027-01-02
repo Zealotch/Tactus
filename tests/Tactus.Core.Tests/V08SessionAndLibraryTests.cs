@@ -253,7 +253,7 @@ public sealed class V08SessionAndLibraryTests
         Assert.Equal("rpg, Story, Open World", mergedTarget.TagsCsv);
         Assert.Contains("Next-gen DX12 run", mergedTarget.Notes);
         Assert.Contains("DX11 playthrough notes", mergedTarget.Notes);
-        Assert.Equal(nowUtc.AddDays(-5), mergedTarget.CompletedAtUtc);
+        Assert.Null(mergedTarget.CompletedAtUtc);
         Assert.Equal(9, mergedTarget.PersonalRating);
 
         Assert.Equal(3, scope.Db.GetSessionsByGameId(targetId).Count);

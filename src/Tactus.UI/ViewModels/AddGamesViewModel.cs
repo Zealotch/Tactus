@@ -576,7 +576,17 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
 
     public async Task RescanWatchedFoldersAsync()
     {
-        var watched = await Task.Run(() => _db.GetWatchedFolders());
+        IReadOnlyList<string> watched;
+        try
+        {
+            watched = await Task.Run(() => _db.GetWatchedFolders());
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not load watched folders: {ex.Message}";
+            return;
+        }
+
         if (watched.Count == 0)
         {
             StatusMessage = "No watched folders configured.";
@@ -724,11 +734,31 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
     public async Task ApplyBrowsedExeAsync(string exePath)
     {
         ManualExePath = exePath;
-        var metadata = await Task.Run(() => _metadataExtractor.Extract(exePath));
-        if (string.IsNullOrWhiteSpace(ManualDisplayName))
-            ManualDisplayName = metadata.DisplayName;
-        if (string.IsNullOrWhiteSpace(ManualDeveloper) && !string.IsNullOrWhiteSpace(metadata.Developer))
-            ManualDeveloper = metadata.Developer;
+        try
+        {
+            var metadata = await Task.Run(() => _metadataExtractor.Extract(exePath));
+            if (string.IsNullOrWhiteSpace(ManualDisplayName))
+                ManualDisplayName = metadata.DisplayName;
+            if (string.IsNullOrWhiteSpace(ManualDeveloper) && !string.IsNullOrWhiteSpace(metadata.Developer))
+                ManualDeveloper = metadata.Developer;
+        }
+        catch (Exception ex)
+        {
+            if (string.IsNullOrWhiteSpace(ManualDisplayName))
+            {
+                try
+                {
+                    var fallbackName = Path.GetFileNameWithoutExtension(exePath);
+                    if (!string.IsNullOrWhiteSpace(fallbackName))
+                        ManualDisplayName = fallbackName;
+                }
+                catch
+                {
+                }
+            }
+
+            StatusMessage = $"Could not read executable metadata: {ex.Message}";
+        }
     }
 
     public void ApplyBrowsedFolder(string folderPath)

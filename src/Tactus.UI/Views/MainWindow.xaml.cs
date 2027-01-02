@@ -1331,7 +1331,7 @@ public partial class MainWindow : Window
         {
             Title = "Save Rating Tiers (PNG)",
             Filter = "PNG Image (*.png)|*.png",
-            FileName = $"Tactus-Rating-Tiers-{DateTime.Now:yyyy-MM-dd}.png"
+            FileName = $"Tactus-Rating-Tiers-{DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}.png"
         };
 
         if (dialog.ShowDialog(this) == true)

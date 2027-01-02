@@ -39,6 +39,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private readonly Action _onToggleSessionEndOverlay;
     private readonly Action<bool> _onTestOverlay;
     private readonly Action<long> _onDiscardActiveSession;
+    private readonly Action _onDrainPendingOverlays;
     private readonly Action _onSystemSuspend;
     private readonly Action _onSystemResume;
     private readonly Action _onSessionShutdown;
@@ -59,6 +60,8 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private bool _windowDestroyed;
     private bool _disposed;
 
+    public nint Handle => Volatile.Read(ref _hwnd);
+
     public TrayWindowHost(
         string dataDirectory,
         Action onScanTick,
@@ -68,6 +71,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         Action onToggleSessionEndOverlay,
         Action<bool> onTestOverlay,
         Action<long> onDiscardActiveSession,
+        Action onDrainPendingOverlays,
         Action onSystemSuspend,
         Action onSystemResume,
         Action onSessionShutdown,
@@ -82,6 +86,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         _onToggleSessionEndOverlay = onToggleSessionEndOverlay;
         _onTestOverlay = onTestOverlay;
         _onDiscardActiveSession = onDiscardActiveSession;
+        _onDrainPendingOverlays = onDrainPendingOverlays;
         _onSystemSuspend = onSystemSuspend;
         _onSystemResume = onSystemResume;
         _onSessionShutdown = onSessionShutdown;
@@ -134,7 +139,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
 
             _activeInstance = this;
 
-            _hwnd = NativeMethods.CreateWindowExW(
+            nint createdHwnd = NativeMethods.CreateWindowExW(
                 NativeMethods.WS_EX_TOOLWINDOW,
                 WindowClassName,
                 "Tactus Playtime Tracker",
@@ -148,8 +153,10 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                 _hInstance,
                 0);
 
-            if (_hwnd == 0)
+            if (createdHwnd == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
+
+            Volatile.Write(ref _hwnd, createdHwnd);
 
             _powerNotifyHandle = NativeMethods.RegisterSuspendResumeNotification(_hwnd, NativeMethods.DEVICE_NOTIFY_WINDOW_HANDLE);
             if (_powerNotifyHandle == 0)
@@ -528,6 +535,9 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                     _onDiscardActiveSession(gameId);
                 return 0;
             }
+            case NativeMethods.WM_TACTUS_SHOW_END_OVERLAY:
+                _onDrainPendingOverlays();
+                return 0;
             case NativeMethods.WM_POWERBROADCAST:
             {
                 if (wParam == NativeMethods.PBT_APMSUSPEND)
@@ -559,6 +569,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
             case NativeMethods.WM_DESTROY:
                 CleanupWindowResources();
                 _windowDestroyed = true;
+                Volatile.Write(ref _hwnd, 0);
                 NativeMethods.PostQuitMessage(0);
                 return 0;
         }
@@ -593,13 +604,14 @@ internal sealed unsafe class TrayWindowHost : IDisposable
 
         CleanupWindowResources();
 
-        if (_hwnd != 0 && !_windowDestroyed)
+        nint hwndToDestroy = Volatile.Read(ref _hwnd);
+        if (hwndToDestroy != 0 && !_windowDestroyed)
         {
-            NativeMethods.DestroyWindow(_hwnd);
+            NativeMethods.DestroyWindow(hwndToDestroy);
             _windowDestroyed = true;
         }
 
-        _hwnd = 0;
+        Volatile.Write(ref _hwnd, 0);
 
         if (_classRegistered)
         {

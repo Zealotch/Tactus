@@ -48,7 +48,9 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
     private const int SmoothingModeAntiAlias = 4;
     private const int TextRenderingHintAntiAliasGridFit = 3;
     private const int InterpolationModeHighQualityBicubic = 7;
-    private const int PixelOffsetModeDefault = 0;
+    private const int PixelOffsetModeHalf = 4;
+    private const int PixelFormat32bppPARGB = 0x000E200B;
+    private const long MaxIconFileBytes = 8 * 1024 * 1024;
     private const int UnitPixel = 2;
     private const int FontStyleRegular = 0;
     private const int FontStyleBold = 1;
@@ -65,6 +67,8 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
     private readonly Action<string, Exception?> _logError;
     private readonly nint _hInstance;
     private nuint _gdiplusToken;
+    private nint _cachedLeftEllipsisFormat;
+    private nint _cachedLeftPlainFormat;
 
     private bool _classRegistered;
     private nint _hwnd;
@@ -99,7 +103,11 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         {
             var input = new NativeMethods.GdiplusStartupInput { GdiplusVersion = 1 };
             if (NativeMethods.GdiplusStartup(out var token, in input, 0) == 0)
+            {
                 _gdiplusToken = token;
+                _cachedLeftEllipsisFormat = CreateTypographicFormat(StringAlignmentNear, ellipsis: true);
+                _cachedLeftPlainFormat = CreateTypographicFormat(StringAlignmentNear, ellipsis: false);
+            }
         }
         catch (Exception ex)
         {
@@ -261,8 +269,6 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         _holdDurationMs = (uint)OverlayCornerHelper.NormalizeDurationSeconds(durationSeconds) * 1000u;
         _progressRemaining = 1.0f;
 
-        LoadIconImage(iconFilePath);
-
         uint exStyle = NativeMethods.WS_EX_TOPMOST
             | NativeMethods.WS_EX_NOACTIVATE
             | NativeMethods.WS_EX_TRANSPARENT
@@ -284,15 +290,14 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             0);
 
         if (_hwnd == 0)
-        {
-            DisposeIconImage();
             return;
-        }
 
         uint resolvedDpi = monitorContext is { Dpi: > 0 } ctx
             ? ctx.Dpi
             : ResolveEffectiveDpiForHwnd(_hwnd);
         _dpiScale = resolvedDpi > 0 ? resolvedDpi / 96.0 : 1.0;
+
+        LoadIconImage(iconFilePath, Scale(28));
 
         _height = Scale(52);
         _width = MeasurePillWidth();
@@ -344,20 +349,75 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             NativeMethods.DestroyWindow(hwnd);
     }
 
-    private void LoadIconImage(string? iconFilePath)
+    private void LoadIconImage(string? iconFilePath, int targetPixelSize)
     {
         DisposeIconImage();
-        if (string.IsNullOrWhiteSpace(iconFilePath) || !File.Exists(iconFilePath))
+        if (string.IsNullOrWhiteSpace(iconFilePath))
             return;
+
+        byte[] bytes;
+        try
+        {
+            var info = new FileInfo(iconFilePath);
+            if (!info.Exists || info.Length <= 0 || info.Length > MaxIconFileBytes)
+                return;
+
+            bytes = File.ReadAllBytes(iconFilePath);
+            if (bytes.Length == 0 || bytes.Length > MaxIconFileBytes)
+                return;
+        }
+        catch
+        {
+            return;
+        }
+
+        nint iStream = 0;
+        nint sourceImg = 0;
+        nint scaledBmp = 0;
+        nint bmpGraphics = 0;
 
         try
         {
-            if (NativeMethods.GdipLoadImageFromFile(iconFilePath, out var img) == 0 && img != 0)
-                _iconImage = img;
+            fixed (byte* pBytes = bytes)
+            {
+                iStream = NativeMethods.SHCreateMemStream(pBytes, (uint)bytes.Length);
+            }
+
+            if (iStream == 0)
+                return;
+
+            if (NativeMethods.GdipLoadImageFromStream(iStream, out sourceImg) != 0 || sourceImg == 0)
+                return;
+
+            int dim = Math.Clamp(targetPixelSize, 16, 128);
+            if (NativeMethods.GdipCreateBitmapFromScan0(dim, dim, 0, PixelFormat32bppPARGB, 0, out scaledBmp) != 0 || scaledBmp == 0)
+                return;
+
+            if (NativeMethods.GdipGetImageGraphicsContext(scaledBmp, out bmpGraphics) != 0 || bmpGraphics == 0)
+                return;
+
+            NativeMethods.GdipSetSmoothingMode(bmpGraphics, SmoothingModeAntiAlias);
+            NativeMethods.GdipSetInterpolationMode(bmpGraphics, InterpolationModeHighQualityBicubic);
+            NativeMethods.GdipSetPixelOffsetMode(bmpGraphics, PixelOffsetModeHalf);
+            NativeMethods.GdipGraphicsClear(bmpGraphics, 0x00000000);
+
+            if (NativeMethods.GdipDrawImageRect(bmpGraphics, sourceImg, 0f, 0f, dim, dim) == 0)
+            {
+                _iconImage = scaledBmp;
+                scaledBmp = 0;
+            }
         }
         catch
         {
             _iconImage = 0;
+        }
+        finally
+        {
+            DeleteIfNonZero(bmpGraphics, NativeMethods.GdipDeleteGraphics);
+            DeleteIfNonZero(scaledBmp, NativeMethods.GdipDisposeImage);
+            DeleteIfNonZero(sourceImg, NativeMethods.GdipDisposeImage);
+            if (iStream != 0)
+                Marshal.Release(iStream);
         }
     }
 
@@ -492,7 +552,6 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         nint subFont = 0;
         nint totalFont = 0;
         nint shotFont = 0;
-        nint format = 0;
 
         try
         {
@@ -503,14 +562,12 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             NativeMethods.GdipSetTextRenderingHint(graphics, TextRenderingHintAntiAliasGridFit);
 
             CreatePillFonts(out titleFamily, out monoFamily, out titleFont, out subFont, out totalFont, out shotFont);
-            format = CreateTypographicFormat(StringAlignmentNear, ellipsis: false);
 
-            var metrics = ComputeLayoutMetrics(graphics, titleFont, subFont, totalFont, shotFont, format);
+            var metrics = ComputeLayoutMetrics(graphics, titleFont, subFont, totalFont, shotFont, _cachedLeftPlainFormat);
             return metrics.TotalPillWidth;
         }
         finally
         {
-            DeleteIfNonZero(format, NativeMethods.GdipDeleteStringFormat);
             DeleteIfNonZero(shotFont, NativeMethods.GdipDeleteFont);
             DeleteIfNonZero(totalFont, NativeMethods.GdipDeleteFont);
             DeleteIfNonZero(subFont, NativeMethods.GdipDeleteFont);
@@ -591,7 +648,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             NativeMethods.GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
             NativeMethods.GdipSetTextRenderingHint(graphics, TextRenderingHintAntiAliasGridFit);
             NativeMethods.GdipSetInterpolationMode(graphics, InterpolationModeHighQualityBicubic);
-            NativeMethods.GdipSetPixelOffsetMode(graphics, PixelOffsetModeDefault);
+            NativeMethods.GdipSetPixelOffsetMode(graphics, PixelOffsetModeHalf);
             NativeMethods.GdipGraphicsClear(graphics, 0x00000000);
 
             DrawPillContents(graphics);
@@ -655,8 +712,6 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         nint subFont = 0;
         nint totalFont = 0;
         nint shotFont = 0;
-        nint leftEllipsisFmt = 0;
-        nint leftPlainFmt = 0;
         nint titleBrush = 0;
         nint accentBrush = 0;
         nint totalBrush = 0;
@@ -702,10 +757,10 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             if (pillPath != 0 && NativeMethods.GdipCreatePen1(ArgbPillBorder, borderWidth, UnitPixel, out borderPen) == 0 && borderPen != 0)
                 NativeMethods.GdipDrawPath(g, borderPen, pillPath);
 
-            // Create fonts & independent cloned string formats (left-aligned, no shared singleton mutation)
+            // Create fonts & reuse cached typographic string formats (zero per-frame GpStringFormat allocation)
             CreatePillFonts(out titleFamily, out monoFamily, out titleFont, out subFont, out totalFont, out shotFont);
-            leftEllipsisFmt = CreateTypographicFormat(StringAlignmentNear, ellipsis: true);
-            leftPlainFmt = CreateTypographicFormat(StringAlignmentNear, ellipsis: false);
+            nint leftEllipsisFmt = _cachedLeftEllipsisFormat;
+            nint leftPlainFmt = _cachedLeftPlainFormat;
 
             var layout = ComputeLayoutMetrics(g, titleFont, subFont, totalFont, shotFont, leftPlainFmt, constrainedWidth: _width);
 
@@ -723,13 +778,13 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             DrawGameIconTile(g, iconX, iconY, layout.IconSize, accentArgb);
 
             // Column 1: Left-aligned Game Title + Inline Status Row (tight next to icon)
-            float textBlockH = ScaleF(31f);
+            float textBlockH = ScaleF(32f);
             float textBlockTop = (contentBottom - textBlockH) * 0.5f;
-            float titleH = ScaleF(16.5f);
+            float titleH = ScaleF(18f);
             var titleRect = new NativeMethods.RectF(layout.CenterX, textBlockTop, layout.CenterWidth + ScaleF(2f), titleH);
             NativeMethods.GdipDrawString(g, _titleText, _titleText.Length, titleFont, in titleRect, leftEllipsisFmt, titleBrush);
 
-            float subRowY = textBlockTop + titleH + ScaleF(1f);
+            float subRowY = textBlockTop + titleH + ScaleF(0.5f);
             float subRowH = ScaleF(13.5f);
             float subRowCenterY = subRowY + (subRowH * 0.5f) - ScaleF(0.4f);
             float subTextX;
@@ -788,8 +843,6 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             DeleteIfNonZero(totalBrush, NativeMethods.GdipDeleteBrush);
             DeleteIfNonZero(accentBrush, NativeMethods.GdipDeleteBrush);
             DeleteIfNonZero(titleBrush, NativeMethods.GdipDeleteBrush);
-            DeleteIfNonZero(leftPlainFmt, NativeMethods.GdipDeleteStringFormat);
-            DeleteIfNonZero(leftEllipsisFmt, NativeMethods.GdipDeleteStringFormat);
             DeleteIfNonZero(shotFont, NativeMethods.GdipDeleteFont);
             DeleteIfNonZero(totalFont, NativeMethods.GdipDeleteFont);
             DeleteIfNonZero(subFont, NativeMethods.GdipDeleteFont);
@@ -808,8 +861,8 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
     private void DrawGameIconTile(nint g, float x, float y, float boxSize, uint accentArgb)
     {
         float radius = ScaleF(6f);
-        nint tilePath = CreateRoundedRectPath(x, y, boxSize, boxSize, radius);
-        nint innerIconPath = CreateRoundedRectPath(x + 0.5f, y + 0.5f, boxSize - 1f, boxSize - 1f, MathF.Max(1f, radius - 0.5f));
+        nint tilePath = CreateRoundedRectPath(x + 0.5f, y + 0.5f, boxSize - 1f, boxSize - 1f, radius);
+        nint innerIconPath = CreateRoundedRectPath(x + 1f, y + 1f, boxSize - 2f, boxSize - 2f, MathF.Max(1f, radius - 0.5f));
         nint bgBrush = 0;
         nint borderPen = 0;
 
@@ -821,7 +874,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
             if (_iconImage != 0 && innerIconPath != 0)
             {
                 NativeMethods.GdipSetClipPath(g, innerIconPath, CombineModeReplace);
-                NativeMethods.GdipDrawImageRect(g, _iconImage, x + 0.5f, y + 0.5f, boxSize - 1f, boxSize - 1f);
+                NativeMethods.GdipDrawImageRect(g, _iconImage, x + 1f, y + 1f, boxSize - 2f, boxSize - 2f);
                 NativeMethods.GdipResetClip(g);
             }
             else
@@ -997,15 +1050,22 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         if (NativeMethods.GdipStringFormatGetGenericTypographic(out var template) != 0 || template == 0)
             return 0;
 
-        if (NativeMethods.GdipCloneStringFormat(template, out var fmt) != 0 || fmt == 0)
-            return 0;
+        try
+        {
+            if (NativeMethods.GdipCloneStringFormat(template, out var fmt) != 0 || fmt == 0)
+                return 0;
 
-        NativeMethods.GdipSetStringFormatFlags(fmt, StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
-        NativeMethods.GdipSetStringFormatAlign(fmt, horizontalAlign);
-        NativeMethods.GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
-        if (ellipsis)
-            NativeMethods.GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
-        return fmt;
+            NativeMethods.GdipSetStringFormatFlags(fmt, StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
+            NativeMethods.GdipSetStringFormatAlign(fmt, horizontalAlign);
+            NativeMethods.GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
+            if (ellipsis)
+                NativeMethods.GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
+            return fmt;
+        }
+        finally
+        {
+            NativeMethods.GdipDeleteStringFormat(template);
+        }
     }
 
     private static float MeasureTextWidth(nint graphics, string text, nint font, nint format)
@@ -1290,6 +1350,10 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
 
         if (_gdiplusToken != 0)
         {
+            DeleteIfNonZero(_cachedLeftEllipsisFormat, NativeMethods.GdipDeleteStringFormat);
+            _cachedLeftEllipsisFormat = 0;
+            DeleteIfNonZero(_cachedLeftPlainFormat, NativeMethods.GdipDeleteStringFormat);
+            _cachedLeftPlainFormat = 0;
             NativeMethods.GdiplusShutdown(_gdiplusToken);
             _gdiplusToken = 0;
         }

@@ -154,10 +154,10 @@ public static class VsComparisonCalculator
         var hours = totalSeconds / 3600;
         var minutes = (totalSeconds % 3600) / 60;
         if (hours > 0)
-            return $"{hours}h {minutes:00}m";
+            return $"{hours.ToString(CultureInfo.InvariantCulture)}h {minutes.ToString("00", CultureInfo.InvariantCulture)}m";
 
         if (minutes > 0)
-            return $"{minutes}m";
+            return $"{minutes.ToString(CultureInfo.InvariantCulture)}m";
 
         return "< 1m";
     }
@@ -172,12 +172,12 @@ public static class VsComparisonCalculator
         var seconds = totalSeconds % 60;
 
         if (hours > 0)
-            return $"{hours}h {minutes:00}m";
+            return $"{hours.ToString(CultureInfo.InvariantCulture)}h {minutes.ToString("00", CultureInfo.InvariantCulture)}m";
 
         if (minutes > 0)
-            return $"{minutes}m {seconds:00}s";
+            return $"{minutes.ToString(CultureInfo.InvariantCulture)}m {seconds.ToString("00", CultureInfo.InvariantCulture)}s";
 
-        return $"{seconds}s";
+        return $"{seconds.ToString(CultureInfo.InvariantCulture)}s";
     }
 
     private static string FormatLocalDateTime(DateTimeOffset? utc) =>

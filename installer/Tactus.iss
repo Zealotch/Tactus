@@ -1,9 +1,9 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.9.0"
+  #define MyAppVersion "1.0.0"
 #endif
 
 #ifndef MyNumericVersion
-  #define MyNumericVersion "0.9.0.0"
+  #define MyNumericVersion "1.0.0.0"
 #endif
 
 #ifndef SourceDir
@@ -126,7 +126,7 @@ end;
 
 function IsDotNet10DesktopRuntimeInstalled(): Boolean;
 begin
-  Result := HasDotNet10InRegistry(HKLM64) or HasDotNet10InRegistry(HKLM) or HasDotNet10InSharedFolder();
+  Result := HasDotNet10InRegistry(HKLM32) or HasDotNet10InRegistry(HKLM64) or HasDotNet10InSharedFolder();
 end;
 
 procedure CloseTactusProcessesGracefully();

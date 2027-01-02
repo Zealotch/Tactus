@@ -200,7 +200,8 @@ public sealed class SessionTracker
 
                     if (session.SinceLastCheckpoint >= CheckpointInterval)
                     {
-                        if (_db.CheckpointSession(session.SessionId, gameId, session.WholeSeconds, nowUtc))
+                        var clampedNowUtc = ClampEndedAt(session.StartedAtUtc, nowUtc);
+                        if (_db.CheckpointSession(session.SessionId, gameId, session.WholeSeconds, clampedNowUtc))
                         {
                             session.SinceLastCheckpoint = TimeSpan.Zero;
                         }
@@ -224,7 +225,8 @@ public sealed class SessionTracker
                 {
                     var session = _activeSessions[exitedId];
                     var closedSeconds = session.WholeSeconds;
-                    var closed = _db.CloseSession(session.SessionId, exitedId, closedSeconds, nowUtc, SessionEndReason.Normal);
+                    var clampedEndUtc = ClampEndedAt(session.StartedAtUtc, nowUtc);
+                    var closed = _db.CloseSession(session.SessionId, exitedId, closedSeconds, clampedEndUtc, SessionEndReason.Normal);
                     _activeSessions.Remove(exitedId);
                     if (closed)
                         SessionClosed?.Invoke(new ClosedSessionInfo(session.SessionId, exitedId, closedSeconds, SessionEndReason.Normal));
@@ -237,7 +239,7 @@ public sealed class SessionTracker
             if (!_activeSessions.ContainsKey(gameId))
             {
                 var sessionId = _db.InsertOpenSession(gameId, nowUtc);
-                _activeSessions[gameId] = new ActiveSession(sessionId);
+                _activeSessions[gameId] = new ActiveSession(sessionId, nowUtc);
             }
         }
 
@@ -267,6 +269,9 @@ public sealed class SessionTracker
 
     public void OnSystemResume()
     {
+        if (!IsSuspended)
+            return;
+
         IsSuspended = false;
         _lastUnbiasedTime = null;
         _suspendGapDetector.Reset(_systemClock.UtcNow, _unbiasedClock.GetUnbiasedTime());
@@ -284,9 +289,10 @@ public sealed class SessionTracker
         foreach (var (gameId, session) in snapshot)
         {
             var closedSeconds = session.WholeSeconds;
+            var clampedEndUtc = ClampEndedAt(session.StartedAtUtc, lastHealthyUtc);
             try
             {
-                var closed = _db.CloseSession(session.SessionId, gameId, closedSeconds, lastHealthyUtc, SessionEndReason.SystemSuspend);
+                var closed = _db.CloseSession(session.SessionId, gameId, closedSeconds, clampedEndUtc, SessionEndReason.SystemSuspend);
                 _activeSessions.Remove(gameId);
                 if (closed)
                     SessionClosed?.Invoke(new ClosedSessionInfo(session.SessionId, gameId, closedSeconds, SessionEndReason.SystemSuspend));
@@ -334,9 +340,10 @@ public sealed class SessionTracker
             {
                 session.AccumulatedDuration += delta;
                 var closedSeconds = session.WholeSeconds;
+                var clampedCloseUtc = ClampEndedAt(session.StartedAtUtc, closeUtc);
                 try
                 {
-                    var closed = _db.CloseSession(session.SessionId, gameId, closedSeconds, closeUtc, reason);
+                    var closed = _db.CloseSession(session.SessionId, gameId, closedSeconds, clampedCloseUtc, reason);
                     _activeSessions.Remove(gameId);
                     if (closed && notifyClosed)
                         SessionClosed?.Invoke(new ClosedSessionInfo(session.SessionId, gameId, closedSeconds, reason));
@@ -374,9 +381,13 @@ public sealed class SessionTracker
         return rawDelta;
     }
 
-    private sealed class ActiveSession(long sessionId)
+    private static DateTimeOffset ClampEndedAt(DateTimeOffset startedAtUtc, DateTimeOffset candidateEndUtc) =>
+        candidateEndUtc < startedAtUtc ? startedAtUtc : candidateEndUtc;
+
+    private sealed class ActiveSession(long sessionId, DateTimeOffset startedAtUtc)
     {
         public long SessionId { get; } = sessionId;
+        public DateTimeOffset StartedAtUtc { get; } = startedAtUtc;
         public TimeSpan AccumulatedDuration { get; set; }
         public TimeSpan SinceLastCheckpoint { get; set; }
         public long WholeSeconds => AccumulatedDuration.Ticks / TimeSpan.TicksPerSecond;

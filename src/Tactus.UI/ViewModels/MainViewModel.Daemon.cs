@@ -1141,17 +1141,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    private static string GetAppVersionString()
-    {
-        var asm = typeof(MainViewModel).Assembly;
-        var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(info))
-        {
-            var plusIdx = info.IndexOf('+');
-            return plusIdx > 0 ? info[..plusIdx] : info;
-        }
-
-        return asm.GetName().Version?.ToString(3) ?? "0.6.0";
-    }
+    private static string GetAppVersionString() =>
+        TactusAppVersion.Resolve(typeof(MainViewModel).Assembly);
 
 }

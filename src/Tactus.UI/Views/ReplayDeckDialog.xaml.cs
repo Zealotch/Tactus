@@ -344,7 +344,7 @@ public partial class ReplayDeckDialog : Window
         });
         heroRight.Children.Add(new TextBlock
         {
-            Text = $"{Math.Round(hero.SharePercent):0}% OF PERIOD  •  {hero.SessionCount} {(hero.SessionCount == 1 ? "SESSION" : "SESSIONS")}",
+            Text = $"{Math.Round(hero.SharePercent).ToString("0", CultureInfo.InvariantCulture)}% OF PERIOD  •  {hero.SessionCount.ToString(CultureInfo.InvariantCulture)} {(hero.SessionCount == 1 ? "SESSION" : "SESSIONS")}",
             FontFamily = (FontFamily)FindResource("FontMono"),
             FontSize = 10,
             Foreground = TextSecondaryBrush,
@@ -490,7 +490,7 @@ public partial class ReplayDeckDialog : Window
         });
         titleStack.Children.Add(new TextBlock
         {
-            Text = $"{entry.SessionCount} {(entry.SessionCount == 1 ? "session" : "sessions")} • {Math.Round(entry.SharePercent):0}%",
+            Text = $"{entry.SessionCount.ToString(CultureInfo.InvariantCulture)} {(entry.SessionCount == 1 ? "session" : "sessions")} • {Math.Round(entry.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%",
             FontFamily = (FontFamily)FindResource("FontMono"),
             FontSize = 9.5,
             Foreground = TextMutedBrush
@@ -614,7 +614,7 @@ public partial class ReplayDeckDialog : Window
                 margin: new Thickness(0, 9, 0, 8)));
 
             var bottomRow = new DockPanel();
-            var shareStr = bucket.SharePercent <= 0 ? "0%" : (bucket.SharePercent < 0.5 ? "<1%" : $"{Math.Round(bucket.SharePercent):0}%");
+            var shareStr = bucket.SharePercent <= 0 ? "0%" : (bucket.SharePercent < 0.5 ? "<1%" : $"{Math.Round(bucket.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%");
             var statsRight = new TextBlock
             {
                 Text = $"{shareStr}  •  {bucket.SessionCount} {(bucket.SessionCount == 1 ? "session" : "sessions")}",
@@ -1074,7 +1074,7 @@ public partial class ReplayDeckDialog : Window
                 var row = new DockPanel { Margin = new Thickness(0, 2.5, 0, 2.5) };
                 var pctText = new TextBlock
                 {
-                    Text = $"{Math.Round(seg.SharePercent):0}%",
+                    Text = $"{Math.Round(seg.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%",
                     FontFamily = (FontFamily)FindResource("FontMono"),
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold,
@@ -1198,7 +1198,7 @@ public partial class ReplayDeckDialog : Window
             });
             gMeta.Children.Add(new TextBlock
             {
-                Text = $"{g.SessionCount} {(g.SessionCount == 1 ? "session" : "sessions")} • {Math.Round(g.SharePercent):0}%",
+                Text = $"{g.SessionCount.ToString(CultureInfo.InvariantCulture)} {(g.SessionCount == 1 ? "session" : "sessions")} • {Math.Round(g.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%",
                 FontFamily = (FontFamily)FindResource("FontMono"),
                 FontSize = 9.5,
                 Foreground = TextMutedBrush

@@ -1981,7 +1981,7 @@ public sealed class AnnualRecapPosterExporter
             ? "0%"
             : sharePercent < 0.5
                 ? "<1%"
-                : $"{Math.Round(sharePercent):0}%";
+                : $"{Math.Round(sharePercent).ToString("0", CultureInfo.InvariantCulture)}%";
 
     private static TextBlock MakeMicroLabel(string text, HorizontalAlignment alignment = HorizontalAlignment.Left) =>
         new()

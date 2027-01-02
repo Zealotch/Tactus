@@ -7,7 +7,7 @@
         Width="1180"
         Height="760"
         MinWidth="900"
-        MinHeight="580"
+        MinHeight="500"
         WindowStyle="None"
         AllowsTransparency="False"
         Background="{StaticResource BgCanvasBrush}"

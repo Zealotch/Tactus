@@ -136,8 +136,10 @@ public static class SteamLocalImportService
         "webview2",
         "cefsubprocess",
         "benchmark",
-        "dedicated",
-        "server"
+        "dedicatedserver",
+        "_server",
+        "-server",
+        "gameserver"
     ];
 
     private static readonly HashSet<string> IgnoredExactExeNames = new(StringComparer.OrdinalIgnoreCase)
@@ -458,23 +460,38 @@ public static class SteamLocalImportService
             {
                 var existingById = db.GetGameById(candidate.ExistingGameId.Value);
                 if (existingById is not null)
-                    existingSummary = new GameSummary { Game = existingById };
+                {
+                    var stats = db.GetGameDetailStats(existingById.Id, nowUtc);
+                    existingSummary = new GameSummary
+                    {
+                        Game = existingById,
+                        RecordedSeconds = stats.RecordedSeconds
+                    };
+                }
             }
 
             if (existingSummary is not null)
             {
                 if (importPlaytimeAsOffset &&
                     request.UpdateExistingOffsetIfPresent &&
-                    existingSummary.Game.ManualOffsetSeconds != candidate.SteamPlaytimeSeconds)
+                    candidate.SteamPlaytimeSeconds > 0)
                 {
-                    var updated = existingSummary.Game with
+                    long adjustedOffset = Math.Max(0L, candidate.SteamPlaytimeSeconds - Math.Max(0L, existingSummary.RecordedSeconds));
+                    if (existingSummary.Game.ManualOffsetSeconds != adjustedOffset)
                     {
-                        ManualOffsetSeconds = Math.Max(0L, candidate.SteamPlaytimeSeconds)
-                    };
-                    if (db.UpdateGame(updated))
-                        updatedCount++;
+                        var updated = existingSummary.Game with
+                        {
+                            ManualOffsetSeconds = adjustedOffset
+                        };
+                        if (db.UpdateGame(updated))
+                            updatedCount++;
+                        else
+                            skippedCount++;
+                    }
                     else
+                    {
                         skippedCount++;
+                    }
                 }
                 else
                 {
@@ -648,9 +665,12 @@ public static class SteamLocalImportService
             }
 
             var normalizedDirPath = item.FullPath.Replace('/', '\\');
+            var inEngineBinaries = normalizedDirPath.Contains(@"\engine\binaries\", StringComparison.OrdinalIgnoreCase);
             var inWin64Binaries = normalizedDirPath.Contains(@"\binaries\win64\", StringComparison.OrdinalIgnoreCase);
             var inWin32Binaries = normalizedDirPath.Contains(@"\binaries\win32\", StringComparison.OrdinalIgnoreCase);
-            if (inWin64Binaries)
+            if (inEngineBinaries)
+                score -= 400;
+            else if (inWin64Binaries)
                 score += 55;
             else if (inWin32Binaries)
                 score += 45;

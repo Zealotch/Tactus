@@ -273,7 +273,7 @@ public sealed class FolderScanService
 
     private static List<ScannedExeCandidate> PrioritizeCandidatesByGameRoot(List<ScannedExeCandidate> discovered)
     {
-        if (discovered.Count <= 1)
+        if (discovered.Count == 0)
             return discovered;
 
         var byRoot = new Dictionary<string, List<ScannedExeCandidate>>(StringComparer.OrdinalIgnoreCase);
@@ -356,7 +356,8 @@ public sealed class FolderScanService
             }
         }
 
-        if (string.IsNullOrWhiteSpace(betterName))
+        if (string.IsNullOrWhiteSpace(betterName) &&
+            !GameInstallPathHelper.IsUnsafeDirectoryForSizeWalk(resolvedRoot))
         {
             var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(resolvedRoot));
             if (!string.IsNullOrWhiteSpace(folderName))

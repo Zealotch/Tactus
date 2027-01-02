@@ -230,8 +230,8 @@ public static class GameInstallPathHelper
                               normalized.Contains(@"\binaries\wingdk\", StringComparison.OrdinalIgnoreCase);
         var inWin32Binaries = normalized.Contains(@"\binaries\win32\", StringComparison.OrdinalIgnoreCase);
 
-        if (inEngineBinaries && !isShipping)
-            score -= 160;
+        if (inEngineBinaries)
+            score -= 400;
         else if (inWin64Binaries)
             score += 120;
         else if (inWin32Binaries)
@@ -425,12 +425,82 @@ public static class GameInstallPathHelper
         return current;
     }
 
+    public static bool IsUnsafeDirectoryForSizeWalk(string? directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+            return true;
+
+        string fullPath;
+        try
+        {
+            fullPath = TrimNonRootTrailingSeparator(Path.GetFullPath(directoryPath.Trim()));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return true;
+        }
+
+        var pathRoot = Path.GetPathRoot(fullPath);
+        if (!string.IsNullOrWhiteSpace(pathRoot) &&
+            string.Equals(
+                Path.TrimEndingDirectorySeparator(fullPath),
+                Path.TrimEndingDirectorySeparator(pathRoot),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var folderName = Path.GetFileName(fullPath);
+        if (string.IsNullOrWhiteSpace(folderName))
+            return true;
+
+        if (GenericLibraryStopRoots.Contains(folderName) ||
+            string.Equals(folderName, "Windows", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(folderName, "System32", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        ReadOnlySpan<Environment.SpecialFolder> protectedRoots =
+        [
+            Environment.SpecialFolder.UserProfile,
+            Environment.SpecialFolder.MyDocuments,
+            Environment.SpecialFolder.Desktop,
+            Environment.SpecialFolder.ApplicationData,
+            Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86,
+            Environment.SpecialFolder.Windows
+        ];
+
+        foreach (var special in protectedRoots)
+        {
+            try
+            {
+                var specialPath = Environment.GetFolderPath(special);
+                if (!string.IsNullOrWhiteSpace(specialPath) &&
+                    string.Equals(
+                        fullPath,
+                        TrimNonRootTrailingSeparator(Path.GetFullPath(specialPath)),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        return false;
+    }
+
     public static GameDirectorySizeResult CalculateDirectorySize(
         string exeOrDirectoryPath,
         CancellationToken cancellationToken = default)
     {
         var dir = ResolveGameInstallRoot(exeOrDirectoryPath);
-        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir) || IsUnsafeDirectoryForSizeWalk(dir))
             return new GameDirectorySizeResult(dir ?? string.Empty, string.Empty, 0L);
 
         var folderName = Path.GetFileName(TrimNonRootTrailingSeparator(dir));

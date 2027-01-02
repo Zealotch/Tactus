@@ -154,7 +154,7 @@ public sealed class TopGameItemViewModel : ObservableObject
             ? "0%"
             : entry.ShareRatio < 0.005
                 ? "<1%"
-                : $"{Math.Round(entry.ShareRatio * 100):0}%";
+                : $"{Math.Round(entry.ShareRatio * 100).ToString("0", CultureInfo.InvariantCulture)}%";
         SessionCountText = entry.SessionCount == 0
             ? "Offset only"
             : $"{entry.SessionCount} {(entry.SessionCount == 1 ? "session" : "sessions")}";
@@ -267,7 +267,7 @@ public sealed class WeekdayBarItemViewModel
             ? "0%"
             : entry.ShareRatio < 0.005
                 ? "<1%"
-                : $"{Math.Round(entry.ShareRatio * 100):0}%";
+                : $"{Math.Round(entry.ShareRatio * 100).ToString("0", CultureInfo.InvariantCulture)}%";
         RelativeBarRatio = entry.RelativeBarRatio > 0 ? Math.Clamp(entry.RelativeBarRatio, 0.04, 1.0) : 0.0;
         IsPeak = isPeak;
         HasActivity = entry.TotalSeconds > 0;
@@ -301,8 +301,8 @@ public sealed class HourlyBarItemViewModel
         IsPeak = isPeak;
         HasActivity = entry.TotalSeconds > 0;
         ToolTipText = entry.SessionCount == 0
-            ? $"{entry.Hour:D2}:00–{entry.Hour:D2}:59 • No activity"
-            : $"{entry.Hour:D2}:00–{entry.Hour:D2}:59 • {DurationText} • {entry.SessionCount} {(entry.SessionCount == 1 ? "session" : "sessions")}";
+            ? $"{entry.Hour.ToString("D2", CultureInfo.InvariantCulture)}:00–{entry.Hour.ToString("D2", CultureInfo.InvariantCulture)}:59 • No activity"
+            : $"{entry.Hour.ToString("D2", CultureInfo.InvariantCulture)}:00–{entry.Hour.ToString("D2", CultureInfo.InvariantCulture)}:59 • {DurationText} • {entry.SessionCount.ToString(CultureInfo.InvariantCulture)} {(entry.SessionCount == 1 ? "session" : "sessions")}";
     }
 
     public int Hour { get; }
@@ -358,7 +358,7 @@ public sealed class BreakdownItemViewModel
             ? "0%"
             : entry.SharePercent < 0.5
                 ? "<1%"
-                : $"{Math.Round(entry.SharePercent):0}%";
+                : $"{Math.Round(entry.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%";
         BarRatio = entry.BarRatio > 0 ? Math.Clamp(entry.BarRatio, 0.04, 1.0) : 0.0;
         ToolTipText = $"{entry.Label} • {GameCountText} • {DurationText} ({SharePercentText}) — Click to filter library";
     }
@@ -420,7 +420,7 @@ public sealed class AnnualTopGameItemViewModel
             ? "0%"
             : entry.SharePercent < 0.5
                 ? "<1%"
-                : $"{Math.Round(entry.SharePercent):0}%";
+                : $"{Math.Round(entry.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%";
         BarRatio = entry.BarRatio > 0 ? Math.Clamp(entry.BarRatio, 0.04, 1.0) : 0.0;
         SessionCountText = entry.SessionCount == 1 ? "1 session" : $"{entry.SessionCount} sessions";
     }
@@ -475,7 +475,7 @@ public sealed class TimeOfDayBucketGameViewModel
             ? "0%"
             : entry.SharePercent < 0.5
                 ? "<1%"
-                : $"{Math.Round(entry.SharePercent):0}%";
+                : $"{Math.Round(entry.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%";
         BarRatio = entry.BarRatio > 0 ? Math.Clamp(entry.BarRatio, 0.05, 1.0) : 0.0;
     }
 
@@ -510,7 +510,7 @@ public sealed class TimeOfDayBucketViewModel : ObservableObject
             ? "0%"
             : bucket.SharePercent < 0.5
                 ? "<1%"
-                : $"{Math.Round(bucket.SharePercent):0}%";
+                : $"{Math.Round(bucket.SharePercent).ToString("0", CultureInfo.InvariantCulture)}%";
         BarRatio = bucket.BarRatio > 0 ? Math.Clamp(bucket.BarRatio, 0.04, 1.0) : 0.0;
         IsPeak = isPeak;
         HasActivity = bucket.TotalSeconds > 0;
@@ -626,6 +626,7 @@ public sealed class CalendarDayGameCardViewModel : ObservableObject
     private IReadOnlyList<CachedScreenshot> _matchedScreenshots = [];
     private int _representativeIndex;
     private BitmapSource? _representativeThumbnail;
+    private bool _thumbnailLoadCompleted;
 
     public CalendarDayGameCardViewModel(
         CalendarDayGameGroup group,
@@ -683,6 +684,8 @@ public sealed class CalendarDayGameCardViewModel : ObservableObject
     }
 
     public bool HasRepresentativeThumbnail => _representativeThumbnail is not null;
+    public bool IsThumbnailUnavailable => _thumbnailLoadCompleted && _representativeThumbnail is null;
+    public string ThumbnailPlaceholderText => _thumbnailLoadCompleted ? "Capture unavailable" : "Loading capture...";
 
     public void SetMatchedScreenshots(IReadOnlyList<CachedScreenshot> screenshots, int representativeIndex)
     {
@@ -690,17 +693,23 @@ public sealed class CalendarDayGameCardViewModel : ObservableObject
         _representativeIndex = _matchedScreenshots.Count > 0
             ? Math.Clamp(representativeIndex, 0, _matchedScreenshots.Count - 1)
             : 0;
+        _thumbnailLoadCompleted = false;
         OnPropertyChanged(nameof(MatchedScreenshots));
         OnPropertyChanged(nameof(RepresentativeIndex));
         OnPropertyChanged(nameof(ScreenshotCount));
         OnPropertyChanged(nameof(HasScreenshots));
         OnPropertyChanged(nameof(ScreenshotBadgeText));
         OnPropertyChanged(nameof(ScreenshotToolTip));
+        OnPropertyChanged(nameof(IsThumbnailUnavailable));
+        OnPropertyChanged(nameof(ThumbnailPlaceholderText));
     }
 
     public void SetRepresentativeThumbnail(BitmapSource? thumbnail)
     {
+        _thumbnailLoadCompleted = true;
         RepresentativeThumbnail = thumbnail;
+        OnPropertyChanged(nameof(IsThumbnailUnavailable));
+        OnPropertyChanged(nameof(ThumbnailPlaceholderText));
     }
 }
 
@@ -1049,7 +1058,7 @@ public sealed class OnThisDayScreenshotThumbViewModel
         DateLocal = dateLocal;
         GroupScreenshots = groupScreenshots;
         IndexInGroup = indexInGroup;
-        ToolTipText = $"{Path.GetFileName(screenshot.FilePath)} • {screenshot.CapturedUtc.ToLocalTime():HH:mm}";
+        ToolTipText = $"{Path.GetFileName(screenshot.FilePath)} • {screenshot.CapturedUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}";
     }
 
     public CachedScreenshot Screenshot { get; }

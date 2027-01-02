@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
 using Tactus.Core;
@@ -9,6 +10,37 @@ internal static unsafe class Program
     private const long MaxErrorLogBytes = 256 * 1024;
     private const int ActiveTooltipRefreshTickModulo = 12;
 
+    private readonly record struct PendingEndOverlay(
+        string DisplayName,
+        long DurationSeconds,
+        long TotalSeconds,
+        int ScreenshotCount,
+        string? IconPath,
+        OverlayCorner Corner,
+        OverlayMonitorContext? Monitor,
+        int OverlayDurationSeconds);
+
+    private static void TryAppendStartupLog(string context, Exception? ex = null)
+    {
+        try
+        {
+            var dataPaths = new DataPaths();
+            dataPaths.EnsureDirectoriesExist();
+            var logPath = Path.Combine(dataPaths.DataDirectory, "daemon-error.log");
+            string message = ex is null
+                ? $"{DateTimeOffset.UtcNow:O} [{context}]{Environment.NewLine}"
+                : $"{DateTimeOffset.UtcNow:O} [{context}] {ex}{Environment.NewLine}";
+
+            if (File.Exists(logPath) && new FileInfo(logPath).Length >= MaxErrorLogBytes)
+                File.WriteAllText(logPath, message);
+            else
+                File.AppendAllText(logPath, message);
+        }
+        catch
+        {
+        }
+    }
+
     private static int Main()
     {
         try
@@ -19,9 +51,24 @@ internal static unsafe class Program
         {
         }
 
-        using var mutex = new Mutex(initiallyOwned: true, DataPaths.DaemonMutexName, out bool createdNew);
-        if (!createdNew)
+        Mutex? mutex = null;
+        try
+        {
+            mutex = new Mutex(initiallyOwned: true, DataPaths.DaemonMutexName, out bool createdNew);
+            if (!createdNew)
+            {
+                mutex.Dispose();
+                return 0;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            TryAppendStartupLog("MutexAcquire: Another elevated Tactus.Daemon instance already owns the daemon mutex.");
             return 0;
+        }
+        catch (AbandonedMutexException)
+        {
+        }
 
         string? errorLogPath = null;
         try
@@ -67,7 +114,9 @@ internal static unsafe class Program
             var matcher = new RuleMatcher(db);
             var scanner = new ProcessScanner();
             var monitorCacheByGameId = new Dictionary<long, OverlayMonitorContext>();
-            bool sessionShutdownDone = false;
+            var pendingEndOverlays = new ConcurrentQueue<PendingEndOverlay>();
+            int sessionShutdownDone = 0;
+            nint trayHwnd = 0;
             int activeTickCounter = 0;
             int autoBackupInFlight = 0;
             DateTimeOffset nextAutoBackupCheckUtc = systemClock.UtcNow.AddSeconds(60);
@@ -127,6 +176,39 @@ internal static unsafe class Program
                 return null;
             }
 
+            void DrainPendingOverlaysSafe()
+            {
+                try
+                {
+                    PendingEndOverlay? latest = null;
+                    while (pendingEndOverlays.TryDequeue(out var item))
+                        latest = item;
+
+                    if (!latest.HasValue ||
+                        !isSessionEndOverlayEnabled ||
+                        tracker.IsGloballyPaused ||
+                        tracker.IsSuspended)
+                    {
+                        return;
+                    }
+
+                    var payload = latest.Value;
+                    overlayHost?.ShowSessionSaved(
+                        payload.DisplayName,
+                        payload.DurationSeconds,
+                        payload.TotalSeconds,
+                        payload.ScreenshotCount,
+                        payload.IconPath,
+                        payload.Corner,
+                        payload.Monitor,
+                        payload.OverlayDurationSeconds);
+                }
+                catch (Exception ex)
+                {
+                    LogError("DrainPendingOverlays", ex);
+                }
+            }
+
             tracker.SessionClosed += closed =>
             {
                 monitorCacheByGameId.TryGetValue(closed.GameId, out var cachedMonitor);
@@ -147,17 +229,63 @@ internal static unsafe class Program
                     var displayName = game?.DisplayName ?? matcher.GetGameDisplayName(closed.GameId) ?? $"Game #{closed.GameId}";
                     var stats = db.GetGameDetailStats(closed.GameId, systemClock.UtcNow);
                     long totalSeconds = stats.RecordedSeconds + (game?.ManualOffsetSeconds ?? 0);
-                    int screenshotCount = db.GetScreenshotsForSession(closed.SessionId).Count;
                     var iconPath = ResolveGameIconFilePath(closed.GameId, game?.IconCachePath);
-                    overlayHost?.ShowSessionSaved(
-                        displayName,
-                        closed.DurationSeconds,
-                        totalSeconds,
-                        screenshotCount,
-                        iconPath,
-                        overlayCorner,
-                        hasCachedMonitor ? cachedMonitor : null,
-                        overlayDurationSeconds);
+                    OverlayMonitorContext? targetMonitor = hasCachedMonitor ? cachedMonitor : null;
+                    var corner = overlayCorner;
+                    int durationSec = overlayDurationSeconds;
+                    var watchFolders = db.GetScreenshotFolders();
+
+                    if (watchFolders.Count == 0)
+                    {
+                        overlayHost?.ShowSessionSaved(
+                            displayName,
+                            closed.DurationSeconds,
+                            totalSeconds,
+                            screenshotCount: 0,
+                            iconPath,
+                            corner,
+                            targetMonitor,
+                            durationSec);
+                        return;
+                    }
+
+                    var sessionRow = db.GetSessionById(closed.SessionId);
+                    var endedAtUtc = sessionRow?.EndedAtUtc ?? systemClock.UtcNow;
+                    var startedAtUtc = sessionRow?.StartedAtUtc ?? endedAtUtc.AddSeconds(-Math.Max(0L, closed.DurationSeconds));
+                    var exeName = game?.ExeName;
+
+                    _ = Task.Run(() =>
+                    {
+                        int screenshotCount = 0;
+                        try
+                        {
+                            screenshotCount = SessionScreenshotCounter.CountSessionScreenshotsBounded(
+                                watchFolders,
+                                startedAtUtc,
+                                endedAtUtc,
+                                displayName,
+                                exeName);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogError("CountSessionScreenshots", ex);
+                        }
+
+                        nint hwnd = Volatile.Read(ref trayHwnd);
+                        if (hwnd == 0)
+                            return;
+
+                        pendingEndOverlays.Enqueue(new PendingEndOverlay(
+                            displayName,
+                            closed.DurationSeconds,
+                            totalSeconds,
+                            screenshotCount,
+                            iconPath,
+                            corner,
+                            targetMonitor,
+                            durationSec));
+                        NativeMethods.PostMessageW(hwnd, NativeMethods.WM_TACTUS_SHOW_END_OVERLAY, 0, 0);
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -507,10 +635,9 @@ internal static unsafe class Program
 
             void ShutdownSessionSafe()
             {
-                if (sessionShutdownDone)
+                if (Interlocked.Exchange(ref sessionShutdownDone, 1) != 0)
                     return;
 
-                sessionShutdownDone = true;
                 try
                 {
                     tracker.OnAppShutdown();
@@ -529,19 +656,35 @@ internal static unsafe class Program
                 }
             }
 
-            void OnProcessExit(object? sender, EventArgs e) => ShutdownSessionSafe();
+            void OnProcessExit(object? sender, EventArgs e)
+            {
+                nint hwnd = Volatile.Read(ref trayHwnd);
+                if (hwnd != 0)
+                    NativeMethods.PostMessageW(hwnd, NativeMethods.WM_CLOSE, 0, 0);
+                else
+                    ShutdownSessionSafe();
+            }
+
             void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)
             {
-                e.Cancel = true;
-                ShutdownSessionSafe();
+                nint hwnd = Volatile.Read(ref trayHwnd);
+                if (hwnd != 0)
+                {
+                    e.Cancel = true;
+                    NativeMethods.PostMessageW(hwnd, NativeMethods.WM_CLOSE, 0, 0);
+                }
             }
 
             AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
             Console.CancelKeyPress += OnCancelKeyPress;
             using var sigTermReg = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx =>
             {
-                ctx.Cancel = true;
-                ShutdownSessionSafe();
+                nint hwnd = Volatile.Read(ref trayHwnd);
+                if (hwnd != 0)
+                {
+                    ctx.Cancel = true;
+                    NativeMethods.PostMessageW(hwnd, NativeMethods.WM_CLOSE, 0, 0);
+                }
             });
 
             using var configReloadEvent = new EventWaitHandle(false, EventResetMode.AutoReset, DataPaths.ConfigReloadEventName);
@@ -560,12 +703,14 @@ internal static unsafe class Program
                     ToggleSessionEndOverlaySafe,
                     TestOverlaySafe,
                     DiscardActiveSessionSafe,
+                    DrainPendingOverlaysSafe,
                     SuspendSafe,
                     ResumeSafe,
                     ShutdownSessionSafe,
                     LogError,
                     FormatCurrentTooltip());
                 trayHost = host;
+                Volatile.Write(ref trayHwnd, host.Handle);
 
                 PerformScanTickSafe();
                 RefreshTooltipSafe();
@@ -573,6 +718,7 @@ internal static unsafe class Program
             }
             finally
             {
+                Volatile.Write(ref trayHwnd, 0);
                 AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
                 Console.CancelKeyPress -= OnCancelKeyPress;
                 trayHost = null;
@@ -604,6 +750,7 @@ internal static unsafe class Program
         finally
         {
             GC.KeepAlive(mutex);
+            mutex?.Dispose();
         }
     }
 

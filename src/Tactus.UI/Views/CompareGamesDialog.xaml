@@ -1,6 +1,8 @@
 <Window x:Class="Tactus.UI.Views.CompareGamesDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:helpers="clr-namespace:Tactus.UI.Helpers"
+        helpers:DialogWorkAreaHelper.ClampToWorkArea="True"
         Title="Head-to-Head Comparison"
         Icon="pack://application:,,,/Assets/tactus.ico"
         Width="740"
@@ -20,8 +22,13 @@
     <Border Background="#111110"
             BorderBrush="#2E2E2B"
             BorderThickness="1">
-        <StackPanel>
-            <Border Height="38"
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0"
+                    Height="38"
                     Background="{StaticResource BgSidebarBrush}"
                     BorderBrush="{StaticResource BorderSubtleBrush}"
                     BorderThickness="0,0,0,1">
@@ -52,6 +59,7 @@
                 </DockPanel>
             </Border>
 
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="22,16,22,18">
                 <Grid Margin="0,0,0,16">
                     <Grid.ColumnDefinitions>
@@ -306,6 +314,7 @@
                     </StackPanel>
                 </DockPanel>
             </StackPanel>
-        </StackPanel>
+            </ScrollViewer>
+        </Grid>
     </Border>
 </Window>

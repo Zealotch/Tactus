@@ -70,7 +70,24 @@ public static class PathNormalizer
         if (string.IsNullOrWhiteSpace(exePath))
             return null;
 
-        return Path.GetFullPath(exePath.Trim()).ToLowerInvariant();
+        try
+        {
+            var trimmed = exePath.Trim();
+            if (trimmed.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith(@"\\?\Volume{", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            if (trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                return null;
+
+            return Path.GetFullPath(trimmed).ToLowerInvariant();
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

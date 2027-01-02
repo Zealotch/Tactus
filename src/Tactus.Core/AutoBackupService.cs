@@ -100,7 +100,7 @@ public static class AutoBackupService
         string dataDirectory,
         AutoBackupConfig config,
         DateTimeOffset? utcNow = null,
-        string appVersion = "0.8.0")
+        string appVersion = TactusAppVersion.Fallback)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);

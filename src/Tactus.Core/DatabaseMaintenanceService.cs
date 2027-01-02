@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 
 namespace Tactus.Core;
@@ -196,12 +197,12 @@ public static class DatabaseMaintenanceService
         return SafeLength(dbPath) + SafeLength(dbPath + "-wal") + SafeLength(dbPath + "-shm");
     }
 
-    private static string FormatCompactBytes(long bytes)
+    public static string FormatCompactBytes(long bytes)
     {
         if (bytes < 1024)
-            return $"{bytes} B";
+            return $"{bytes.ToString(CultureInfo.InvariantCulture)} B";
         if (bytes < 1024 * 1024)
-            return $"{bytes / 1024.0:0.0} KB";
-        return $"{bytes / (1024.0 * 1024.0):0.00} MB";
+            return $"{(bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture)} KB";
+        return $"{(bytes / (1024.0 * 1024.0)).ToString("0.00", CultureInfo.InvariantCulture)} MB";
     }
 }

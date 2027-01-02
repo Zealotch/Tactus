@@ -384,6 +384,12 @@ public partial class EditRuleDialog : Window
 
             RegexValidationText.Visibility = Visibility.Visible;
         }
+        catch (RegexMatchTimeoutException)
+        {
+            RegexValidationText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F38B8B"));
+            RegexValidationText.Text = "Regex timed out (complex backtracking). Simplify the pattern.";
+            RegexValidationText.Visibility = Visibility.Visible;
+        }
         catch (ArgumentException ex)
         {
             RegexValidationText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F38B8B"));

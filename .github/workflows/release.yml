@@ -33,8 +33,21 @@ jobs:
         run: |
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
           if ([string]::IsNullOrWhiteSpace($tag)) { throw "Release tag could not be determined." }
+          $version = $tag.TrimStart('v', 'V')
+          $baseParts = @(($version -split '-')[0].Split('.'))
+          while ($baseParts.Count -lt 4) { $baseParts += '0' }
+          $numericVersion = ($baseParts[0..3] -join '.')
+
+          [xml]$propsXml = Get-Content "Directory.Build.props"
+          $propsVersion = $propsXml.Project.PropertyGroup.Version.Trim()
+          if ($propsVersion -ne $version) {
+            throw "Release tag version '$version' does not match Directory.Build.props <Version>$propsVersion</Version>."
+          }
+
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Building release for tag: $tag"
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "numeric_version=$numericVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Building release for tag: $tag (version $version / $numericVersion)"
 
       - name: Restore, build, and test
         shell: pwsh
@@ -46,13 +59,17 @@ jobs:
       - name: Publish UI and Native AOT Daemon
         shell: pwsh
         run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $numericVersion = "${{ steps.meta.outputs.numeric_version }}"
           $staging = "artifacts/release-staging"
           $aotDir = "artifacts/daemon-aot"
           if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
           if (Test-Path $aotDir) { Remove-Item $aotDir -Recurse -Force }
 
-          dotnet publish src/Tactus.UI/Tactus.UI.csproj -c Release -r win-x64 --no-self-contained -o $staging
-          dotnet publish src/Tactus.Daemon/Tactus.Daemon.csproj -c Release -r win-x64 -p:PublishAot=true -o $aotDir
+          dotnet publish src/Tactus.UI/Tactus.UI.csproj -c Release -r win-x64 --no-self-contained `
+            "-p:Version=$version" "-p:AssemblyVersion=$numericVersion" "-p:FileVersion=$numericVersion" -o $staging
+          dotnet publish src/Tactus.Daemon/Tactus.Daemon.csproj -c Release -r win-x64 -p:PublishAot=true `
+            "-p:Version=$version" "-p:AssemblyVersion=$numericVersion" "-p:FileVersion=$numericVersion" -o $aotDir
 
           Get-ChildItem $staging -Filter "Tactus.Daemon.*" -ErrorAction SilentlyContinue | Remove-Item -Force
           Copy-Item (Join-Path $aotDir "Tactus.Daemon.exe") $staging -Force

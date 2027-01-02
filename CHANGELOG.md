@@ -5,6 +5,27 @@ All notable changes to **Tactus** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2027-01-02
+
+### Added
+- **Chronograph Telemetry Pill Overlay v3 (`Tactus.Daemon`):**
+  - Rebuilt zero-hook notification pill on Win32 **GDI+ layered rendering** with tight content-fitted layout, `PixelOffsetModeHalf` crisp 1px borders, non-locking in-memory icon decode (`SHCreateMemStream` + pre-scaled `GpBitmap`), countdown progress bar, and Settings **`Preview Start` / `Preview End`** triggers.
+  - Added fast, strictly read-only, time- and entry-bounded live **`[📷 N]`** screenshot counter (`SessionScreenshotCounter`, `150ms` / `20,000` entries / depth `4` cap, zero DB writes) running off the Win32 message loop on session end.
+- **Half-Step Chronograph Rating Scrubber (`0.5–10.0`) & Rating Tiers:**
+  - Replaced 10-bar rating ticks with a tactile **Chronograph Precision Scrubber** (`0.5–10.0` half-step precision, drag & wheel support, zero hover-jump) and unified **Rating Tiers** shelves inside `Hall of Fame` with offscreen `2×` DPI PNG & clipboard export.
+- **Grouped Day Chronicle, Drive-Letter Fallback, Prestige Icons & `2×` DPI VS Cards:**
+  - Upgraded Calendar **`DAY CHRONICLE`** to group multi-session games per day with representative screenshot previews and terminal `"Capture unavailable"` fallback.
+  - Added opt-in **Drive-Letter Fallback** in `RuleMatcher` & `SettingsDialog` for external/reassigned drives, **Sidebar Prestige Status Icons** (`Playing`, `Completed`, `Endless`, `On Hold`), unified **First Played** & **Completion Date** editors, interactive **Activity Heatmap** clicks, and **`2×` DPI Head-to-Head VS Card** PNG & clipboard export.
+- **Smart Unreal Engine (`*-Win64-Shipping.exe`) Scanner & Root-Aware `SIZE`:**
+  - Prioritizes game `*-Win64-Shipping.exe` executables over root stubs and unconditionally penalizes `\Engine\Binaries\` binaries, refines single-game generic shipping display names to the game folder title, and computes full root install directory sizes while refusing unsafe drive/library root walks.
+
+### Hardened & Fixed (v1.0.0 Pre-Release Audit)
+- **Daemon Reliability (`Tactus.Daemon`):** Fixed `GpStringFormat` handle leak in `TrackingOverlayHost`, routed `Ctrl+C`/`SIGTERM`/`ProcessExit` through `PostMessageW(WM_CLOSE)` to eliminate signal-thread shutdown races, guarded elevated `Mutex` collisions (`UnauthorizedAccessException`), guarded malformed/device process paths in `PathNormalizer` & `ProcessScanner`, and added `UE5Prereq` to folder helper ignores.
+- **Core Data Integrity & Backup Safety (`Tactus.Core`):** Forced `PRAGMA journal_mode=DELETE` on standalone backup snapshots (enabling read-only media validation), validated v4/v9 tables (`GameRules`, `ScreenshotCache`, `TierLists`, `TierListEntries`), enforced mandatory pre-restore safety backups with atomic swap, strict `-wal`/`-shm` cleanup checks, and rollback on ZIP & raw DB restore; preserved `ScreenshotCache` & deduplicated `TierListEntries` across `MergeGames`/`MergeClosedSessions`/`SplitSession`; parameterized chunked screenshot queries and added concurrent-delete FK sanitization; fixed Steam re-import offset preservation & `"Observer"` false-positive filtering; clamped backward clock jumps and duplicate `OnSystemResume()` calls in `SessionTracker`.
+- **UI Stability, Locale & `1280×720` Polish (`Tactus.UI`):** Caught `RegexMatchTimeoutException` in `EditRuleDialog` and DST spring-forward gaps in `AddManualSessionDialog`; added global `DispatcherUnhandledException` logging (`ui-error.log`), `AsyncRelayCommand` exception guards, serialized Dossier/Rating saves (`SemaphoreSlim`) with stale-selection checks, and Rating Scrubber track-width/mouse-capture guards; fixed `SESSION LEDGER` clipping at `1280×720`, inner scrolling for `DAY CHRONICLE`, `MainWindow.MinHeight=500`, work-area clamping for tall `NoResize` dialogs, and `CultureInfo.InvariantCulture` / Gregorian calendar enforcement across exports and `IsoDatePickerBehavior`.
+- **Installer & Release Pipeline:** Fixed `.NET 10 Desktop Runtime (x64)` detection in `installer/Tactus.iss` to check `HKLM32` (`WOW6432Node`), `HKLM64`, and shared folder fallback (preserving `AppId` for seamless upgrades), enforced tag-vs-`Directory.Build.props` version parity in `release.yml`, and derived numeric versions from `-VersionOverride` in `scripts/build-installer.ps1`.
+- **Test Coverage:** Expanded deterministic unit test suite to **`297` passing tests** (`0 Warning, 0 Error` on `Debug`/`Release -warnaserror`, SQLite schema frozen at `v9`, 100% pure offline).
+
 ## [0.9.0] - 2027-01-02
 
 ### Added
@@ -57,7 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added **`DatabaseMaintenanceService`** and **`MAINTENANCE`** panel in `DiagnosticsDialog`: **`Verify Integrity`** (`PRAGMA integrity_check`), **`Compact DB (VACUUM)`** (guarded against active `Open` sessions), and **`Clean Orphan Icons`** (strictly removing unreferenced files while preserving active custom & cached icons).
 
 ### Improved & Fixed
-- **Per-User Installer (`installer/Tactus.iss`):** Fixed upgrade destination persistence (`UsePreviousAppDir=no`) so silent upgrades cleanly install into `%LocalAppData%\Programs\Tactus` without requiring `/DIR`.
+- **Per-User Installer (`installer/Tactus.iss`):** Configured per-user upgrade destination handling (`UsePreviousAppDir=yes` with stale path sanitization) so upgrades cleanly preserve `%LocalAppData%\Programs\Tactus` without broken paths.
 - **Overview Activity Cleanup:** Removed redundant status/tag breakdown clutter from `Overview -> Activity` to preserve clean visual rhythm.
 - **Test Coverage:** Expanded deterministic unit test suite from `147` to **`188` passing tests** (`0 Warning, 0 Error`, SQLite schema preserved at `v8`, 100% Native AOT clean).
 

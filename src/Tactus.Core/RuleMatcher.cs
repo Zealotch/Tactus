@@ -43,6 +43,7 @@ public sealed class RuleMatcher
         "crashhandler",
         "unitycrashhandler",
         "ue4prereq",
+        "ue5prereq",
         "ueprereq",
         "unins000",
         "uninstall",
@@ -217,7 +218,10 @@ public sealed class RuleMatcher
             }
             else if (!string.IsNullOrWhiteSpace(rule.ExePath))
             {
-                var normalizedPath = PathNormalizer.NormalizeExePath(rule.ExePath)!;
+                var normalizedPath = PathNormalizer.NormalizeExePath(rule.ExePath);
+                if (normalizedPath is null)
+                    continue;
+
                 var directRule = new DirectRule(rule.GameId, exeName);
                 directRulesByPath[normalizedPath] = directRule;
 
@@ -287,7 +291,9 @@ public sealed class RuleMatcher
 
         if (!string.IsNullOrWhiteSpace(exePath))
         {
-            var normalizedPath = PathNormalizer.NormalizeExePath(exePath)!;
+            var normalizedPath = PathNormalizer.NormalizeExePath(exePath);
+            if (normalizedPath is null)
+                return null;
 
             // Step 1 (Always First): exact normalized full-path match.
             if (hasTrackedExe &&

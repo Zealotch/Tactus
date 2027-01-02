@@ -71,7 +71,7 @@ public static class OpenDataExporter
     public static void ExportFullArchiveJson(
         TactusDb db,
         string outputPath,
-        string appVersion = "0.8.0-dev",
+        string appVersion = TactusAppVersion.Fallback,
         DateTimeOffset? exportedAtUtc = null)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -167,7 +167,7 @@ public static class OpenDataExporter
         var payload = new OpenDataArchivePayload
         {
             ExportedAtUtc = (exportedAtUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
-            AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.9.0" : appVersion.Trim(),
+            AppVersion = string.IsNullOrWhiteSpace(appVersion) ? TactusAppVersion.Current : appVersion.Trim(),
             SchemaVersion = TactusDb.CurrentSchemaVersion,
             Games = archiveGames,
             Sessions = archiveSessions,

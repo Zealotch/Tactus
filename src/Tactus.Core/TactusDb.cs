@@ -393,6 +393,21 @@ public sealed partial class TactusDb : IDisposable
             {
                 destConn.Open();
                 sourceConn.BackupDatabase(destConn);
+
+                using var journalCmd = destConn.CreateCommand();
+                journalCmd.CommandText = "PRAGMA journal_mode=DELETE;";
+                journalCmd.ExecuteNonQuery();
+            }
+
+            try
+            {
+                if (File.Exists($"{tempBackupPath}-wal"))
+                    File.Delete($"{tempBackupPath}-wal");
+                if (File.Exists($"{tempBackupPath}-shm"))
+                    File.Delete($"{tempBackupPath}-shm");
+            }
+            catch
+            {
             }
 
             File.Move(tempBackupPath, backupPath);

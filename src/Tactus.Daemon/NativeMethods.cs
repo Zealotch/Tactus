@@ -53,6 +53,7 @@ internal static unsafe partial class NativeMethods
     public const uint WM_APP = 0x8000;
     public const uint WM_TACTUS_TEST_OVERLAY = WM_APP + 2;
     public const uint WM_TACTUS_DISCARD_ACTIVE_SESSION = WM_APP + 3;
+    public const uint WM_TACTUS_SHOW_END_OVERLAY = WM_APP + 4;
 
     public const nuint PBT_APMSUSPEND = 0x0004;
     public const nuint PBT_APMRESUMESUSPEND = 0x0007;
@@ -720,8 +721,23 @@ internal static unsafe partial class NativeMethods
         out int codepointsFitted,
         out int linesFilled);
 
-    [LibraryImport("gdiplus.dll", StringMarshalling = StringMarshalling.Utf16)]
-    public static partial int GdipLoadImageFromFile(string filename, out nint image);
+    [LibraryImport("shlwapi.dll")]
+    public static partial nint SHCreateMemStream(byte* pInit, uint cbInit);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipLoadImageFromStream(nint stream, out nint image);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipCreateBitmapFromScan0(
+        int width,
+        int height,
+        int stride,
+        int format,
+        nint scan0,
+        out nint bitmap);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipGetImageGraphicsContext(nint image, out nint graphics);
 
     [LibraryImport("gdiplus.dll")]
     public static partial int GdipDisposeImage(nint image);

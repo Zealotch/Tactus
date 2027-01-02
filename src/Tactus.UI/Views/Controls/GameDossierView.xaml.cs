@@ -235,12 +235,19 @@ public partial class GameDossierView : UserControl
         UpdateRatingScrubberVisuals();
     }
 
+    private void CancelRatingDragCapture()
+    {
+        _isDraggingRating = false;
+        _previewRatingScore = null;
+        if (RatingScrubberTrackArea.IsMouseCaptured)
+            RatingScrubberTrackArea.ReleaseMouseCapture();
+    }
+
     private void RatingScrubberTrack_LostMouseCapture(object sender, MouseEventArgs e)
     {
         if (_isDraggingRating)
         {
-            _isDraggingRating = false;
-            _previewRatingScore = null;
+            CancelRatingDragCapture();
             UpdateRatingScrubberVisuals();
         }
     }
@@ -296,7 +303,8 @@ public partial class GameDossierView : UserControl
 
         if (activeValue.HasValue && innerTrackWidth > 0)
         {
-            RatingScrubberFill.Width = Math.Clamp(innerTrackWidth * ratio, 4.0, innerTrackWidth);
+            var minFillWidth = Math.Min(4.0, innerTrackWidth);
+            RatingScrubberFill.Width = Math.Clamp(innerTrackWidth * ratio, minFillWidth, innerTrackWidth);
             RatingScrubberFill.Opacity = isActiveDrag ? 0.94 : 1.0;
 
             var needleLeft = Math.Clamp((trackWidth * ratio) - 1.5, 0.0, Math.Max(0.0, trackWidth - 3.0));
@@ -351,8 +359,7 @@ public partial class GameDossierView : UserControl
             _subscribedVm.PropertyChanged += OnViewModelPropertyChanged;
         }
 
-        _previewRatingScore = null;
-        _isDraggingRating = false;
+        CancelRatingDragCapture();
         UpdateRatingScrubberVisuals();
     }
 
@@ -361,9 +368,18 @@ public partial class GameDossierView : UserControl
         if (e.PropertyName == nameof(MainViewModel.SelectedGameItem))
         {
             if (Dispatcher.CheckAccess())
+            {
+                CancelRatingDragCapture();
                 CloseAllInlineHeaderEdits();
+            }
             else
-                Dispatcher.BeginInvoke(CloseAllInlineHeaderEdits);
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    CancelRatingDragCapture();
+                    CloseAllInlineHeaderEdits();
+                });
+            }
         }
 
         if (e.PropertyName is nameof(MainViewModel.EditPersonalRatingValue)
@@ -381,6 +397,8 @@ public partial class GameDossierView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        CancelRatingDragCapture();
+
         if (_subscribedVm is not null)
         {
             _subscribedVm.DossierAutoSaved -= OnDossierAutoSaved;

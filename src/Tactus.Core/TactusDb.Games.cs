@@ -1162,7 +1162,9 @@ public sealed partial class TactusDb
         long combinedOffset = checked(targetGame.ManualOffsetSeconds + sourceGame.ManualOffsetSeconds);
         string mergedTags = LibraryFilter.AddTag(targetGame.TagsCsv, sourceGame.TagsCsv);
         string mergedNotes = MergeGameNotes(targetGame.Notes, sourceGame.Notes);
-        DateTimeOffset? mergedCompletedAt = targetGame.CompletedAtUtc ?? sourceGame.CompletedAtUtc;
+        DateTimeOffset? mergedCompletedAt = targetGame.Status == GameStatus.Completed
+            ? (targetGame.CompletedAtUtc ?? sourceGame.CompletedAtUtc)
+            : null;
         double? mergedRating = targetGame.PersonalRating ?? sourceGame.PersonalRating;
         DateTimeOffset? mergedFirstPlayedOverride = (targetGame.FirstPlayedOverrideUtc, sourceGame.FirstPlayedOverrideUtc) switch
         {
@@ -1171,6 +1173,47 @@ public sealed partial class TactusDb
             (null, DateTimeOffset b) => b,
             _ => null
         };
+
+        using (var repointScreenshots = conn.CreateCommand())
+        {
+            repointScreenshots.Transaction = tx;
+            repointScreenshots.CommandText = """
+                UPDATE ScreenshotCache
+                SET MatchedGameId = @targetId
+                WHERE MatchedGameId = @sourceId;
+                """;
+            repointScreenshots.Parameters.AddWithValue("@targetId", targetGameId);
+            repointScreenshots.Parameters.AddWithValue("@sourceId", sourceGameId);
+            repointScreenshots.ExecuteNonQuery();
+        }
+
+        using (var dedupTierEntries = conn.CreateCommand())
+        {
+            dedupTierEntries.Transaction = tx;
+            dedupTierEntries.CommandText = """
+                DELETE FROM TierListEntries
+                WHERE GameId = @sourceId
+                  AND TierListId IN (
+                      SELECT TierListId FROM TierListEntries WHERE GameId = @targetId
+                  );
+                """;
+            dedupTierEntries.Parameters.AddWithValue("@sourceId", sourceGameId);
+            dedupTierEntries.Parameters.AddWithValue("@targetId", targetGameId);
+            dedupTierEntries.ExecuteNonQuery();
+        }
+
+        using (var moveTierEntries = conn.CreateCommand())
+        {
+            moveTierEntries.Transaction = tx;
+            moveTierEntries.CommandText = """
+                UPDATE TierListEntries
+                SET GameId = @targetId
+                WHERE GameId = @sourceId;
+                """;
+            moveTierEntries.Parameters.AddWithValue("@targetId", targetGameId);
+            moveTierEntries.Parameters.AddWithValue("@sourceId", sourceGameId);
+            moveTierEntries.ExecuteNonQuery();
+        }
 
         using (var updateTarget = conn.CreateCommand())
         {

@@ -324,18 +324,18 @@ public sealed partial class MainViewModel
 
     public string RecapPeriodLabel => _recapMode switch
     {
-        RecapPeriodMode.Month => $"{_recapYear:D4}-{_recapMonth:D2} • {new DateOnly(_recapYear, _recapMonth, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)}",
+        RecapPeriodMode.Month => $"{_recapYear.ToString("D4", CultureInfo.InvariantCulture)}-{_recapMonth.ToString("D2", CultureInfo.InvariantCulture)} • {new DateOnly(_recapYear, _recapMonth, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)}",
         RecapPeriodMode.Season => SeasonRangeHelper.GetSeasonRange(_recapSeason, _recapSeasonYear).Label,
         RecapPeriodMode.Year => _recapYear.ToString(CultureInfo.InvariantCulture),
-        _ => $"{DateOnly.FromDateTime(_recapCustomStartDate):yyyy-MM-dd} → {DateOnly.FromDateTime(_recapCustomEndDate):yyyy-MM-dd}"
+        _ => $"{DateOnly.FromDateTime(_recapCustomStartDate).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} → {DateOnly.FromDateTime(_recapCustomEndDate).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"
     };
 
     public string RecapExportFileName => _recapMode switch
     {
-        RecapPeriodMode.Month => $"tactus-recap-{_recapYear:D4}-{_recapMonth:D2}.md",
+        RecapPeriodMode.Month => $"tactus-recap-{_recapYear.ToString("D4", CultureInfo.InvariantCulture)}-{_recapMonth.ToString("D2", CultureInfo.InvariantCulture)}.md",
         RecapPeriodMode.Season => $"tactus-recap-{SeasonRangeHelper.GetSeasonRange(_recapSeason, _recapSeasonYear).FileSlug}.md",
-        RecapPeriodMode.Year => $"tactus-recap-{_recapYear:D4}.md",
-        _ => $"tactus-recap-{DateOnly.FromDateTime(_recapCustomStartDate):yyyyMMdd}-{DateOnly.FromDateTime(_recapCustomEndDate):yyyyMMdd}.md"
+        RecapPeriodMode.Year => $"tactus-recap-{_recapYear.ToString("D4", CultureInfo.InvariantCulture)}.md",
+        _ => $"tactus-recap-{DateOnly.FromDateTime(_recapCustomStartDate).ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{DateOnly.FromDateTime(_recapCustomEndDate).ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.md"
     };
 
     public bool CanStepRecapNext
@@ -809,7 +809,7 @@ public sealed partial class MainViewModel
                 HofLongestStreakDaysText = streak.Days == 1 ? "1 day" : $"{streak.Days} days";
                 HofLongestStreakRangeText = streak.StartDateLocal == streak.EndDateLocal
                     ? streak.StartDateLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)
-                    : $"{streak.StartDateLocal:MMM d, yyyy} – {streak.EndDateLocal:MMM d, yyyy}";
+                    : $"{streak.StartDateLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)} – {streak.EndDateLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}";
                 var streakSessLabel = streak.TotalSessions == 1 ? "1 session" : $"{streak.TotalSessions} sessions";
                 HofLongestStreakSubText = $"{streakSessLabel} • {Formatters.FormatDuration(streak.TotalSeconds)}";
             }
@@ -983,7 +983,7 @@ public sealed partial class MainViewModel
                 var repIndex = CalendarChronicleHelper.SelectRepresentativeScreenshotIndex(combined);
                 card.SetMatchedScreenshots(combined, repIndex);
                 var repPath = combined[repIndex].FilePath;
-                if (_dayChronicleThumbCache.TryGetValue(repPath, out var cachedThumb))
+                if (_dayChronicleThumbCache.TryGetValue(repPath, out var cachedThumb) && cachedThumb is not null)
                     card.SetRepresentativeThumbnail(cachedThumb);
                 else
                     decodeTargets.Add((card, repPath));
@@ -994,19 +994,35 @@ public sealed partial class MainViewModel
                 if (token.IsCancellationRequested || !ReferenceEquals(_selectedCalendarDay, target))
                     return;
 
-                var decoded = await Task.Run(() =>
+                BitmapImage? decoded = null;
+                try
                 {
-                    token.ThrowIfCancellationRequested();
-                    return SafeImageLoader.LoadBitmapFrozen(path, decodePixelWidth: 360);
-                }, token);
+                    decoded = await Task.Run(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return SafeImageLoader.LoadBitmapFrozen(path, decodePixelWidth: 360);
+                    }, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    decoded = null;
+                }
 
                 if (token.IsCancellationRequested || !ReferenceEquals(_selectedCalendarDay, target))
                     return;
 
-                if (_dayChronicleThumbCache.Count >= 120)
-                    _dayChronicleThumbCache.Clear();
+                if (decoded is not null)
+                {
+                    if (_dayChronicleThumbCache.Count >= 120)
+                        _dayChronicleThumbCache.Clear();
 
-                _dayChronicleThumbCache[path] = decoded;
+                    _dayChronicleThumbCache[path] = decoded;
+                }
+
                 cardVm.SetRepresentativeThumbnail(decoded);
             }
         }
@@ -1324,7 +1340,7 @@ public sealed partial class MainViewModel
                 ? Formatters.FormatDuration(recap.PeakDaySeconds)
                 : string.Empty;
             RecapPeakHourSummaryText = recap.PeakHour.HasValue
-                ? $"Peak: {recap.PeakHour.Value:D2}:00–{recap.PeakHour.Value + 1:D2}:00"
+                ? $"Peak: {recap.PeakHour.Value.ToString("D2", CultureInfo.InvariantCulture)}:00–{(recap.PeakHour.Value + 1).ToString("D2", CultureInfo.InvariantCulture)}:00"
                 : "—";
 
             long maxWeekdaySeconds = recap.DayOfWeekBreakdown.Count > 0

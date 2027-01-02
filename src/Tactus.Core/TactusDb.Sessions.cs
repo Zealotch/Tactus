@@ -443,6 +443,21 @@ public sealed partial class TactusDb
             part2Id = (long)insertCmd.ExecuteScalar()!;
         }
 
+        using (var repointShots = conn.CreateCommand())
+        {
+            repointShots.Transaction = tx;
+            repointShots.CommandText = """
+                UPDATE ScreenshotCache
+                SET MatchedSessionId = @part2Id
+                WHERE MatchedSessionId = @originalId
+                  AND CapturedUtc >= @splitPointUtc;
+                """;
+            repointShots.Parameters.AddWithValue("@part2Id", part2Id);
+            repointShots.Parameters.AddWithValue("@originalId", sessionId);
+            repointShots.Parameters.AddWithValue("@splitPointUtc", FormatUtc(splitPointUtc));
+            repointShots.ExecuteNonQuery();
+        }
+
         tx.Commit();
         return part2Id;
     }
@@ -618,6 +633,19 @@ public sealed partial class TactusDb
 
             if (updateCmd.ExecuteNonQuery() != 1)
                 throw new InvalidOperationException("Target session could not be updated.");
+        }
+
+        using (var repointShots = conn.CreateCommand())
+        {
+            repointShots.Transaction = tx;
+            repointShots.CommandText = """
+                UPDATE ScreenshotCache
+                SET MatchedSessionId = @keepId
+                WHERE MatchedSessionId = @deleteId;
+                """;
+            repointShots.Parameters.AddWithValue("@keepId", keepId);
+            repointShots.Parameters.AddWithValue("@deleteId", deleteId);
+            repointShots.ExecuteNonQuery();
         }
 
         using (var deleteCmd = conn.CreateCommand())

@@ -64,8 +64,32 @@ public partial class AddManualSessionDialog : Window
             return;
         }
 
-        var localDateTime = date.ToDateTime(time, DateTimeKind.Local);
-        var startedAt = new DateTimeOffset(localDateTime);
+        var localStartUnspecified = date.ToDateTime(time, DateTimeKind.Unspecified);
+        if (TimeZoneInfo.Local.IsInvalidTime(localStartUnspecified))
+        {
+            ShowError("Start time falls inside a Daylight Saving Time gap and does not exist locally. Choose another time.");
+            return;
+        }
+
+        var localEndUnspecified = localStartUnspecified.AddSeconds(durationSeconds);
+        if (TimeZoneInfo.Local.IsInvalidTime(localEndUnspecified))
+        {
+            ShowError("Computed end time falls inside a Daylight Saving Time gap. Adjust the start time or duration.");
+            return;
+        }
+
+        DateTimeOffset startedAt;
+        try
+        {
+            var startOffset = TimeZoneInfo.Local.GetUtcOffset(localStartUnspecified);
+            startedAt = new DateTimeOffset(localStartUnspecified, startOffset);
+        }
+        catch (ArgumentException)
+        {
+            ShowError("Invalid local date/time combination.");
+            return;
+        }
+
         if (startedAt.ToUniversalTime() > DateTimeOffset.UtcNow.Add(TactusDb.ManualSessionFutureTolerance))
         {
             ShowError("Start time cannot be in the future.");

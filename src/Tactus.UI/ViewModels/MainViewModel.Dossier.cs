@@ -1573,6 +1573,8 @@ public sealed partial class MainViewModel
         await SaveImmediatePropertyAsync();
     }
 
+    private readonly SemaphoreSlim _dossierSaveGate = new(1, 1);
+
     private async Task SaveImmediatePropertyAsync(bool refreshSidebarKeepingDossier = false)
     {
         var item = SelectedGameItem;
@@ -1582,37 +1584,66 @@ public sealed partial class MainViewModel
         CancelNotesDebounceTimer();
         _pendingTextSaveGameId = null;
 
-        var current = item.Game;
-        var trimmedName = EditDisplayName.Trim();
-        if (string.IsNullOrWhiteSpace(trimmedName))
-            trimmedName = current.DisplayName;
+        var targetGameId = item.Id;
+        var capturedCurrent = item.Game;
+        var capturedTrimmedName = EditDisplayName.Trim();
+        if (string.IsNullOrWhiteSpace(capturedTrimmedName))
+            capturedTrimmedName = capturedCurrent.DisplayName;
 
-        var updated = BuildUpdatedGameFromDossierFields(current, trimmedName);
-        if (updated == current)
+        var capturedUpdated = BuildUpdatedGameFromDossierFields(capturedCurrent, capturedTrimmedName);
+        if (capturedUpdated == capturedCurrent)
             return;
 
+        await _dossierSaveGate.WaitAsync();
         try
         {
-            await Task.Run(() => _db.UpdateGame(updated));
             if (_isDisposed)
                 return;
 
-            var refreshed = await Task.Run(() => _db.GetGameById(updated.Id)) ?? updated;
+            // If the same game is still selected, rebuild from the latest UI fields on top of the latest item.Game
+            // so rapid sequential edits (e.g. rating wheel scroll) persist the newest state cleanly.
+            var latestCurrent = item.Game;
+            Game toSave;
+            if (SelectedGameItem?.Id == targetGameId && !_isLoadingDetail)
+            {
+                var latestName = EditDisplayName.Trim();
+                if (string.IsNullOrWhiteSpace(latestName))
+                    latestName = latestCurrent.DisplayName;
+                toSave = BuildUpdatedGameFromDossierFields(latestCurrent, latestName);
+            }
+            else
+            {
+                toSave = capturedUpdated;
+            }
+
+            if (toSave == latestCurrent)
+                return;
+
+            await Task.Run(() => _db.UpdateGame(toSave));
+            if (_isDisposed)
+                return;
+
+            var refreshed = await Task.Run(() => _db.GetGameById(toSave.Id)) ?? toSave;
             item.UpdateGame(refreshed);
-            UpdateCompletedAtBadge(refreshed);
             OnPropertyChanged(nameof(LibrarySummaryText));
             _daemonBridge.SignalConfigReload();
 
-            if (refreshSidebarKeepingDossier)
-                RefreshSidebarListKeepingCurrentDossier();
-            else if (SelectedSort == GameSortOption.NameAsc)
-                RefreshSidebarListKeepingCurrentDossier();
+            if (SelectedGameItem?.Id == refreshed.Id)
+            {
+                UpdateCompletedAtBadge(refreshed);
+                NotifyDossierAutoSaved();
+            }
 
-            NotifyDossierAutoSaved();
+            if (refreshSidebarKeepingDossier || SelectedSort == GameSortOption.NameAsc)
+                RefreshSidebarListKeepingCurrentDossier();
         }
         catch (Exception ex)
         {
             StatusMessage = $"Save failed: {ex.Message}";
+        }
+        finally
+        {
+            _dossierSaveGate.Release();
         }
     }
 
@@ -1643,28 +1674,41 @@ public sealed partial class MainViewModel
             return;
 
         var completedAtUtc = DossierDisplayHelpers.CreateCompletedAtUtcFromLocalDate(chosenLocalDate);
-        var current = item.Game;
-        var updated = current with
-        {
-            Status = GameStatus.Completed,
-            CompletedAtUtc = completedAtUtc
-        };
 
+        await _dossierSaveGate.WaitAsync();
         try
         {
+            if (_isDisposed)
+                return;
+
+            var current = item.Game;
+            var updated = current with
+            {
+                Status = GameStatus.Completed,
+                CompletedAtUtc = completedAtUtc
+            };
+
             await Task.Run(() => _db.UpdateGame(updated));
             if (_isDisposed)
                 return;
 
             var refreshed = await Task.Run(() => _db.GetGameById(updated.Id)) ?? updated;
             item.UpdateGame(refreshed);
-            UpdateCompletedAtBadge(refreshed);
             _daemonBridge.SignalConfigReload();
-            NotifyDossierAutoSaved();
+
+            if (SelectedGameItem?.Id == refreshed.Id)
+            {
+                UpdateCompletedAtBadge(refreshed);
+                NotifyDossierAutoSaved();
+            }
         }
         catch (Exception ex)
         {
             StatusMessage = $"Could not update completed date: {ex.Message}";
+        }
+        finally
+        {
+            _dossierSaveGate.Release();
         }
     }
 
@@ -1675,21 +1719,33 @@ public sealed partial class MainViewModel
             return;
 
         var gameId = item.Id;
+        await _dossierSaveGate.WaitAsync();
         try
         {
+            if (_isDisposed)
+                return;
+
             await Task.Run(() => _db.SetGameCompletedAt(gameId, null));
             if (_isDisposed)
                 return;
 
             var refreshed = await Task.Run(() => _db.GetGameById(gameId)) ?? (item.Game with { CompletedAtUtc = null });
             item.UpdateGame(refreshed);
-            UpdateCompletedAtBadge(refreshed);
             _daemonBridge.SignalConfigReload();
-            NotifyDossierAutoSaved();
+
+            if (SelectedGameItem?.Id == refreshed.Id)
+            {
+                UpdateCompletedAtBadge(refreshed);
+                NotifyDossierAutoSaved();
+            }
         }
         catch (Exception ex)
         {
             StatusMessage = $"Could not clear completed date: {ex.Message}";
+        }
+        finally
+        {
+            _dossierSaveGate.Release();
         }
     }
 

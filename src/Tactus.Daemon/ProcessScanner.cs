@@ -177,8 +177,17 @@ internal sealed unsafe class ProcessScanner
 
             foreach (var candidate in _candidates)
             {
-                _titlesByPid.TryGetValue(candidate.Pid, out var windowTitles);
-                long? matchedGameId = matcher.Match(candidate.ExeName, candidate.ExePath, windowTitles);
+                long? matchedGameId;
+                try
+                {
+                    _titlesByPid.TryGetValue(candidate.Pid, out var windowTitles);
+                    matchedGameId = matcher.Match(candidate.ExeName, candidate.ExePath, windowTitles);
+                }
+                catch
+                {
+                    continue;
+                }
+
                 if (matchedGameId.HasValue)
                 {
                     _activeGameIds.Add(matchedGameId.Value);
