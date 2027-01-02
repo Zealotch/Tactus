@@ -20,6 +20,11 @@ internal static unsafe partial class NativeMethods
     public static readonly nint HWND_TOPMOST = -1;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint LWA_ALPHA = 0x00000002;
+    public const uint ULW_ALPHA = 0x00000002;
+    public const byte AC_SRC_OVER = 0x00;
+    public const byte AC_SRC_ALPHA = 0x01;
+    public const uint BI_RGB = 0;
+    public const uint DIB_RGB_COLORS = 0;
     public const uint SPI_GETWORKAREA = 0x0030;
     public const int SM_CXSCREEN = 0;
     public const int SM_CYSCREEN = 1;
@@ -185,6 +190,77 @@ internal static unsafe partial class NativeMethods
     {
         public int cx;
         public int cy;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BLENDFUNCTION
+    {
+        public byte BlendOp;
+        public byte BlendFlags;
+        public byte SourceConstantAlpha;
+        public byte AlphaFormat;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAPINFOHEADER
+    {
+        public uint biSize;
+        public int biWidth;
+        public int biHeight;
+        public ushort biPlanes;
+        public ushort biBitCount;
+        public uint biCompression;
+        public uint biSizeImage;
+        public int biXPelsPerMeter;
+        public int biYPelsPerMeter;
+        public uint biClrUsed;
+        public uint biClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAPINFO
+    {
+        public BITMAPINFOHEADER bmiHeader;
+        public uint bmiColors;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GdiplusStartupInput
+    {
+        public uint GdiplusVersion;
+        public nint DebugEventCallback;
+        public int SuppressBackgroundThread;
+        public int SuppressExternalCodecs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RectF
+    {
+        public float X;
+        public float Y;
+        public float Width;
+        public float Height;
+
+        public RectF(float x, float y, float width, float height)
+        {
+            X = x;
+            Y = y;
+            Width = width;
+            Height = height;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PointF
+    {
+        public float X;
+        public float Y;
+
+        public PointF(float x, float y)
+        {
+            X = x;
+            Y = y;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -481,4 +557,175 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetTextExtentPoint32W(nint hdc, string lpString, int c, out SIZE psizl);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial nint CreateCompatibleDC(nint hdc);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DeleteDC(nint hdc);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial nint CreateDIBSection(
+        nint hdc,
+        in BITMAPINFO pbmi,
+        uint usage,
+        out nint ppvBits,
+        nint hSection,
+        uint offset);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UpdateLayeredWindow(
+        nint hWnd,
+        nint hdcDst,
+        ref POINT pptDst,
+        ref SIZE psize,
+        nint hdcSrc,
+        ref POINT pptSrc,
+        uint crKey,
+        ref BLENDFUNCTION pblend,
+        uint dwFlags);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdiplusStartup(out nuint token, in GdiplusStartupInput input, nint output);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial void GdiplusShutdown(nuint token);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipCreateFromHDC(nint hdc, out nint graphics);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDeleteGraphics(nint graphics);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetSmoothingMode(nint graphics, int smoothingMode);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetTextRenderingHint(nint graphics, int mode);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetInterpolationMode(nint graphics, int interpolationMode);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetPixelOffsetMode(nint graphics, int pixelOffsetMode);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipGraphicsClear(nint graphics, uint color);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipCreatePath(int brushMode, out nint path);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDeletePath(nint path);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipAddPathArc(nint path, float x, float y, float width, float height, float startAngle, float sweepAngle);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipAddPathPolygon(nint path, PointF* points, int count);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipClosePathFigure(nint path);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipCreateSolidFill(uint color, out nint brush);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDeleteBrush(nint brush);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipCreatePen1(uint color, float width, int unit, out nint pen);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDeletePen(nint pen);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipFillPath(nint graphics, nint brush, nint path);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDrawPath(nint graphics, nint pen, nint path);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipFillEllipse(nint graphics, nint brush, float x, float y, float width, float height);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDrawEllipse(nint graphics, nint pen, float x, float y, float width, float height);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDrawLine(nint graphics, nint pen, float x1, float y1, float x2, float y2);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipFillRectangle(nint graphics, nint brush, float x, float y, float width, float height);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetClipPath(nint graphics, nint path, int combineMode);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipResetClip(nint graphics);
+
+    [LibraryImport("gdiplus.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int GdipCreateFontFamilyFromName(string name, nint fontCollection, out nint fontFamily);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDeleteFontFamily(nint fontFamily);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipCreateFont(nint fontFamily, float emSize, int style, int unit, out nint font);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDeleteFont(nint font);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipStringFormatGetGenericTypographic(out nint format);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipCloneStringFormat(nint format, out nint newFormat);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDeleteStringFormat(nint format);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetStringFormatFlags(nint format, int flags);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetStringFormatTrimming(nint format, int trimming);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetStringFormatAlign(nint format, int align);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipSetStringFormatLineAlign(nint format, int align);
+
+    [LibraryImport("gdiplus.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int GdipDrawString(
+        nint graphics,
+        string str,
+        int length,
+        nint font,
+        in RectF layoutRect,
+        nint stringFormat,
+        nint brush);
+
+    [LibraryImport("gdiplus.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int GdipMeasureString(
+        nint graphics,
+        string str,
+        int length,
+        nint font,
+        in RectF layoutRect,
+        nint stringFormat,
+        out RectF boundingBox,
+        out int codepointsFitted,
+        out int linesFilled);
+
+    [LibraryImport("gdiplus.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int GdipLoadImageFromFile(string filename, out nint image);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDisposeImage(nint image);
+
+    [LibraryImport("gdiplus.dll")]
+    public static partial int GdipDrawImageRect(nint graphics, nint image, float x, float y, float width, float height);
 }

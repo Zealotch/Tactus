@@ -792,18 +792,18 @@ public sealed partial class MainViewModel
         }
     }
 
-    private void TestOverlay()
+    private void PreviewOverlay(bool previewEnd)
     {
         var running = _daemonBridge.IsDaemonRunning();
         IsDaemonRunning = running;
-        if (!running || !_daemonBridge.SendTestOverlay())
+        if (!running || !_daemonBridge.SendTestOverlay(previewEnd))
         {
             ShowToast("Start Daemon to preview overlay.");
             StatusMessage = "Start Daemon to preview overlay.";
             return;
         }
 
-        ShowToast("Overlay preview sent.");
+        ShowToast(previewEnd ? "Session-End preview sent." : "Start tracking preview sent.");
     }
 
     private async Task ToggleGlobalPauseAsync()

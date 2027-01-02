@@ -22,6 +22,8 @@ public partial class GameDossierView : UserControl
     private static readonly SolidColorBrush RatingMutedBrush = Freeze(0x76, 0x76, 0x6F);
     private static readonly SolidColorBrush ScaleLabelMutedBrush = Freeze(0x5E, 0x5E, 0x68);
     private static readonly SolidColorBrush ScaleLabelActiveBrush = Freeze(0xB8, 0x9C, 0x64);
+    private static readonly SolidColorBrush TrackDefaultBorderBrush = Freeze(0x26, 0x26, 0x2C);
+    private static readonly SolidColorBrush TrackHoverBorderBrush = Freeze(0x3B, 0x3B, 0x45);
     private static readonly FontFamily ScrubberMonoFont = new("Cascadia Mono, Consolas, Courier New");
     private static readonly DropShadowEffect NeedleHoverGlow = CreateNeedleGlow();
 
@@ -55,6 +57,7 @@ public partial class GameDossierView : UserControl
     private readonly TextBlock[] _scrubberTickLabels = new TextBlock[3]; // 1, 5, 10
     private double? _previewRatingScore;
     private bool _isDraggingRating;
+    private bool _isHoveringRatingTrack;
     private bool _suppressInlineNoteSaveOnBlur;
     private bool _isEditingTitle;
     private bool _isEditingDeveloper;
@@ -180,6 +183,15 @@ public partial class GameDossierView : UserControl
         UpdateRatingScrubberVisuals();
     }
 
+    private void RatingScrubberTrack_MouseEnter(object sender, MouseEventArgs e)
+    {
+        if (_isHoveringRatingTrack)
+            return;
+
+        _isHoveringRatingTrack = true;
+        UpdateRatingScrubberVisuals();
+    }
+
     private void RatingScrubberTrack_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (DataContext is not MainViewModel vm || !vm.HasSelectedGame)
@@ -194,7 +206,7 @@ public partial class GameDossierView : UserControl
 
     private void RatingScrubberTrack_MouseMove(object sender, MouseEventArgs e)
     {
-        if (DataContext is not MainViewModel vm || !vm.HasSelectedGame)
+        if (!_isDraggingRating || DataContext is not MainViewModel vm || !vm.HasSelectedGame)
             return;
 
         var candidate = ResolveScrubberScoreFromPoint(e.GetPosition(RatingScrubberTrackArea));
@@ -235,6 +247,7 @@ public partial class GameDossierView : UserControl
 
     private void RatingScrubber_MouseLeave(object sender, MouseEventArgs e)
     {
+        _isHoveringRatingTrack = false;
         if (_isDraggingRating)
             return;
 
@@ -271,8 +284,11 @@ public partial class GameDossierView : UserControl
     private void UpdateRatingScrubberVisuals()
     {
         var savedRating = _subscribedVm?.EditPersonalRatingValue;
-        var activeValue = _previewRatingScore ?? savedRating;
-        var isPreview = _previewRatingScore.HasValue || _isDraggingRating;
+        var isActiveDrag = _isDraggingRating && _previewRatingScore.HasValue;
+        var activeValue = isActiveDrag ? _previewRatingScore : savedRating;
+        var isHighlighted = isActiveDrag || _isHoveringRatingTrack;
+
+        RatingScrubberTrack.BorderBrush = isHighlighted ? TrackHoverBorderBrush : TrackDefaultBorderBrush;
 
         var trackWidth = RatingScrubberTrackArea.ActualWidth;
         var innerTrackWidth = Math.Max(0.0, trackWidth - 2.0);
@@ -281,11 +297,11 @@ public partial class GameDossierView : UserControl
         if (activeValue.HasValue && innerTrackWidth > 0)
         {
             RatingScrubberFill.Width = Math.Clamp(innerTrackWidth * ratio, 4.0, innerTrackWidth);
-            RatingScrubberFill.Opacity = isPreview ? 0.94 : 1.0;
+            RatingScrubberFill.Opacity = isActiveDrag ? 0.94 : 1.0;
 
             var needleLeft = Math.Clamp((trackWidth * ratio) - 1.5, 0.0, Math.Max(0.0, trackWidth - 3.0));
             Canvas.SetLeft(RatingScrubberNeedle, needleLeft);
-            RatingScrubberNeedle.Effect = isPreview ? NeedleHoverGlow : null;
+            RatingScrubberNeedle.Effect = isHighlighted ? NeedleHoverGlow : null;
             RatingScrubberNeedle.Visibility = Visibility.Visible;
         }
         else
@@ -301,7 +317,7 @@ public partial class GameDossierView : UserControl
             var isMilestone = score is 5 or 10;
             var reached = activeValue.HasValue && activeValue.Value >= score - 0.001;
             _scrubberTickMarks[i].Background = reached
-                ? (isPreview ? TickPreviewAmberBrush : TickFilledAmberBrush)
+                ? (isActiveDrag ? TickPreviewAmberBrush : TickFilledAmberBrush)
                 : (isMilestone ? TickEmptyMilestoneBrush : TickEmptyBrush);
         }
 
@@ -314,7 +330,7 @@ public partial class GameDossierView : UserControl
 
         RatingGaugeScoreText.Text = DossierDisplayHelpers.FormatRatingScore(activeValue);
         RatingGaugeScoreText.Foreground = activeValue.HasValue
-            ? (isPreview ? TickPreviewAmberBrush : TickFilledAmberBrush)
+            ? (isActiveDrag ? TickPreviewAmberBrush : TickFilledAmberBrush)
             : RatingMutedBrush;
         RatingClearButton.Visibility = savedRating.HasValue ? Visibility.Visible : Visibility.Collapsed;
     }

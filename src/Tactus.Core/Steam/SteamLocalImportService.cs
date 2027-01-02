@@ -661,7 +661,10 @@ public static class SteamLocalImportService
                 score += 10;
 
             if (stem.Contains("launcher", StringComparison.OrdinalIgnoreCase))
-                score -= 30;
+                score -= 120;
+
+            if (GameInstallPathHelper.IsLauncherOrBootstrapperName(item.FullPath))
+                score -= 60;
 
             if (item.SizeBytes >= 2 * 1024 * 1024)
                 score += 15;

@@ -77,6 +77,56 @@ internal static unsafe class Program
 
             const long MinSessionEndOverlaySeconds = 10;
 
+            string? ResolveGameIconFilePath(long gameId, string? iconCachePath)
+            {
+                try
+                {
+                    var customPath = dataPaths.GetCustomIconPath(gameId);
+                    if (File.Exists(customPath))
+                        return customPath;
+
+                    if (!string.IsNullOrWhiteSpace(iconCachePath))
+                    {
+                        var cachedPath = Path.Combine(dataPaths.IconsDirectory, iconCachePath);
+                        if (File.Exists(cachedPath))
+                            return cachedPath;
+                    }
+                }
+                catch
+                {
+                }
+
+                return null;
+            }
+
+            string? ResolvePreviewIconFilePath()
+            {
+                try
+                {
+                    var games = db.GetAllGames(includeHidden: true);
+                    Game? firstWithIcon = null;
+                    foreach (var g in games)
+                    {
+                        var path = ResolveGameIconFilePath(g.Id, g.IconCachePath);
+                        if (path is null)
+                            continue;
+
+                        if (string.Equals(g.DisplayName, "Stellar Blade", StringComparison.OrdinalIgnoreCase))
+                            return path;
+
+                        firstWithIcon ??= g;
+                    }
+
+                    if (firstWithIcon is not null)
+                        return ResolveGameIconFilePath(firstWithIcon.Id, firstWithIcon.IconCachePath);
+                }
+                catch
+                {
+                }
+
+                return null;
+            }
+
             tracker.SessionClosed += closed =>
             {
                 monitorCacheByGameId.TryGetValue(closed.GameId, out var cachedMonitor);
@@ -97,10 +147,14 @@ internal static unsafe class Program
                     var displayName = game?.DisplayName ?? matcher.GetGameDisplayName(closed.GameId) ?? $"Game #{closed.GameId}";
                     var stats = db.GetGameDetailStats(closed.GameId, systemClock.UtcNow);
                     long totalSeconds = stats.RecordedSeconds + (game?.ManualOffsetSeconds ?? 0);
+                    int screenshotCount = db.GetScreenshotsForSession(closed.SessionId).Count;
+                    var iconPath = ResolveGameIconFilePath(closed.GameId, game?.IconCachePath);
                     overlayHost?.ShowSessionSaved(
                         displayName,
                         closed.DurationSeconds,
                         totalSeconds,
+                        screenshotCount,
+                        iconPath,
                         overlayCorner,
                         hasCachedMonitor ? cachedMonitor : null,
                         overlayDurationSeconds);
@@ -283,13 +337,17 @@ internal static unsafe class Program
                             if (isNewlyStarted && isOverlayEnabled && !shownStartOverlayThisTick)
                             {
                                 shownStartOverlayThisTick = true;
-                                var displayName = matcher.GetGameDisplayName(gameId) ?? $"Game #{gameId}";
+                                var game = db.GetGameById(gameId);
+                                var displayName = game?.DisplayName ?? matcher.GetGameDisplayName(gameId) ?? $"Game #{gameId}";
+                                var stats = db.GetGameDetailStats(gameId, systemClock.UtcNow);
+                                long baselineSeconds = stats.RecordedSeconds + (game?.ManualOffsetSeconds ?? 0);
+                                var iconPath = ResolveGameIconFilePath(gameId, game?.IconCachePath);
                                 OverlayMonitorContext? targetMonitor = monitorCacheByGameId.TryGetValue(gameId, out var cached)
                                     ? cached
                                     : null;
                                 try
                                 {
-                                    overlayHost?.ShowStart(displayName, overlayCorner, targetMonitor, overlayDurationSeconds);
+                                    overlayHost?.ShowStart(displayName, baselineSeconds, iconPath, overlayCorner, targetMonitor, overlayDurationSeconds);
                                 }
                                 catch (Exception ex)
                                 {
@@ -380,13 +438,17 @@ internal static unsafe class Program
                 }
             }
 
-            void TestOverlaySafe()
+            void TestOverlaySafe(bool previewEnd)
             {
                 try
                 {
                     SyncSettingsFromDbSafe();
                     var fgMonitor = overlayHost?.TryResolveMonitorForForegroundWindow();
-                    overlayHost?.ShowPreview(overlayCorner, fgMonitor, overlayDurationSeconds);
+                    var sampleIconPath = ResolvePreviewIconFilePath();
+                    if (previewEnd)
+                        overlayHost?.ShowPreviewEnd(sampleIconPath, overlayCorner, fgMonitor, overlayDurationSeconds);
+                    else
+                        overlayHost?.ShowPreviewStart(sampleIconPath, overlayCorner, fgMonitor, overlayDurationSeconds);
                 }
                 catch (Exception ex)
                 {

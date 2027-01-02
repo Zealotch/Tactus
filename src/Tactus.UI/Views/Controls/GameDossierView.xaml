@@ -1716,6 +1716,7 @@
                                               Height="18"
                                               Background="Transparent"
                                               Cursor="Hand"
+                                              MouseEnter="RatingScrubberTrack_MouseEnter"
                                               MouseLeftButtonDown="RatingScrubberTrack_MouseLeftButtonDown"
                                               MouseMove="RatingScrubberTrack_MouseMove"
                                               MouseLeftButtonUp="RatingScrubberTrack_MouseLeftButtonUp"

@@ -46,83 +46,10 @@ public sealed class FolderScanService
         "tmp"
     };
 
-    private static readonly string[] BlacklistSubstrings =
-    [
-        "unins",
-        "setup",
-        "install",
-        "crashhandler",
-        "crashreport",
-        "crashpad",
-        "crashdump",
-        "bugsplat",
-        "redist",
-        "updater",
-        "vc_redist",
-        "dxsetup"
-    ];
-
-    private static readonly string[] BlacklistPrefixes =
-    [
-        "UnityCrashHandler",
-        "UE4Prereq",
-        "UE5Prereq",
-        "UEPrereq",
-        "CrashReportClient",
-        "UnrealCEFSubProcess",
-        "EpicWebHelper",
-        "BsSndRpt"
-    ];
-
-    private static readonly HashSet<string> GenericBinarySubfolders = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "bin", "bin32", "bin64", "x64", "x86", "binaries", "win64", "win32",
-        "shipping", "engine", "game", "release", "retail", "system", "launcher", "client"
-    };
-
-    private static readonly HashSet<string> ContainerStopFolders = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Games", "GOG Games", "Program Files", "Program Files (x86)",
-        "Users", "Desktop", "Downloads", "Steam", "common"
-    };
-
     private readonly LocalMetadataExtractor _metadataExtractor = new();
 
-    public static string? ResolveGameRootDirectory(string exePath)
-    {
-        if (string.IsNullOrWhiteSpace(exePath))
-            return null;
-
-        var fullPath = Path.GetFullPath(exePath.Trim());
-        if (Directory.Exists(fullPath))
-            return Path.TrimEndingDirectorySeparator(fullPath);
-
-        var current = Path.GetDirectoryName(fullPath);
-        if (string.IsNullOrWhiteSpace(current))
-            return null;
-
-        current = Path.TrimEndingDirectorySeparator(current);
-
-        while (true)
-        {
-            var folderName = Path.GetFileName(current);
-            if (string.IsNullOrWhiteSpace(folderName) || !GenericBinarySubfolders.Contains(folderName))
-                break;
-
-            var parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrWhiteSpace(parent))
-                break;
-
-            var trimmedParent = Path.TrimEndingDirectorySeparator(parent);
-            var parentName = Path.GetFileName(trimmedParent);
-            if (string.IsNullOrWhiteSpace(parentName) || ContainerStopFolders.Contains(parentName))
-                break;
-
-            current = trimmedParent;
-        }
-
-        return current;
-    }
+    public static string? ResolveGameRootDirectory(string exePath) =>
+        GameInstallPathHelper.ResolveGameInstallRoot(exePath);
 
     public Task<FolderScanResult> ScanFolderAsync(
         string rootFolder,
@@ -208,55 +135,8 @@ public sealed class FolderScanService
     {
         return Task.Run(() =>
         {
-            var dir = ResolveGameRootDirectory(exePath);
-            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
-                return new DirectorySizeResult(dir ?? string.Empty, string.Empty, 0L);
-
-            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(dir));
-            if (string.IsNullOrWhiteSpace(folderName))
-                folderName = dir;
-
-            long totalBytes = 0;
-            var stack = new Stack<string>();
-            var fileBuffer = new List<string>();
-            var dirBuffer = new List<string>();
-            stack.Push(dir);
-
-            while (stack.Count > 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var current = stack.Pop();
-
-                TryEnumerateEntries(
-                    () => Directory.EnumerateFiles(current, "*", SafeEnumOptions),
-                    cancellationToken,
-                    fileBuffer);
-
-                foreach (var file in fileBuffer)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        totalBytes += new FileInfo(file).Length;
-                    }
-                    catch (Exception ex) when (IsRecoverableDirectoryException(ex))
-                    {
-                    }
-                }
-
-                TryEnumerateEntries(
-                    () => Directory.EnumerateDirectories(current, "*", SafeEnumOptions),
-                    cancellationToken,
-                    dirBuffer);
-
-                foreach (var subDir in dirBuffer)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    stack.Push(subDir);
-                }
-            }
-
-            return new DirectorySizeResult(dir, folderName, totalBytes);
+            var res = GameInstallPathHelper.CalculateDirectorySize(exePath, cancellationToken);
+            return new DirectorySizeResult(res.RootDirectory, res.FolderName, res.TotalBytes);
         }, cancellationToken);
     }
 
@@ -374,7 +254,9 @@ public sealed class FolderScanService
                 skippedDirectories++;
         }
 
-        results.Sort(static (a, b) =>
+        var prioritized = PrioritizeCandidatesByGameRoot(results);
+
+        prioritized.Sort(static (a, b) =>
         {
             var nameCmp = StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName);
             if (nameCmp != 0)
@@ -386,33 +268,111 @@ public sealed class FolderScanService
 
             return StringComparer.OrdinalIgnoreCase.Compare(a.ExePath, b.ExePath);
         });
-        return new FolderScanResult(results, skippedDirectories, skippedDuplicates);
+        return new FolderScanResult(prioritized, skippedDirectories, skippedDuplicates);
     }
 
-    public static bool IsUnrealShippingExecutable(string exePath) => GetUnrealShippingPriority(exePath) > 0;
-
-    private static int GetUnrealShippingPriority(string exePath)
+    private static List<ScannedExeCandidate> PrioritizeCandidatesByGameRoot(List<ScannedExeCandidate> discovered)
     {
-        if (string.IsNullOrWhiteSpace(exePath))
-            return 0;
+        if (discovered.Count <= 1)
+            return discovered;
 
-        var stem = Path.GetFileNameWithoutExtension(exePath);
-        var normalized = exePath.Replace('/', '\\');
-        var priority = 0;
+        var byRoot = new Dictionary<string, List<ScannedExeCandidate>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in discovered)
+        {
+            var root = GameInstallPathHelper.ResolveGameInstallRoot(item.ExePath)
+                ?? Path.GetDirectoryName(item.ExePath)
+                ?? item.ExePath;
+            if (!byRoot.TryGetValue(root, out var list))
+            {
+                list = [];
+                byRoot[root] = list;
+            }
 
-        if (stem.Contains("win64-shipping", StringComparison.OrdinalIgnoreCase))
-            priority += 4;
-        else if (stem.Contains("win32-shipping", StringComparison.OrdinalIgnoreCase) ||
-                 stem.EndsWith("-shipping", StringComparison.OrdinalIgnoreCase))
-            priority += 3;
+            list.Add(item);
+        }
 
-        if (normalized.Contains(@"\binaries\win64\", StringComparison.OrdinalIgnoreCase))
-            priority += 2;
-        else if (normalized.Contains(@"\binaries\win32\", StringComparison.OrdinalIgnoreCase))
-            priority += 1;
+        var output = new List<ScannedExeCandidate>(discovered.Count);
+        foreach (var (root, group) in byRoot)
+        {
+            if (group.Count == 1)
+            {
+                output.Add(RefineGenericShippingDisplayName(group[0], root, fallbackGroup: null));
+                continue;
+            }
 
-        return priority;
+            var hasShipping = group.Any(static c => GameInstallPathHelper.IsUnrealShippingExecutable(c.ExePath));
+            var hasNonLauncher = group.Any(static c => !GameInstallPathHelper.IsLauncherOrBootstrapperName(c.ExePath));
+
+            if (hasShipping)
+            {
+                var bestPath = GameInstallPathHelper.SelectBestExecutable(
+                    root,
+                    group.Select(static c => c.ExePath).ToList());
+                var winner = group.FirstOrDefault(c => string.Equals(c.ExePath, bestPath, StringComparison.OrdinalIgnoreCase))
+                    ?? group[0];
+                output.Add(RefineGenericShippingDisplayName(winner, root, group));
+                continue;
+            }
+
+            foreach (var item in group)
+            {
+                if (hasNonLauncher && GameInstallPathHelper.IsLauncherOrBootstrapperName(item.ExePath))
+                    continue;
+
+                output.Add(item);
+            }
+        }
+
+        return output;
     }
+
+    private static ScannedExeCandidate RefineGenericShippingDisplayName(
+        ScannedExeCandidate candidate,
+        string resolvedRoot,
+        List<ScannedExeCandidate>? fallbackGroup)
+    {
+        if (!GameInstallPathHelper.IsGenericExecutableDisplayName(candidate.DisplayName))
+            return candidate;
+
+        string? betterName = null;
+        string? betterDev = candidate.Developer;
+
+        if (fallbackGroup is not null)
+        {
+            foreach (var sibling in fallbackGroup)
+            {
+                if (ReferenceEquals(sibling, candidate))
+                    continue;
+
+                if (string.IsNullOrWhiteSpace(betterDev) && !string.IsNullOrWhiteSpace(sibling.Developer))
+                    betterDev = sibling.Developer;
+
+                if (betterName is null &&
+                    !GameInstallPathHelper.IsGenericExecutableDisplayName(sibling.DisplayName) &&
+                    !GameInstallPathHelper.IsLauncherOrBootstrapperName(sibling.ExePath))
+                {
+                    betterName = sibling.DisplayName;
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(betterName))
+        {
+            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(resolvedRoot));
+            if (!string.IsNullOrWhiteSpace(folderName))
+                betterName = folderName;
+        }
+
+        return string.IsNullOrWhiteSpace(betterName)
+            ? candidate
+            : candidate with { DisplayName = betterName, Developer = betterDev };
+    }
+
+    public static bool IsUnrealShippingExecutable(string exePath) =>
+        GameInstallPathHelper.IsUnrealShippingExecutable(exePath);
+
+    private static int GetUnrealShippingPriority(string exePath) =>
+        GameInstallPathHelper.GetUnrealShippingPriority(exePath);
 
     private static bool TryEnumerateEntries(
         Func<IEnumerable<string>> factory,
@@ -477,27 +437,6 @@ public sealed class FolderScanService
     private static bool IsRecoverableDirectoryException(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or PathTooLongException or DirectoryNotFoundException;
 
-    public static bool IsBlacklisted(string fileName)
-    {
-        if (string.IsNullOrWhiteSpace(fileName))
-            return true;
-
-        if (string.Equals(fileName, "Tactus.Daemon.exe", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(fileName, "Tactus.UI.exe", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        foreach (var prefix in BlacklistPrefixes)
-        {
-            if (fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        foreach (var sub in BlacklistSubstrings)
-        {
-            if (fileName.Contains(sub, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        return false;
-    }
+    public static bool IsBlacklisted(string fileName) =>
+        GameInstallPathHelper.IsIgnoredExecutableName(fileName);
 }

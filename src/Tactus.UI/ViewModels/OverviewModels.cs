@@ -569,22 +569,11 @@ public sealed class PlaystyleArchetypeViewModel
     public bool IsMilestoneIcon => string.Equals(Category, "Milestone", StringComparison.OrdinalIgnoreCase);
 }
 
-public sealed class CalendarDaySessionViewModel : ObservableObject
+public sealed class CalendarDaySessionLineViewModel
 {
-    private IReadOnlyList<CachedScreenshot> _matchedScreenshots = [];
-    private int _representativeIndex;
-    private BitmapSource? _representativeThumbnail;
-
-    public CalendarDaySessionViewModel(
-        CalendarDaySessionEntry entry,
-        DateOnly dateLocal,
-        BitmapSource? gameIcon = null)
+    public CalendarDaySessionLineViewModel(CalendarDaySessionEntry entry)
     {
         SessionId = entry.SessionId;
-        GameId = entry.GameId;
-        GameDisplayName = entry.GameDisplayName;
-        DateLocal = dateLocal;
-        GameIcon = gameIcon;
         var startStr = entry.StartedAtLocal.ToString("HH:mm", CultureInfo.InvariantCulture);
         var endStr = entry.IsOpen
             ? "LIVE"
@@ -593,6 +582,7 @@ public sealed class CalendarDaySessionViewModel : ObservableObject
         DurationText = entry.IsOpen
             ? Formatters.FormatLiveSessionDuration(entry.DurationSeconds)
             : Formatters.FormatSessionDuration(entry.DurationSeconds);
+        SummaryLineText = $"{TimeRangeText}  •  {DurationText}";
         IsOpen = entry.IsOpen;
         StatusText = entry.IsOpen
             ? "Open"
@@ -614,22 +604,64 @@ public sealed class CalendarDaySessionViewModel : ObservableObject
                 SessionEndReason.CrashRecovery => "Danger",
                 _ => "Normal"
             };
+        ShowNonNormalBadge = entry.IsOpen || entry.EndReason != SessionEndReason.Normal;
         Note = entry.Note;
         HasNote = !string.IsNullOrWhiteSpace(entry.Note);
     }
 
     public long SessionId { get; }
+    public string TimeRangeText { get; }
+    public string DurationText { get; }
+    public string SummaryLineText { get; }
+    public bool IsOpen { get; }
+    public string StatusText { get; }
+    public string StatusKind { get; }
+    public bool ShowNonNormalBadge { get; }
+    public string? Note { get; }
+    public bool HasNote { get; }
+}
+
+public sealed class CalendarDayGameCardViewModel : ObservableObject
+{
+    private IReadOnlyList<CachedScreenshot> _matchedScreenshots = [];
+    private int _representativeIndex;
+    private BitmapSource? _representativeThumbnail;
+
+    public CalendarDayGameCardViewModel(
+        CalendarDayGameGroup group,
+        DateOnly dateLocal,
+        BitmapSource? gameIcon = null)
+    {
+        GameId = group.GameId;
+        GameDisplayName = group.GameDisplayName;
+        DateLocal = dateLocal;
+        GameIcon = gameIcon;
+        TotalDurationSeconds = group.TotalDurationSeconds;
+        TotalDurationText = group.TotalDurationSeconds < 60
+            ? Formatters.FormatSessionDuration(group.TotalDurationSeconds)
+            : Formatters.FormatDuration(group.TotalDurationSeconds);
+        Sessions = group.Sessions.Select(static s => new CalendarDaySessionLineViewModel(s)).ToList();
+        SessionIds = group.Sessions.Select(static s => s.SessionId).ToList();
+        SessionCount = Sessions.Count;
+        IsSingleSession = SessionCount == 1;
+        HasMultipleSessions = SessionCount > 1;
+        SessionCountBadgeText = $"{SessionCount} sessions";
+        SingleSession = SessionCount == 1 ? Sessions[0] : null;
+    }
+
     public long GameId { get; }
     public string GameDisplayName { get; }
     public DateOnly DateLocal { get; }
     public BitmapSource? GameIcon { get; }
-    public string TimeRangeText { get; }
-    public string DurationText { get; }
-    public bool IsOpen { get; }
-    public string StatusText { get; }
-    public string StatusKind { get; }
-    public string? Note { get; }
-    public bool HasNote { get; }
+    public long TotalDurationSeconds { get; }
+    public string TotalDurationText { get; }
+    public int SessionCount { get; }
+    public bool IsSingleSession { get; }
+    public bool HasMultipleSessions { get; }
+    public string SessionCountBadgeText { get; }
+    public IReadOnlyList<long> SessionIds { get; }
+    public IReadOnlyList<CalendarDaySessionLineViewModel> Sessions { get; }
+    public CalendarDaySessionLineViewModel? SingleSession { get; }
 
     public IReadOnlyList<CachedScreenshot> MatchedScreenshots => _matchedScreenshots;
     public int RepresentativeIndex => _representativeIndex;
@@ -637,8 +669,8 @@ public sealed class CalendarDaySessionViewModel : ObservableObject
     public bool HasScreenshots => _matchedScreenshots.Count > 0;
     public string ScreenshotBadgeText => _matchedScreenshots.Count.ToString(CultureInfo.InvariantCulture);
     public string ScreenshotToolTip => _matchedScreenshots.Count == 1
-        ? "Open 1 session screenshot"
-        : $"Open {_matchedScreenshots.Count} session screenshots";
+        ? "Open 1 screenshot captured on this day"
+        : $"Open {_matchedScreenshots.Count} screenshots captured on this day";
 
     public BitmapSource? RepresentativeThumbnail
     {
@@ -697,11 +729,11 @@ public sealed class CalendarDayCellViewModel : ObservableObject
         ExtraGamesCount = Math.Max(0, cell.DistinctGameCount - 1);
         HasExtraGames = ExtraGamesCount > 0 && HasActivity;
         ExtraGamesBadgeText = $"+{ExtraGamesCount}";
-        Sessions = CalendarChronicleHelper.OrderDaySessionsPlaytimeFirst(cell.Sessions)
-            .Select(s => new CalendarDaySessionViewModel(
-                s,
+        GameCards = CalendarChronicleHelper.GroupDaySessionsByGame(cell.Sessions)
+            .Select(g => new CalendarDayGameCardViewModel(
+                g,
                 cell.Date,
-                resolveGameIcon?.Invoke(s.GameId, s.IconCachePath)))
+                resolveGameIcon?.Invoke(g.GameId, g.IconCachePath)))
             .ToList();
 
         if (cell.SessionCount == 0)
@@ -736,7 +768,7 @@ public sealed class CalendarDayCellViewModel : ObservableObject
     public bool HasExtraGames { get; }
     public string ExtraGamesBadgeText { get; }
     public string ToolTipText { get; }
-    public IReadOnlyList<CalendarDaySessionViewModel> Sessions { get; }
+    public IReadOnlyList<CalendarDayGameCardViewModel> GameCards { get; }
 
     public bool IsSelected
     {

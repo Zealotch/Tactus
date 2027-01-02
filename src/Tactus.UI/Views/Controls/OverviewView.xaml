@@ -3593,14 +3593,30 @@
                                                         </Button.Template>
                                                         <StackPanel>
                                                             <DockPanel>
-                                                                <TextBlock DockPanel.Dock="Right"
-                                                                           Text="{Binding DurationText}"
-                                                                           FontFamily="{StaticResource FontMono}"
-                                                                           FontSize="11.5"
-                                                                           FontWeight="SemiBold"
-                                                                           Foreground="{StaticResource AccentPrimaryBrush}"
-                                                                           VerticalAlignment="Center"
-                                                                           Margin="8,0,0,0" />
+                                                                <StackPanel DockPanel.Dock="Right"
+                                                                            Orientation="Horizontal"
+                                                                            VerticalAlignment="Center"
+                                                                            Margin="8,0,0,0">
+                                                                    <Border Background="#1B1B1F"
+                                                                            BorderBrush="#2C2C34"
+                                                                            BorderThickness="1"
+                                                                            CornerRadius="3"
+                                                                            Padding="5,0.5"
+                                                                            Margin="0,0,7,0"
+                                                                            VerticalAlignment="Center"
+                                                                            Visibility="{Binding HasMultipleSessions, Converter={StaticResource BoolToVis}}">
+                                                                        <TextBlock Text="{Binding SessionCountBadgeText}"
+                                                                                   FontFamily="{StaticResource FontMono}"
+                                                                                   FontSize="9.5"
+                                                                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                                                                    </Border>
+                                                                    <TextBlock Text="{Binding TotalDurationText}"
+                                                                               FontFamily="{StaticResource FontMono}"
+                                                                               FontSize="12"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{StaticResource AccentPrimaryBrush}"
+                                                                               VerticalAlignment="Center" />
+                                                                </StackPanel>
                                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                                     <Border Width="20"
                                                                             Height="20"
@@ -3635,32 +3651,77 @@
                                                                                VerticalAlignment="Center" />
                                                                 </StackPanel>
                                                             </DockPanel>
-                                                            <DockPanel Margin="28,3,0,0">
-                                                                <Border DockPanel.Dock="Right"
-                                                                        Background="#1E1E1C"
-                                                                        BorderBrush="{StaticResource BorderSubtleBrush}"
-                                                                        BorderThickness="1"
-                                                                        CornerRadius="3"
-                                                                        Padding="6,1"
-                                                                        VerticalAlignment="Center">
-                                                                    <TextBlock Text="{Binding StatusText}"
+
+                                                            <!-- Single session layout -->
+                                                            <StackPanel Visibility="{Binding IsSingleSession, Converter={StaticResource BoolToVis}}"
+                                                                        Margin="28,4,0,0">
+                                                                <DockPanel>
+                                                                    <Border DockPanel.Dock="Right"
+                                                                            Background="#1E1E1C"
+                                                                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                                            BorderThickness="1"
+                                                                            CornerRadius="3"
+                                                                            Padding="6,1"
+                                                                            VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding SingleSession.StatusText}"
+                                                                                   FontFamily="{StaticResource FontMono}"
+                                                                                   FontSize="9.5"
+                                                                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                                                                    </Border>
+                                                                    <TextBlock Text="{Binding SingleSession.TimeRangeText}"
                                                                                FontFamily="{StaticResource FontMono}"
-                                                                               FontSize="9.5"
-                                                                               Foreground="{StaticResource TextSecondaryBrush}" />
-                                                                </Border>
-                                                                <TextBlock Text="{Binding TimeRangeText}"
-                                                                           FontFamily="{StaticResource FontMono}"
-                                                                           FontSize="11"
-                                                                           Foreground="{StaticResource TextMutedBrush}"
-                                                                           VerticalAlignment="Center" />
-                                                            </DockPanel>
-                                                            <TextBlock Text="{Binding Note}"
-                                                                       FontSize="11.5"
-                                                                       FontStyle="Italic"
-                                                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                                                       TextWrapping="Wrap"
-                                                                       Margin="28,5,0,0"
-                                                                       Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
+                                                                               FontSize="11"
+                                                                               Foreground="{StaticResource TextMutedBrush}"
+                                                                               VerticalAlignment="Center" />
+                                                                </DockPanel>
+                                                                <TextBlock Text="{Binding SingleSession.Note}"
+                                                                           FontSize="11.5"
+                                                                           FontStyle="Italic"
+                                                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                                                           TextWrapping="Wrap"
+                                                                           Margin="0,5,0,0"
+                                                                           Visibility="{Binding SingleSession.HasNote, Converter={StaticResource BoolToVis}}" />
+                                                            </StackPanel>
+
+                                                            <!-- Merged multi-session chronological list -->
+                                                            <ItemsControl ItemsSource="{Binding Sessions}"
+                                                                          Visibility="{Binding HasMultipleSessions, Converter={StaticResource BoolToVis}}"
+                                                                          Margin="28,5,0,0">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <StackPanel Margin="0,2">
+                                                                            <DockPanel>
+                                                                                <Border DockPanel.Dock="Right"
+                                                                                        Background="#1E1E1C"
+                                                                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                                                        BorderThickness="1"
+                                                                                        CornerRadius="3"
+                                                                                        Padding="5,0.5"
+                                                                                        Margin="6,0,0,0"
+                                                                                        VerticalAlignment="Center"
+                                                                                        Visibility="{Binding ShowNonNormalBadge, Converter={StaticResource BoolToVis}}">
+                                                                                    <TextBlock Text="{Binding StatusText}"
+                                                                                               FontFamily="{StaticResource FontMono}"
+                                                                                               FontSize="9"
+                                                                                               Foreground="{StaticResource TextSecondaryBrush}" />
+                                                                                </Border>
+                                                                                <TextBlock Text="{Binding SummaryLineText}"
+                                                                                           FontFamily="{StaticResource FontMono}"
+                                                                                           FontSize="10.5"
+                                                                                           Foreground="{StaticResource TextMutedBrush}"
+                                                                                           VerticalAlignment="Center" />
+                                                                            </DockPanel>
+                                                                            <TextBlock Text="{Binding Note}"
+                                                                                       FontSize="11"
+                                                                                       FontStyle="Italic"
+                                                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                                                       TextWrapping="Wrap"
+                                                                                       Margin="10,2,0,3"
+                                                                                       Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
+                                                                        </StackPanel>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
                                                         </StackPanel>
                                                     </Button>
 

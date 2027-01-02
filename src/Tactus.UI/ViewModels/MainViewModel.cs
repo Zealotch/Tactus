@@ -716,7 +716,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ToggleSessionEndOverlayCommand = new AsyncRelayCommand(ToggleSessionEndOverlayAsync, () => !IsBusy);
         SetOverlayCornerCommand = new RelayCommand(SetOverlayCornerParameter, _ => !IsBusy);
         SetOverlayDurationCommand = new RelayCommand(SetOverlayDurationParameter, _ => !IsBusy);
-        TestOverlayCommand = new RelayCommand(TestOverlay);
+        TestOverlayCommand = new RelayCommand(() => PreviewOverlay(previewEnd: false));
+        PreviewStartOverlayCommand = new RelayCommand(() => PreviewOverlay(previewEnd: false));
+        PreviewEndOverlayCommand = new RelayCommand(() => PreviewOverlay(previewEnd: true));
         ToggleDriveLetterFallbackCommand = new AsyncRelayCommand(ToggleDriveLetterFallbackAsync, () => !IsBusy);
         ToggleStartupCommand = new RelayCommand(ToggleStartup);
         OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
@@ -813,7 +815,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<AnnualTopGameItemViewModel> AnnualTopGames { get; } = [];
     public ObservableCollection<AnnualCompletedGameItemViewModel> AnnualCompletedGames { get; } = [];
     public ObservableCollection<CalendarDayCellViewModel> CalendarDays { get; } = [];
-    public ObservableCollection<CalendarDaySessionViewModel> SelectedCalendarDaySessions { get; } = [];
+    public ObservableCollection<CalendarDayGameCardViewModel> SelectedCalendarDaySessions { get; } = [];
     public ObservableCollection<HallOfFameLeaderboardItemViewModel> HallOfFameLeaderboard { get; } = [];
     public ObservableCollection<HallOfFameClassicItemViewModel> HallOfFameClassics { get; } = [];
     public ObservableCollection<RatingTierShelfViewModel> HallOfFameRatingShelves { get; } = [];
@@ -844,6 +846,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand SetOverlayCornerCommand { get; }
     public RelayCommand SetOverlayDurationCommand { get; }
     public RelayCommand TestOverlayCommand { get; }
+    public RelayCommand PreviewStartOverlayCommand { get; }
+    public RelayCommand PreviewEndOverlayCommand { get; }
     public AsyncRelayCommand ToggleDriveLetterFallbackCommand { get; }
     public RelayCommand ToggleStartupCommand { get; }
     public RelayCommand OpenDataFolderCommand { get; }

@@ -37,7 +37,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
     private readonly Action _onToggleGlobalPause;
     private readonly Action _onToggleTrackingOverlay;
     private readonly Action _onToggleSessionEndOverlay;
-    private readonly Action _onTestOverlay;
+    private readonly Action<bool> _onTestOverlay;
     private readonly Action<long> _onDiscardActiveSession;
     private readonly Action _onSystemSuspend;
     private readonly Action _onSystemResume;
@@ -66,7 +66,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
         Action onToggleGlobalPause,
         Action onToggleTrackingOverlay,
         Action onToggleSessionEndOverlay,
-        Action onTestOverlay,
+        Action<bool> onTestOverlay,
         Action<long> onDiscardActiveSession,
         Action onSystemSuspend,
         Action onSystemResume,
@@ -519,7 +519,7 @@ internal sealed unsafe class TrayWindowHost : IDisposable
                 break;
             }
             case NativeMethods.WM_TACTUS_TEST_OVERLAY:
-                _onTestOverlay();
+                _onTestOverlay(wParam != 0);
                 return 0;
             case NativeMethods.WM_TACTUS_DISCARD_ACTIVE_SESSION:
             {

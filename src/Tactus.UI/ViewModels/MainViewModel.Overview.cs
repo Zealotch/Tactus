@@ -919,12 +919,12 @@ public sealed partial class MainViewModel
             ? "No activity"
             : $"{Formatters.FormatSessionDuration(target.TotalSeconds)} • {target.SessionCount} {(target.SessionCount == 1 ? "session" : "sessions")}";
 
-        foreach (var sess in target.Sessions)
-            SelectedCalendarDaySessions.Add(sess);
+        foreach (var card in target.GameCards)
+            SelectedCalendarDaySessions.Add(card);
 
         OnPropertyChanged(nameof(HasSelectedCalendarDaySessions));
 
-        if (target.Sessions.Count > 0)
+        if (target.GameCards.Count > 0)
             _ = LoadSelectedCalendarDayScreenshotsAsync(target);
     }
 
@@ -935,8 +935,11 @@ public sealed partial class MainViewModel
         _dayChronicleCts = cts;
         var token = cts.Token;
 
-        var sessionItems = target.Sessions.ToList();
-        var sessionIds = sessionItems.Select(static s => s.SessionId).Distinct().ToList();
+        var gameCards = target.GameCards.ToList();
+        var sessionIds = gameCards
+            .SelectMany(static c => c.SessionIds)
+            .Distinct()
+            .ToList();
         if (sessionIds.Count == 0)
             return;
 
@@ -951,22 +954,42 @@ public sealed partial class MainViewModel
             if (token.IsCancellationRequested || !ReferenceEquals(_selectedCalendarDay, target))
                 return;
 
-            var decodeTargets = new List<(CalendarDaySessionViewModel Session, string Path)>();
-            foreach (var item in sessionItems)
+            var decodeTargets = new List<(CalendarDayGameCardViewModel Card, string Path)>();
+            foreach (var card in gameCards)
             {
-                if (!map.TryGetValue(item.SessionId, out var shots) || shots.Count == 0)
+                var combined = new List<CachedScreenshot>();
+                var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var sid in card.SessionIds)
+                {
+                    if (!map.TryGetValue(sid, out var shots) || shots.Count == 0)
+                        continue;
+
+                    foreach (var shot in shots)
+                    {
+                        if (seenPaths.Add(shot.FilePath))
+                            combined.Add(shot);
+                    }
+                }
+
+                if (combined.Count == 0)
                     continue;
 
-                var repIndex = CalendarChronicleHelper.SelectRepresentativeScreenshotIndex(shots);
-                item.SetMatchedScreenshots(shots, repIndex);
-                var repPath = shots[repIndex].FilePath;
+                combined.Sort(static (a, b) =>
+                {
+                    var cmp = a.CapturedUtc.CompareTo(b.CapturedUtc);
+                    return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
+                });
+
+                var repIndex = CalendarChronicleHelper.SelectRepresentativeScreenshotIndex(combined);
+                card.SetMatchedScreenshots(combined, repIndex);
+                var repPath = combined[repIndex].FilePath;
                 if (_dayChronicleThumbCache.TryGetValue(repPath, out var cachedThumb))
-                    item.SetRepresentativeThumbnail(cachedThumb);
+                    card.SetRepresentativeThumbnail(cachedThumb);
                 else
-                    decodeTargets.Add((item, repPath));
+                    decodeTargets.Add((card, repPath));
             }
 
-            foreach (var (sessionVm, path) in decodeTargets)
+            foreach (var (cardVm, path) in decodeTargets)
             {
                 if (token.IsCancellationRequested || !ReferenceEquals(_selectedCalendarDay, target))
                     return;
@@ -984,7 +1007,7 @@ public sealed partial class MainViewModel
                     _dayChronicleThumbCache.Clear();
 
                 _dayChronicleThumbCache[path] = decoded;
-                sessionVm.SetRepresentativeThumbnail(decoded);
+                cardVm.SetRepresentativeThumbnail(decoded);
             }
         }
         catch (OperationCanceledException)

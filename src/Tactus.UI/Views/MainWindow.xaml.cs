@@ -1277,20 +1277,23 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CalendarSessionScreenshot_Requested(object? sender, CalendarDaySessionViewModel session)
+    private void CalendarSessionScreenshot_Requested(object? sender, CalendarDayGameCardViewModel gameCard)
     {
-        if (!session.HasScreenshots)
+        if (!gameCard.HasScreenshots)
             return;
 
         try
         {
-            var meta = $"{session.DateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}  {session.TimeRangeText}  •  {session.DurationText}";
+            var sessionPart = gameCard.IsSingleSession && gameCard.SingleSession is not null
+                ? gameCard.SingleSession.TimeRangeText
+                : gameCard.SessionCountBadgeText;
+            var meta = $"{gameCard.DateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}  •  {sessionPart}  •  {gameCard.TotalDurationText}";
             var dialog = new ScreenshotLightboxDialog(
-                session.GameDisplayName,
-                session.GameIcon,
+                gameCard.GameDisplayName,
+                gameCard.GameIcon,
                 meta,
-                session.MatchedScreenshots,
-                initialIndex: session.RepresentativeIndex)
+                gameCard.MatchedScreenshots,
+                initialIndex: gameCard.RepresentativeIndex)
             {
                 Owner = this
             };

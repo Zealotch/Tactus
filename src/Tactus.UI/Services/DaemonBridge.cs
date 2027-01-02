@@ -289,7 +289,7 @@ public sealed partial class DaemonBridge
         return trimmed;
     }
 
-    public bool SendTestOverlay()
+    public bool SendTestOverlay(bool previewEnd = false)
     {
         try
         {
@@ -297,7 +297,7 @@ public sealed partial class DaemonBridge
             if (hwnd == 0)
                 return false;
 
-            return PostMessageW(hwnd, WM_TACTUS_TEST_OVERLAY, 0, 0);
+            return PostMessageW(hwnd, WM_TACTUS_TEST_OVERLAY, previewEnd ? (nuint)1 : (nuint)0, 0);
         }
         catch
         {

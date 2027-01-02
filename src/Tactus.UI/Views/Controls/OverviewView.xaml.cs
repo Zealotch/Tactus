@@ -24,7 +24,7 @@ public partial class OverviewView : UserControl
     public event RoutedEventHandler? OpenSeasonalReplayDeckRequested;
     public event RoutedEventHandler? CompareVsRequested;
     public event EventHandler<OnThisDayScreenshotThumbViewModel>? OnThisDayScreenshotRequested;
-    public event EventHandler<CalendarDaySessionViewModel>? CalendarSessionScreenshotRequested;
+    public event EventHandler<CalendarDayGameCardViewModel>? CalendarSessionScreenshotRequested;
     public event RoutedEventHandler? CopyRatingTiersImageRequested;
     public event RoutedEventHandler? ExportRatingTiersPngRequested;
 
@@ -62,8 +62,8 @@ public partial class OverviewView : UserControl
 
     private void CalendarSessionScreenshot_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: CalendarDaySessionViewModel session } && session.HasScreenshots)
-            CalendarSessionScreenshotRequested?.Invoke(this, session);
+        if (sender is FrameworkElement { DataContext: CalendarDayGameCardViewModel gameCard } && gameCard.HasScreenshots)
+            CalendarSessionScreenshotRequested?.Invoke(this, gameCard);
     }
 
     private void CopyRatingTiersImage_Click(object sender, RoutedEventArgs e) =>
