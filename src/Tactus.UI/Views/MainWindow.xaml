@@ -996,6 +996,8 @@
                                                Visibility="{Binding IsOverviewSelected, Converter={StaticResource BoolToVis}}"
                                                ExportRecapRequested="ExportRecapMarkdown_Click"
                                                ExportAnnualPosterRequested="ExportAnnualPoster_Click"
+                                               OpenAnnualReplayDeckRequested="OpenAnnualReplayDeck_Click"
+                                               OpenSeasonalReplayDeckRequested="OpenSeasonalReplayDeck_Click"
                                                CompareVsRequested="CompareVsFromHallOfFame_Click"
                                                OnThisDayScreenshotRequested="OnThisDayScreenshot_Requested"
                                                CopyTierListImageRequested="CopyTierListImage_Click"

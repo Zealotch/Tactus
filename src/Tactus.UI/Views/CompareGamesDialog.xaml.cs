@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using Tactus.Core;
 using Tactus.UI.Services;
 using Tactus.UI.ViewModels;
@@ -208,39 +207,5 @@ public partial class CompareGamesDialog : Window
         bBlock.Text = bText;
         aBlock.Foreground = aVal > bVal ? accent : primary;
         bBlock.Foreground = bVal > aVal ? accent : primary;
-    }
-
-    private async void CopyVsCard_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var widthDip = Math.Max(1.0, ComparisonCardRoot.ActualWidth);
-            var heightDip = Math.Max(1.0, ComparisonCardRoot.ActualHeight);
-            const double scale = 2.0;
-
-            var rtb = new RenderTargetBitmap(
-                (int)Math.Ceiling(widthDip * scale),
-                (int)Math.Ceiling(heightDip * scale),
-                96.0 * scale,
-                96.0 * scale,
-                PixelFormats.Pbgra32);
-            rtb.Render(ComparisonCardRoot);
-            rtb.Freeze();
-
-            Clipboard.SetImage(rtb);
-            CopyVsCardButton.Content = "Copied!";
-            CopyVsCardButton.IsEnabled = false;
-            await Task.Delay(1500);
-            if (IsLoaded)
-            {
-                CopyVsCardButton.Content = "Copy VS Card";
-                CopyVsCardButton.IsEnabled = true;
-            }
-        }
-        catch
-        {
-            CopyVsCardButton.Content = "Copy VS Card";
-            CopyVsCardButton.IsEnabled = true;
-        }
     }
 }

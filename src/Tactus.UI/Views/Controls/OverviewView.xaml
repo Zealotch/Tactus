@@ -1054,6 +1054,25 @@
                                             </Style>
                                         </Button.Style>
                                     </Button>
+                                    <Button Content="Season"
+                                            Command="{Binding SelectRecapModeCommand}"
+                                            CommandParameter="Season"
+                                            FontSize="11.5"
+                                            Padding="10,3"
+                                            Margin="0,0,2,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRecapSeasonMode}" Value="True">
+                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
                                     <Button Content="Year"
                                             Command="{Binding SelectRecapModeCommand}"
                                             CommandParameter="Year"
@@ -1144,6 +1163,127 @@
                             </StackPanel>
                         </StackPanel>
 
+                        <!-- Compact Meteorological Season Selector Strip -->
+                        <StackPanel Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    Margin="0,10,0,0"
+                                    Visibility="{Binding IsRecapSeasonMode, Converter={StaticResource BoolToVis}}">
+                            <Border Background="{StaticResource BgSurfaceBrush}"
+                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="2"
+                                    Margin="0,0,10,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Winter"
+                                            Command="{Binding SelectRecapSeasonCommand}"
+                                            CommandParameter="Winter"
+                                            FontSize="11"
+                                            Padding="9,3"
+                                            Margin="0,0,2,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRecapWinter}" Value="True">
+                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="Spring"
+                                            Command="{Binding SelectRecapSeasonCommand}"
+                                            CommandParameter="Spring"
+                                            FontSize="11"
+                                            Padding="9,3"
+                                            Margin="0,0,2,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRecapSpring}" Value="True">
+                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="Summer"
+                                            Command="{Binding SelectRecapSeasonCommand}"
+                                            CommandParameter="Summer"
+                                            FontSize="11"
+                                            Padding="9,3"
+                                            Margin="0,0,2,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRecapSummer}" Value="True">
+                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="Fall"
+                                            Command="{Binding SelectRecapSeasonCommand}"
+                                            CommandParameter="Fall"
+                                            FontSize="11"
+                                            Padding="9,3">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRecapFall}" Value="True">
+                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Button Content="‹"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding StepRecapSeasonYearPreviousCommand}"
+                                        FontFamily="{StaticResource FontMono}"
+                                        FontSize="13"
+                                        Padding="8,1.5"
+                                        ToolTip="Previous year" />
+                                <TextBlock Text="{Binding RecapSeasonYear}"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="9,0" />
+                                <Button Content="›"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding StepRecapSeasonYearNextCommand}"
+                                        FontFamily="{StaticResource FontMono}"
+                                        FontSize="13"
+                                        Padding="8,1.5"
+                                        ToolTip="Next year" />
+                            </StackPanel>
+
+                            <TextBlock Text="{Binding RecapSeasonDateSpanText}"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,10,0,0">
                             <TextBlock Text="{Binding RecapActiveDaysSummaryText}"
                                        FontFamily="{StaticResource FontMono}"
@@ -1161,6 +1301,30 @@
                                     FontSize="11.5"
                                     Padding="7,2"
                                     Click="ExportRecapMarkdown_Click" />
+                            <Button Content="Replay Deck"
+                                    FontSize="11"
+                                    FontWeight="SemiBold"
+                                    Padding="10,3"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    IsEnabled="{Binding RecapHasSessions}"
+                                    ToolTipService.ShowOnDisabled="True"
+                                    Visibility="{Binding IsRecapSeasonMode, Converter={StaticResource BoolToVis}}"
+                                    Click="OpenSeasonalReplayDeck_Click">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                        <Setter Property="BorderBrush" Value="#55E09F3E" />
+                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                        <Setter Property="ToolTip" Value="Open interactive Replay Deck for this season" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding RecapHasSessions}" Value="False">
+                                                <Setter Property="ToolTip" Value="No recorded sessions in this season yet." />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </StackPanel>
                     </StackPanel>
 
@@ -1835,6 +1999,97 @@
                                     </Border>
                                 </StackPanel>
                             </Border>
+
+                            <!-- COMPLETED TITLES IN PERIOD (AUTO-HIDDEN WHEN EMPTY) -->
+                            <StackPanel Margin="0,18,0,0"
+                                        Visibility="{Binding HasRecapCompletedGames, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding RecapCompletedHeaderText}"
+                                           Style="{StaticResource MicroHeaderStyle}"
+                                           Margin="0,0,0,8" />
+                                <Border Background="{StaticResource BgSurfaceBrush}"
+                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,6">
+                                    <ItemsControl ItemsSource="{Binding RecapCompletedGames}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Command="{Binding DataContext.JumpToGameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding GameId}"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Cursor="Hand"
+                                                        FocusVisualStyle="{x:Null}">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="6,6">
+                                                                <ContentPresenter />
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgHoverBrush}" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    <DockPanel>
+                                                        <Border DockPanel.Dock="Right"
+                                                                Background="{StaticResource AccentSoftBgBrush}"
+                                                                BorderBrush="#55E09F3E"
+                                                                BorderThickness="1"
+                                                                CornerRadius="3"
+                                                                Padding="6,1"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding HasRating, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="{Binding RatingText}"
+                                                                       FontFamily="{StaticResource FontMono}"
+                                                                       FontSize="10.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource AccentPrimaryBrush}" />
+                                                        </Border>
+                                                        <TextBlock DockPanel.Dock="Right"
+                                                                   Text="{Binding YearPlaytimeText}"
+                                                                   FontFamily="{StaticResource FontMono}"
+                                                                   FontSize="11"
+                                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="10,0,0,0"
+                                                                   Visibility="{Binding HasYearPlaytime, Converter={StaticResource BoolToVis}}" />
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Border Width="24"
+                                                                    Height="24"
+                                                                    CornerRadius="4"
+                                                                    Background="{StaticResource BgCanvasBrush}"
+                                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                                    BorderThickness="1"
+                                                                    Margin="0,0,9,0"
+                                                                    ClipToBounds="True">
+                                                                <Image Source="{Binding Icon}"
+                                                                       Width="20"
+                                                                       Height="20"
+                                                                       Stretch="Uniform"
+                                                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                                                       Visibility="{Binding Icon, Converter={StaticResource NullToVis}}" />
+                                                            </Border>
+                                                            <StackPanel VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding DisplayName}"
+                                                                           FontSize="12"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Text="{Binding CompletedDateText}"
+                                                                           FontFamily="{StaticResource FontMono}"
+                                                                           FontSize="10"
+                                                                           Foreground="{StaticResource TextMutedBrush}" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
 
@@ -1906,6 +2161,29 @@
                                     VerticalAlignment="Center"
                                     Click="ExportAnnualPoster_Click"
                                     ToolTip="Render a Matte Chronograph PNG poster locally" />
+                            <Button Content="Replay Deck"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Padding="12,5"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    IsEnabled="{Binding AnnualHasSessions}"
+                                    ToolTipService.ShowOnDisabled="True"
+                                    Click="OpenAnnualReplayDeck_Click">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                        <Setter Property="BorderBrush" Value="#55E09F3E" />
+                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                        <Setter Property="ToolTip" Value="Open interactive Replay Deck for this year" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding AnnualHasSessions}" Value="False">
+                                                <Setter Property="ToolTip" Value="No recorded sessions in this year yet." />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,9,0,0">

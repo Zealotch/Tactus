@@ -342,6 +342,7 @@ public sealed record PeriodRecap
     public int? PeakHour { get; init; }
     public TimeOfDayProfile TimeOfDay { get; init; } = TimeOfDayProfile.Empty;
     public IReadOnlyList<TopGameEntry> TopGames { get; init; } = [];
+    public IReadOnlyList<AnnualCompletedGame> CompletedGames { get; init; } = [];
 }
 
 public sealed record TimeOfDayBucketGame

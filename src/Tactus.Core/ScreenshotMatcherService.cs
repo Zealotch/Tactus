@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using Microsoft.Win32;
 
 namespace Tactus.Core;
 
@@ -306,64 +305,6 @@ public sealed partial class ScreenshotMatcherService
         }
 
         return false;
-    }
-
-    public static IReadOnlyList<string> DetectStandardScreenshotFolders()
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var found = new List<string>();
-
-        void TryAdd(string? path)
-        {
-            var norm = TactusDb.NormalizeWatchedFolderPath(path);
-            if (norm is not null && Directory.Exists(norm) && seen.Add(norm))
-                found.Add(norm);
-        }
-
-        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
-        if (!string.IsNullOrEmpty(pictures))
-            TryAdd(Path.Combine(pictures, "Screenshots"));
-
-        var videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-        if (!string.IsNullOrEmpty(videos))
-            TryAdd(Path.Combine(videos, "Captures"));
-
-        var steamRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-            var regPath = key?.GetValue("SteamPath") as string;
-            if (!string.IsNullOrWhiteSpace(regPath))
-                steamRoots.Add(regPath.Replace('/', '\\'));
-        }
-        catch
-        {
-        }
-
-        var progX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        if (!string.IsNullOrEmpty(progX86))
-            steamRoots.Add(Path.Combine(progX86, "Steam"));
-
-        foreach (var steamRoot in steamRoots)
-        {
-            var userdata = Path.Combine(steamRoot, "userdata");
-            if (!Directory.Exists(userdata))
-                continue;
-
-            try
-            {
-                foreach (var userDir in Directory.EnumerateDirectories(userdata))
-                {
-                    var remoteDir = Path.Combine(userDir, "760", "remote");
-                    TryAdd(remoteDir);
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        return found;
     }
 
     public static DateTimeOffset ExtractCapturedUtc(

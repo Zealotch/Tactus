@@ -513,17 +513,8 @@
                                 FontSize="11"
                                 FontWeight="SemiBold"
                                 Padding="7,2"
-                                Margin="0,0,4,0"
-                                Click="AddScreenshotFolder_Click" />
-                        <Button x:Name="AutoDetectScreenshotsButton"
-                                Content="Auto-Detect"
-                                Style="{StaticResource GhostButtonStyle}"
-                                Foreground="{StaticResource TextSecondaryBrush}"
-                                FontSize="11"
-                                Padding="7,2"
                                 Margin="0,0,6,0"
-                                ToolTip="Scan standard Pictures\Screenshots, Videos\Captures, and Steam screenshot folders"
-                                Click="AutoDetectScreenshotFolders_Click" />
+                                Click="AddScreenshotFolder_Click" />
                         <Button x:Name="RescanScreenshotsButton"
                                 Content="{Binding ScreenshotActionButtonText}"
                                 IsEnabled="{Binding CanExecuteScreenshotAction}"
@@ -558,7 +549,7 @@
                         Padding="14,11"
                         Margin="0,0,0,16">
                     <StackPanel>
-                        <TextBlock Text="Add screenshot folders (e.g. Pictures\Screenshots or Steam userdata) to automatically link captures to sessions."
+                        <TextBlock Text="Add your game screenshot folders (e.g., Steam\userdata\&lt;id&gt;\760\remote or custom capture folders). Read-only."
                                    FontSize="11.5"
                                    Foreground="{StaticResource TextMutedBrush}"
                                    TextWrapping="Wrap"

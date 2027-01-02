@@ -1,7 +1,7 @@
 # Tactus
 
 [![CI](https://github.com/Zealotch/Tactus/actions/workflows/ci.yml/badge.svg)](https://github.com/Zealotch/Tactus/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.8.0-E09F3E)
+![Version](https://img.shields.io/badge/version-v0.9.0-E09F3E)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1F1F1C)
 ![License](https://img.shields.io/badge/license-MIT-34D399)
 
@@ -21,23 +21,25 @@ Tactus passively records playtime across standalone executables, install folders
 
 ---
 
-## Key Features (v0.8.0)
+## Key Features (v0.9.0)
 
 - **Zero-Hook Tracking Overlay Pill, Sleep Protection & Live Session Control (`Tactus.Daemon`):**
-  - Pure Win32 GDI *Per-Monitor DPI v2* solid matte notification pill (Start Notification & Session-End Summary), monitor-aware placement, 4 corner presets, and 1-click **`Test Overlay Pill`**—with zero DLL injection or input hooks.
+  - Pure Win32 GDI *Per-Monitor DPI v2* solid matte notification pill (Start Notification & Session-End Summary), monitor-aware placement, **6 screen anchor positions** (`Top/Bottom × Left/Center/Right`), configurable duration (`3s` / `5s` / `8s`), and 1-click **`Test Overlay Pill`**—with zero DLL injection or input hooks.
   - Two-layer **Sleep / Hibernate Protection** (`WM_POWERBROADCAST` + Modern Standby `S0ix` clock-jump guard) closing interrupted sessions cleanly as `SystemSuspend`.
   - Real-time **`● LIVE`** indicators with **`Discard Active Session`** (PID-suppressed until exit), dynamic tray tooltip, and two-way persistent **Global Tracking Pause**.
-- **Flexible Game Detection, Watched Folders & Library Management:**
+- **Flexible Game Detection, Watched Folders & Frictionless Library Management:**
   - **Multi-Rule per Game** (`+ Add Executable...` with anti-double-counting deduplication), **Folder-Based Tracking**, **Offline Emulator Presets & Live Window-Title Picker** (`EnumWindows`), **Watched Folders** with 1-click **`Rescan Now`**, and **Broken Path Detector** with 1-click **`Relocate...`**.
-  - **Offline Steam Local Importer:** Reads `libraryfolders.vdf`, `appmanifest_*.acf`, and `userdata\*\config\localconfig.vdf` directly from disk to import installed games and historical hours into `Manual Offset`.
-  - **Atomic Game Merge**, sidebar multi-select **Bulk Actions**, and interactive **Tag Chips** with local Quick-Pick suggestions.
-- **Calendar, Circadian Analytics, Annual Recap & PNG Exporters (`Tactus.UI`):**
-  - **Global Overview (`Ctrl+1..4`):** 52-week **Activity Heatmap**, **Monthly Calendar View** with chronological **Day Chronicle**, **Period Recap** (Mon–Sun, 24-Hour Rhythm & 4-window **Time-of-Day Profile**), and **Annual Recap** with offline **Playstyle Archetypes** & **Year-over-Year (YoY)** comparison.
-  - **Offline PNG Exporters:** Annual Recap Posters in **`4:5 Portrait` (`1080×1350`)**, **`9:16 Story` (`1080×1920`)**, and **`16:9 Landscape` (`1920×1080`)**, plus **`1200×675` Single-Game Dossier Cards**.
-  - **Per-Game Dossier & Session Hygiene:** **12-Week Activity Chart**, atomic **Session Merge**, **Trim End / Split Session**, `Year` / `Has Notes` ledger filters, manual sessions, 1–10 Personal Rating, `CompletedAt` stamping, quick **`Launch`**, and custom local icons.
-  - **Matte Chronograph UX:** Dedicated **`SettingsDialog` (`⚙`)**, custom `TactusMessageDialog` (zero native Windows `MessageBox`), Toast feedback, and keyboard shortcuts (`Ctrl+F`, `Ctrl+N`, `Ctrl+1..4`, `F5`, `Esc`).
+  - **Offline Steam Local Importer:** Reads `libraryfolders.vdf`, `appmanifest_*.acf`, and `userdata\*\config\localconfig.vdf` directly from disk to import installed games and historical hours into prior playtime.
+  - **Sidebar Right-Click Context Menu**, **Atomic Game Merge**, sidebar multi-select **Bulk Actions**, **Head-to-Head (`VS`) Comparison**, and interactive **Tag Chips** with local Quick-Pick suggestions.
+- **Overview Hub, Seasonal & Annual Recaps, Replay Deck & Tier List Studio (`Tactus.UI`):**
+  - **6-Tab Global Overview:** 52-week **Activity Heatmap** + auto-hiding **"On This Day"** memory card, **Period Recap** (`Month`, meteorological **`Season`**, `Year`, `Custom` with clickable **Time-of-Day** drill-down), **Annual Recap** (Playstyle Archetypes & YoY deltas), **Monthly Calendar** (daily top-game icons + chronological Day Chronicle), **Hall of Fame** (lifetime leaderboard, records & classics), and **Tier List Studio** (drag-and-drop matte obsidian ranking boards).
+  - **Interactive Replay Deck (`ReplayDeckDialog`):** Adaptive multi-slide annual & seasonal chronicle (`Chronicle`, `Most Played`, `Tempo & Habits`, `Highlights`, `Memories`, `Summary`) with keyboard navigation and offscreen **`2×` DPI** slide copy/PNG export.
+  - **Read-Only Session Screenshot Matcher & Mini Lightbox:** Fast, cancellable timestamp/EXIF indexer linking local screenshots to sessions without modifying files, complete with zoomable **Mini Lightbox** and auto-scrolling thumbnail filmstrip.
+  - **Offline `2×` DPI PNG & Clipboard Exporters:** Annual Recap Posters (`4:5`, `9:16`, `16:9`), Single-Game Dossier Cards (`v2`), Tier List boards, and Replay Deck slides.
+  - **Frictionless Per-Game Dossier & Session Hygiene:** Auto-saving properties & notes, clickable **First Played** override, **Total Playtime** breakdown popover, **12-Week Activity Chart**, 2-tier inline **Session Ledger** (inline notes, merge, trim/split, `Year` / `Has Notes` filters, manual sessions, 1–10 Rating, quick **`Launch`**), and custom local icons.
+  - **Matte Chronograph UX:** Dedicated **`SettingsDialog` (`⚙`)**, global smooth scroll, custom `TactusMessageDialog` (zero native Windows `MessageBox`), Toast feedback, and keyboard shortcuts (`Ctrl+F`, `Ctrl+N`, `Ctrl+1..4`, `F5`, `Esc`).
 - **Auto-Backup Rotation, Open Data Export & Database Maintenance:**
-  - **Scheduled Auto-Backup Rotation** (`Off` / `Weekly` / `Monthly` / `Custom`, retention `1–30`, custom folder) writing atomic **Complete Backups (`.zip`)** (`tactus.db` snapshot + `icons\` + `ui-state.json` with *Zip Slip* protection).
+  - **Scheduled Auto-Backup Rotation** (`Off` / `Weekly` / `Monthly` / `Custom`, retention `1–30`, custom folder) writing atomic **Complete Backups (`.zip`)** (`tactus.db` snapshot + `icons\` + `ui-state.json` with *Zip Slip* protection), plus automatic `pre-v9` pre-migration backups.
   - **Open Data Export (`Backup ▾ → Export Data ▸`):** RFC 4180 **Sessions CSV** (UTF-8 BOM), AOT-safe **Full Data JSON**, and Obsidian-ready **Play Log Markdown**.
   - **Diagnostics & Maintenance:** `Verify Integrity` (`PRAGMA integrity_check`), `Compact DB (VACUUM)`, `Clean Orphan Icons`, and **Portable Mode** (`portable.flag`).
 
@@ -66,9 +68,9 @@ Tactus.sln
 
 Download the latest release from [GitHub Releases](https://github.com/Zealotch/Tactus/releases):
 
-1. **Windows Installer (`Tactus-v0.8.0-win-x64-setup.exe`) — Recommended:** Per-user install to `%LocalAppData%\Programs\Tactus` (zero admin/UAC prompts), checks for `.NET 10 Desktop Runtime (x64)`, gracefully stops the daemon on upgrades, optionally registers Windows Startup, and preserves `%LocalAppData%\Tactus` data on upgrade/uninstall.
-2. **Standard Archive (`Tactus-v0.8.0-win-x64.zip`):** Extract anywhere; stores data in `%LocalAppData%\Tactus\`.
-3. **Portable Archive (`Tactus-v0.8.0-win-x64-portable.zip`):** Pre-configured with `portable.flag`; stores `tactus.db`, icons, and backups alongside the executables.
+1. **Windows Installer (`Tactus-v0.9.0-win-x64-setup.exe`) — Recommended:** Per-user install to `%LocalAppData%\Programs\Tactus` (zero admin/UAC prompts), checks for `.NET 10 Desktop Runtime (x64)`, gracefully stops the daemon on upgrades, optionally registers Windows Startup, and preserves `%LocalAppData%\Tactus` data on upgrade/uninstall.
+2. **Standard Archive (`Tactus-v0.9.0-win-x64.zip`):** Extract anywhere; stores data in `%LocalAppData%\Tactus\`.
+3. **Portable Archive (`Tactus-v0.9.0-win-x64-portable.zip`):** Pre-configured with `portable.flag`; stores `tactus.db`, icons, and backups alongside the executables.
 
 ### System Requirements
 

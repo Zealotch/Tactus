@@ -216,9 +216,51 @@ public sealed partial class MainViewModel
     }
 
     public bool IsRecapMonthMode => _recapMode == RecapPeriodMode.Month;
+    public bool IsRecapSeasonMode => _recapMode == RecapPeriodMode.Season;
     public bool IsRecapYearMode => _recapMode == RecapPeriodMode.Year;
     public bool IsRecapCustomMode => _recapMode == RecapPeriodMode.Custom;
-    public bool IsRecapSteppableMode => _recapMode != RecapPeriodMode.Custom;
+    public bool IsRecapSteppableMode => _recapMode is RecapPeriodMode.Month or RecapPeriodMode.Year;
+
+    public MeteorologicalSeason RecapSeason
+    {
+        get => _recapSeason;
+        set
+        {
+            if (SetProperty(ref _recapSeason, value))
+            {
+                NotifyRecapPeriodChanged();
+                if (IsRecapSeasonMode)
+                    _ = LoadRecapAsync();
+            }
+        }
+    }
+
+    public int RecapSeasonYear
+    {
+        get => _recapSeasonYear;
+        set
+        {
+            var maxYear = SeasonRangeHelper.GetCurrentSeason(DateOnly.FromDateTime(DateTime.Now)).Year;
+            var clamped = Math.Clamp(value, 2000, maxYear);
+            if (SetProperty(ref _recapSeasonYear, clamped))
+            {
+                NotifyRecapPeriodChanged();
+                if (IsRecapSeasonMode)
+                    _ = LoadRecapAsync();
+            }
+        }
+    }
+
+    public bool IsRecapWinter => _recapSeason == MeteorologicalSeason.Winter;
+    public bool IsRecapSpring => _recapSeason == MeteorologicalSeason.Spring;
+    public bool IsRecapSummer => _recapSeason == MeteorologicalSeason.Summer;
+    public bool IsRecapFall => _recapSeason == MeteorologicalSeason.Fall;
+    public string RecapSeasonDateSpanText => SeasonRangeHelper.GetSeasonRange(_recapSeason, _recapSeasonYear).DateSpanLabel;
+    public bool CanStepRecapSeasonYearNext => _recapSeasonYear < SeasonRangeHelper.GetCurrentSeason(DateOnly.FromDateTime(DateTime.Now)).Year;
+    public bool HasRecapCompletedGames => RecapCompletedGames.Count > 0;
+    public string RecapCompletedHeaderText => _recapMode == RecapPeriodMode.Season
+        ? $"COMPLETED IN {SeasonRangeHelper.GetSeasonRange(_recapSeason, _recapSeasonYear).Label.ToUpperInvariant()}"
+        : "COMPLETED IN PERIOD";
 
     public DateTime RecapCustomStartDate
     {
@@ -265,6 +307,7 @@ public sealed partial class MainViewModel
     public string RecapPeriodLabel => _recapMode switch
     {
         RecapPeriodMode.Month => $"{_recapYear:D4}-{_recapMonth:D2} • {new DateOnly(_recapYear, _recapMonth, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)}",
+        RecapPeriodMode.Season => SeasonRangeHelper.GetSeasonRange(_recapSeason, _recapSeasonYear).Label,
         RecapPeriodMode.Year => _recapYear.ToString(CultureInfo.InvariantCulture),
         _ => $"{DateOnly.FromDateTime(_recapCustomStartDate):yyyy-MM-dd} → {DateOnly.FromDateTime(_recapCustomEndDate):yyyy-MM-dd}"
     };
@@ -272,6 +315,7 @@ public sealed partial class MainViewModel
     public string RecapExportFileName => _recapMode switch
     {
         RecapPeriodMode.Month => $"tactus-recap-{_recapYear:D4}-{_recapMonth:D2}.md",
+        RecapPeriodMode.Season => $"tactus-recap-{SeasonRangeHelper.GetSeasonRange(_recapSeason, _recapSeasonYear).FileSlug}.md",
         RecapPeriodMode.Year => $"tactus-recap-{_recapYear:D4}.md",
         _ => $"tactus-recap-{DateOnly.FromDateTime(_recapCustomStartDate):yyyyMMdd}-{DateOnly.FromDateTime(_recapCustomEndDate):yyyyMMdd}.md"
     };
@@ -280,7 +324,7 @@ public sealed partial class MainViewModel
     {
         get
         {
-            if (_recapMode == RecapPeriodMode.Custom)
+            if (_recapMode is RecapPeriodMode.Custom or RecapPeriodMode.Season)
                 return false;
 
             var now = DateTime.Now;
@@ -853,6 +897,7 @@ public sealed partial class MainViewModel
         var mode = parameter switch
         {
             RecapPeriodMode m => m,
+            string s when s.Equals("Season", StringComparison.OrdinalIgnoreCase) => RecapPeriodMode.Season,
             string s when s.Equals("Custom", StringComparison.OrdinalIgnoreCase) => RecapPeriodMode.Custom,
             string s when s.Equals("Year", StringComparison.OrdinalIgnoreCase) => RecapPeriodMode.Year,
             string s when s.Equals("Month", StringComparison.OrdinalIgnoreCase) => RecapPeriodMode.Month,
@@ -860,6 +905,30 @@ public sealed partial class MainViewModel
         };
 
         RecapMode = mode;
+    }
+
+    private void SetRecapSeason(object? parameter)
+    {
+        var season = parameter switch
+        {
+            MeteorologicalSeason s => s,
+            string str when Enum.TryParse<MeteorologicalSeason>(str, ignoreCase: true, out var parsed) => parsed,
+            _ => RecapSeason
+        };
+
+        RecapSeason = season;
+    }
+
+    private void StepRecapSeasonYearPrevious()
+    {
+        if (_recapSeasonYear > 2000)
+            RecapSeasonYear = _recapSeasonYear - 1;
+    }
+
+    private void StepRecapSeasonYearNext()
+    {
+        if (CanStepRecapSeasonYearNext)
+            RecapSeasonYear = _recapSeasonYear + 1;
     }
 
     private void StepRecapPrevious()
@@ -932,13 +1001,23 @@ public sealed partial class MainViewModel
     private void NotifyRecapPeriodChanged()
     {
         OnPropertyChanged(nameof(IsRecapMonthMode));
+        OnPropertyChanged(nameof(IsRecapSeasonMode));
         OnPropertyChanged(nameof(IsRecapYearMode));
         OnPropertyChanged(nameof(IsRecapCustomMode));
         OnPropertyChanged(nameof(IsRecapSteppableMode));
+        OnPropertyChanged(nameof(IsRecapWinter));
+        OnPropertyChanged(nameof(IsRecapSpring));
+        OnPropertyChanged(nameof(IsRecapSummer));
+        OnPropertyChanged(nameof(IsRecapFall));
+        OnPropertyChanged(nameof(RecapSeasonYear));
+        OnPropertyChanged(nameof(RecapSeasonDateSpanText));
+        OnPropertyChanged(nameof(CanStepRecapSeasonYearNext));
+        OnPropertyChanged(nameof(RecapCompletedHeaderText));
         OnPropertyChanged(nameof(RecapPeriodLabel));
         OnPropertyChanged(nameof(RecapExportFileName));
         OnPropertyChanged(nameof(CanStepRecapNext));
         StepRecapNextCommand.RaiseCanExecuteChanged();
+        StepRecapSeasonYearNextCommand.RaiseCanExecuteChanged();
     }
 
     private (DateOnly Start, DateOnly End) GetCurrentRecapRange()
@@ -948,6 +1027,12 @@ public sealed partial class MainViewModel
             var start = new DateOnly(_recapYear, _recapMonth, 1);
             var end = new DateOnly(_recapYear, _recapMonth, DateTime.DaysInMonth(_recapYear, _recapMonth));
             return (start, end);
+        }
+
+        if (_recapMode == RecapPeriodMode.Season)
+        {
+            var range = SeasonRangeHelper.GetSeasonRange(_recapSeason, _recapSeasonYear);
+            return (range.StartDateLocal, range.EndDateLocal);
         }
 
         if (_recapMode == RecapPeriodMode.Custom)
@@ -1072,7 +1157,16 @@ public sealed partial class MainViewModel
                 RecapTopGames.Add(new TopGameItemViewModel(entry, icon));
             }
 
+            RecapCompletedGames.Clear();
+            foreach (var comp in recap.CompletedGames)
+            {
+                var icon = ResolveOverviewIcon(iconsById, comp.GameId, comp.IconPath);
+                RecapCompletedGames.Add(new AnnualCompletedGameItemViewModel(comp, icon));
+            }
+
             OnPropertyChanged(nameof(HasRecapTopGames));
+            OnPropertyChanged(nameof(HasRecapCompletedGames));
+            OnPropertyChanged(nameof(RecapCompletedHeaderText));
             ApplyLiveTickInMemory();
         }
         catch (OperationCanceledException)
@@ -1293,6 +1387,51 @@ public sealed partial class MainViewModel
                 _annualCts = null;
             cts.Dispose();
         }
+    }
+
+    public (ReplayDeckReport Report, Dictionary<long, BitmapSource?> Icons, BitmapSource? AppEmblem) BuildAnnualReplayDeckContext()
+    {
+        var report = _db.GetAnnualReplayDeck(_selectedAnnualYear, ShowHidden, utcNow: DateTimeOffset.UtcNow);
+        return (report, ResolveReplayDeckIcons(report), IconCacheService.TryLoadAppEmblem());
+    }
+
+    public (ReplayDeckReport Report, Dictionary<long, BitmapSource?> Icons, BitmapSource? AppEmblem) BuildSeasonalReplayDeckContext()
+    {
+        var report = _db.GetSeasonalReplayDeck(_recapSeason, _recapSeasonYear, ShowHidden, utcNow: DateTimeOffset.UtcNow);
+        return (report, ResolveReplayDeckIcons(report), IconCacheService.TryLoadAppEmblem());
+    }
+
+    private Dictionary<long, BitmapSource?> ResolveReplayDeckIcons(ReplayDeckReport report)
+    {
+        var preloaded = _allGames.ToDictionary(static g => g.Id, static g => g.Icon);
+        var resolved = new Dictionary<long, BitmapSource?>();
+
+        void EnsureGame(long gameId, string? iconCachePath)
+        {
+            if (resolved.ContainsKey(gameId))
+                return;
+
+            var rules = _db.GetRulesForGame(gameId);
+            var fallbackExe = RuleHealthChecker.ResolveLaunchExecutablePath(rules);
+            var icon = _iconCacheService.ResolveGameIconForDisplay(gameId, iconCachePath, fallbackExe);
+            if (icon is null && preloaded.TryGetValue(gameId, out var cached))
+                icon = cached;
+            resolved[gameId] = icon;
+        }
+
+        foreach (var game in report.TopGames)
+            EnsureGame(game.GameId, game.IconCachePath);
+
+        if (report.LongestSession is { } ls)
+            EnsureGame(ls.GameId, ls.IconPath);
+
+        foreach (var comp in report.CompletedGames)
+            EnsureGame(comp.GameId, comp.IconPath);
+
+        foreach (var moment in report.CapturedMoments)
+            EnsureGame(moment.GameId, moment.IconCachePath);
+
+        return resolved;
     }
 
     public void ExportAnnualPoster(string targetPath)

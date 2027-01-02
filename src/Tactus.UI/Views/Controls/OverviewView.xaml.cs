@@ -37,6 +37,8 @@ public partial class OverviewView : UserControl
 
     public event RoutedEventHandler? ExportRecapRequested;
     public event RoutedEventHandler? ExportAnnualPosterRequested;
+    public event RoutedEventHandler? OpenAnnualReplayDeckRequested;
+    public event RoutedEventHandler? OpenSeasonalReplayDeckRequested;
     public event RoutedEventHandler? CompareVsRequested;
     public event EventHandler<OnThisDayScreenshotThumbViewModel>? OnThisDayScreenshotRequested;
     public event RoutedEventHandler? CopyTierListImageRequested;
@@ -106,6 +108,16 @@ public partial class OverviewView : UserControl
     private void ExportAnnualPoster_Click(object sender, RoutedEventArgs e)
     {
         ExportAnnualPosterRequested?.Invoke(this, e);
+    }
+
+    private void OpenAnnualReplayDeck_Click(object sender, RoutedEventArgs e)
+    {
+        OpenAnnualReplayDeckRequested?.Invoke(this, e);
+    }
+
+    private void OpenSeasonalReplayDeck_Click(object sender, RoutedEventArgs e)
+    {
+        OpenSeasonalReplayDeckRequested?.Invoke(this, e);
     }
 
     private void CompareVs_Click(object sender, RoutedEventArgs e)

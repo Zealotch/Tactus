@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Tactus.Core;
 using Tactus.UI.Helpers;
 using Tactus.UI.Services;
@@ -152,6 +153,8 @@ public partial class ScreenshotLightboxDialog : Window
         for (int i = 0; i < _thumbnails.Count; i++)
             _thumbnails[i].IsSelected = i == _currentIndex;
 
+        ScrollActiveThumbnailIntoView();
+
         FileNameText.Text = Path.GetFileName(current.FilePath);
         var capturedLocal = current.CapturedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
@@ -236,6 +239,48 @@ public partial class ScreenshotLightboxDialog : Window
             _currentIndex = idx;
             ShowCurrentScreenshot();
         }
+    }
+
+    private void ScrollActiveThumbnailIntoView()
+    {
+        if (_thumbnails.Count <= 1 || FilmstripBorder.Visibility != Visibility.Visible)
+            return;
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (!IsLoaded || FilmstripScroll.ScrollableWidth <= 0)
+                return;
+
+            double itemCenterX;
+            if (FilmstripItems.ItemContainerGenerator.ContainerFromIndex(_currentIndex) is FrameworkElement container &&
+                container.ActualWidth > 0)
+            {
+                var pos = container.TransformToAncestor(FilmstripItems).Transform(new Point(0, 0));
+                itemCenterX = pos.X + (container.ActualWidth / 2.0);
+            }
+            else
+            {
+                const double itemPitch = 99.0; // 92px width + 7px margin
+                itemCenterX = (_currentIndex * itemPitch) + 46.0;
+            }
+
+            var targetOffset = itemCenterX - (FilmstripScroll.ViewportWidth / 2.0);
+            var clamped = Math.Clamp(targetOffset, 0.0, FilmstripScroll.ScrollableWidth);
+            FilmstripScroll.ScrollToHorizontalOffset(clamped);
+        });
+    }
+
+    private void FilmstripScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (FilmstripScroll.ScrollableWidth <= 0)
+            return;
+
+        var target = Math.Clamp(
+            FilmstripScroll.HorizontalOffset - (e.Delta * 0.85),
+            0.0,
+            FilmstripScroll.ScrollableWidth);
+        FilmstripScroll.ScrollToHorizontalOffset(target);
+        e.Handled = true;
     }
 
     private void CopyImage_Click(object sender, RoutedEventArgs e)

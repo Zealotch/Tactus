@@ -279,12 +279,6 @@
                             IsDefault="True"
                             IsCancel="True"
                             Padding="18,6" />
-                    <Button x:Name="CopyVsCardButton"
-                            Content="Copy VS Card"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            HorizontalAlignment="Left"
-                            Padding="12,6"
-                            Click="CopyVsCard_Click" />
                 </DockPanel>
             </StackPanel>
         </StackPanel>

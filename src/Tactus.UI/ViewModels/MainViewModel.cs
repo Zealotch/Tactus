@@ -30,6 +30,7 @@ public enum OverviewSubTab
 public enum RecapPeriodMode
 {
     Month,
+    Season,
     Year,
     Custom
 }
@@ -372,6 +373,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private RecapPeriodMode _recapMode = RecapPeriodMode.Month;
     private int _recapYear = DateTime.Now.Year;
     private int _recapMonth = DateTime.Now.Month;
+    private MeteorologicalSeason _recapSeason = SeasonRangeHelper.GetCurrentSeason(DateOnly.FromDateTime(DateTime.Now)).Season;
+    private int _recapSeasonYear = SeasonRangeHelper.GetCurrentSeason(DateOnly.FromDateTime(DateTime.Now)).Year;
     private DateTime _recapCustomStartDate = DateTime.Today.AddDays(-29);
     private DateTime _recapCustomEndDate = DateTime.Today;
     private CancellationTokenSource? _detailCts;
@@ -679,6 +682,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SelectOverviewTabCommand = new RelayCommand(SetOverviewTab);
         SelectOverviewPeriodCommand = new RelayCommand(SetOverviewPeriod);
         SelectRecapModeCommand = new RelayCommand(SetRecapMode);
+        SelectRecapSeasonCommand = new RelayCommand(SetRecapSeason);
+        StepRecapSeasonYearPreviousCommand = new RelayCommand(StepRecapSeasonYearPrevious);
+        StepRecapSeasonYearNextCommand = new RelayCommand(StepRecapSeasonYearNext, () => CanStepRecapSeasonYearNext);
         StepRecapPreviousCommand = new RelayCommand(StepRecapPrevious);
         StepRecapNextCommand = new RelayCommand(StepRecapNext, () => CanStepRecapNext);
         SelectRecapTimeOfDayBucketCommand = new RelayCommand(ToggleRecapTimeOfDayBucketParameter);
@@ -745,6 +751,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<HourlyBarItemViewModel> RecapHours { get; } = [];
     public ObservableCollection<TimeOfDayBucketViewModel> RecapTimeOfDayBuckets { get; } = [];
     public ObservableCollection<TopGameItemViewModel> RecapTopGames { get; } = [];
+    public ObservableCollection<AnnualCompletedGameItemViewModel> RecapCompletedGames { get; } = [];
     public ObservableCollection<int> AnnualRecapYears { get; } = [DateTime.Now.Year];
     public ObservableCollection<AnnualMonthBarViewModel> AnnualMonths { get; } = [];
     public ObservableCollection<TimeOfDayBucketViewModel> AnnualTimeOfDayBuckets { get; } = [];
@@ -798,6 +805,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand SelectOverviewTabCommand { get; }
     public RelayCommand SelectOverviewPeriodCommand { get; }
     public RelayCommand SelectRecapModeCommand { get; }
+    public RelayCommand SelectRecapSeasonCommand { get; }
+    public RelayCommand StepRecapSeasonYearPreviousCommand { get; }
+    public RelayCommand StepRecapSeasonYearNextCommand { get; }
     public RelayCommand StepRecapPreviousCommand { get; }
     public RelayCommand StepRecapNextCommand { get; }
     public RelayCommand SelectRecapTimeOfDayBucketCommand { get; }

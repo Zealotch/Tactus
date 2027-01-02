@@ -300,37 +300,6 @@ public sealed partial class MainViewModel
         }
     }
 
-    public async Task<int> AutoDetectScreenshotFoldersAsync()
-    {
-        try
-        {
-            var detected = await Task.Run(ScreenshotMatcherService.DetectStandardScreenshotFolders);
-            var addedCount = 0;
-            foreach (var folder in detected)
-            {
-                if (await Task.Run(() => _db.AddScreenshotFolder(folder)))
-                    addedCount++;
-            }
-
-            RefreshScreenshotFolders();
-            if (addedCount > 0)
-            {
-                NotifySettingsAutoSaved();
-                StatusMessage = addedCount == 1
-                    ? "Added 1 detected screenshot folder."
-                    : $"Added {addedCount} detected screenshot folders.";
-                _ = ScanScreenshotsAsync(silent: true);
-            }
-
-            return addedCount;
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Auto-detect failed: {ex.Message}";
-            return 0;
-        }
-    }
-
     public void CancelScreenshotScan()
     {
         _screenshotScanCancelledByRemoval = false;

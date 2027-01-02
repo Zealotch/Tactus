@@ -1124,6 +1124,46 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OpenAnnualReplayDeck_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var (report, icons, emblem) = _viewModel.BuildAnnualReplayDeckContext();
+            if (!report.HasData)
+            {
+                _viewModel.ShowToast($"No recorded sessions in {_viewModel.SelectedAnnualYear} yet.");
+                return;
+            }
+
+            var dialog = new ReplayDeckDialog(report, icons, emblem) { Owner = this };
+            dialog.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Replay Deck", $"Could not open Replay Deck:\n{ex.Message}");
+        }
+    }
+
+    private void OpenSeasonalReplayDeck_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var (report, icons, emblem) = _viewModel.BuildSeasonalReplayDeckContext();
+            if (!report.HasData)
+            {
+                _viewModel.ShowToast($"No recorded sessions in {_viewModel.RecapPeriodLabel} yet.");
+                return;
+            }
+
+            var dialog = new ReplayDeckDialog(report, icons, emblem) { Owner = this };
+            dialog.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Replay Deck", $"Could not open Replay Deck:\n{ex.Message}");
+        }
+    }
+
     private async void ViewSessionScreenshots_Requested(object? sender, SessionItemViewModel session)
     {
         if (_viewModel.SelectedGameItem is null)

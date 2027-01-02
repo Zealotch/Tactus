@@ -864,6 +864,14 @@ public sealed partial class TactusDb
             })
             .ToList();
 
+        var completedGames = QueryCompletedGamesInRange(
+            conn,
+            startDateLocal,
+            endDateLocal,
+            includeHiddenParam,
+            tz,
+            gameId => gameTotals.TryGetValue(gameId, out var gt) ? gt.Seconds : 0L);
+
         return new PeriodRecap
         {
             StartDateLocal = startDateLocal,
@@ -884,8 +892,63 @@ public sealed partial class TactusDb
             HourlyBreakdown = hourlyBreakdown,
             PeakHour = peakHour,
             TimeOfDay = timeOfDay,
-            TopGames = topGames
+            TopGames = topGames,
+            CompletedGames = completedGames
         };
+    }
+
+    private static List<AnnualCompletedGame> QueryCompletedGamesInRange(
+        SqliteConnection conn,
+        DateOnly startDateLocal,
+        DateOnly endDateLocal,
+        long includeHiddenParam,
+        TimeZoneInfo tz,
+        Func<long, long> getPeriodPlaytimeSeconds)
+    {
+        var completedGames = new List<AnnualCompletedGame>();
+        using var compCmd = conn.CreateCommand();
+        compCmd.CommandText = """
+            SELECT Id, DisplayName, CompletedAtUtc, PersonalRating, IconCachePath
+            FROM Games
+            WHERE Status = @completed
+              AND CompletedAtUtc IS NOT NULL
+              AND (@includeHidden = 1 OR IsHidden = 0);
+            """;
+        compCmd.Parameters.AddWithValue("@completed", GameStatus.Completed.ToDbString());
+        compCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+        using var reader = compCmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var completedUtc = ParseUtc(reader.GetString(2));
+            var completedLocal = TimeZoneInfo.ConvertTime(completedUtc, tz);
+            var completedDate = DateOnly.FromDateTime(completedLocal.DateTime);
+            if (completedDate < startDateLocal || completedDate > endDateLocal)
+                continue;
+
+            var gameId = reader.GetInt64(0);
+            var displayName = reader.GetString(1);
+            int? rating = reader.IsDBNull(3) ? null : (int)reader.GetInt64(3);
+            string? iconPath = reader.IsDBNull(4) ? null : reader.GetString(4);
+
+            completedGames.Add(new AnnualCompletedGame
+            {
+                GameId = gameId,
+                DisplayName = displayName,
+                IconPath = iconPath,
+                CompletedAtLocal = completedLocal,
+                PersonalRating = rating,
+                YearPlaytimeSeconds = getPeriodPlaytimeSeconds(gameId)
+            });
+        }
+
+        completedGames.Sort(static (a, b) =>
+        {
+            var cmp = b.CompletedAtLocal.CompareTo(a.CompletedAtLocal);
+            return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName);
+        });
+
+        return completedGames;
     }
 
     private static int GetTimeOfDayBucketIndex(int hour) => hour switch
@@ -2345,6 +2408,375 @@ public sealed partial class TactusDb
             TodayLocal = today,
             Years = yearGroups
         };
+    }
+
+    public ReplayDeckReport GetAnnualReplayDeck(
+        int year,
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        if (year < 1 || year > 9999)
+            throw new ArgumentOutOfRangeException(nameof(year), "Year must be between 1 and 9999.");
+
+        var start = new DateOnly(year, 1, 1);
+        var end = new DateOnly(year, 12, 31);
+        var yearText = year.ToString(CultureInfo.InvariantCulture);
+        return GetReplayDeckReport(
+            start,
+            end,
+            kicker: $"ANNUAL REPLAY • {yearText}",
+            periodTitle: yearText,
+            dateSpanLabel: $"Jan 1 – Dec 31, {yearText}",
+            fileSlug: yearText,
+            includeHidden: includeHidden,
+            utcNow: utcNow,
+            localTimeZone: localTimeZone);
+    }
+
+    public ReplayDeckReport GetSeasonalReplayDeck(
+        MeteorologicalSeason season,
+        int year,
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        var range = SeasonRangeHelper.GetSeasonRange(season, year);
+        return GetReplayDeckReport(
+            range.StartDateLocal,
+            range.EndDateLocal,
+            kicker: $"SEASONAL REPLAY • {range.Label.ToUpperInvariant()}",
+            periodTitle: range.Label,
+            dateSpanLabel: range.DateSpanLabel,
+            fileSlug: range.FileSlug,
+            includeHidden: includeHidden,
+            utcNow: utcNow,
+            localTimeZone: localTimeZone);
+    }
+
+    public ReplayDeckReport GetReplayDeckReport(
+        DateOnly startDateLocal,
+        DateOnly endDateLocal,
+        string kicker,
+        string periodTitle,
+        string dateSpanLabel,
+        string fileSlug,
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        if (endDateLocal < startDateLocal)
+            throw new ArgumentException("endDateLocal cannot be earlier than startDateLocal.", nameof(endDateLocal));
+
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+        var startBoundUtc = new DateTimeOffset(startDateLocal.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var endBoundUtc = new DateTimeOffset(endDateLocal.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+        long totalSeconds = 0;
+        int totalSessions = 0;
+        var dailySeconds = new Dictionary<DateOnly, long>();
+        var timeOfDaySeconds = new long[4];
+        var timeOfDayCounts = new int[4];
+        var timeOfDayGames = CreateTimeOfDayGameMaps();
+        AnnualLongestSession? longestSession = null;
+        var gameTotals = new Dictionary<long, (string DisplayName, string? Developer, string? IconPath, long Seconds, int Sessions)>();
+
+        using var conn = OpenConnection();
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT s.GameId, g.DisplayName, g.Developer, g.IconCachePath, s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+                FROM Sessions s
+                INNER JOIN Games g ON g.Id = s.GameId
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+                  AND s.StartedAtUtc >= @startBound
+                  AND s.StartedAtUtc < @endBound
+                ORDER BY s.StartedAtUtc ASC, s.Id ASC;
+                """;
+            cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+            cmd.Parameters.AddWithValue("@startBound", FormatUtc(startBoundUtc));
+            cmd.Parameters.AddWithValue("@endBound", FormatUtc(endBoundUtc));
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var gameId = reader.GetInt64(0);
+                var displayName = reader.GetString(1);
+                var developer = reader.IsDBNull(2) ? null : reader.GetString(2);
+                var iconPath = reader.IsDBNull(3) ? null : reader.GetString(3);
+                var startedUtc = ParseUtc(reader.GetString(4));
+                var storedDuration = reader.GetInt64(5);
+                var isOpen = reader.GetInt64(6) != 0;
+
+                var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, tz);
+                var localDate = DateOnly.FromDateTime(startedLocal.DateTime);
+                if (localDate < startDateLocal || localDate > endDateLocal)
+                    continue;
+
+                var duration = GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen, nowUtc);
+                totalSeconds += duration;
+                totalSessions++;
+
+                if (dailySeconds.TryGetValue(localDate, out var existingDay))
+                    dailySeconds[localDate] = existingDay + duration;
+                else
+                    dailySeconds[localDate] = duration;
+
+                var todIdx = GetTimeOfDayBucketIndex(startedLocal.Hour);
+                timeOfDaySeconds[todIdx] += duration;
+                timeOfDayCounts[todIdx]++;
+                AccumulateTimeOfDayGame(timeOfDayGames[todIdx], gameId, displayName, iconPath, duration);
+
+                if (longestSession is null || duration > longestSession.DurationSeconds)
+                {
+                    longestSession = new AnnualLongestSession
+                    {
+                        GameId = gameId,
+                        GameDisplayName = displayName,
+                        IconPath = iconPath,
+                        DurationSeconds = duration,
+                        StartedAtLocal = startedLocal
+                    };
+                }
+
+                if (gameTotals.TryGetValue(gameId, out var acc))
+                    gameTotals[gameId] = (acc.DisplayName, acc.Developer, acc.IconPath, acc.Seconds + duration, acc.Sessions + 1);
+                else
+                    gameTotals[gameId] = (displayName, developer, iconPath, duration, 1);
+            }
+        }
+
+        var activeDates = new List<DateOnly>();
+        DateOnly? mostActiveDayDateLocal = null;
+        long mostActiveDaySeconds = 0;
+
+        foreach (var kvp in dailySeconds.OrderBy(static k => k.Key))
+        {
+            if (kvp.Value <= 0)
+                continue;
+
+            activeDates.Add(kvp.Key);
+            if (kvp.Value > mostActiveDaySeconds)
+            {
+                mostActiveDaySeconds = kvp.Value;
+                mostActiveDayDateLocal = kvp.Key;
+            }
+        }
+
+        int longestStreakDays = 0;
+        int currentStreak = 0;
+        for (int i = 0; i < activeDates.Count; i++)
+        {
+            if (i == 0 || activeDates[i].DayNumber == activeDates[i - 1].DayNumber + 1)
+                currentStreak++;
+            else
+                currentStreak = 1;
+
+            if (currentStreak > longestStreakDays)
+                longestStreakDays = currentStreak;
+        }
+
+        var rankedGames = gameTotals
+            .Where(static kvp => kvp.Value.Seconds > 0 || kvp.Value.Sessions > 0)
+            .OrderByDescending(static kvp => kvp.Value.Seconds)
+            .ThenByDescending(static kvp => kvp.Value.Sessions)
+            .ThenBy(static kvp => kvp.Value.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        long maxGameSeconds = rankedGames.Count > 0 ? rankedGames[0].Value.Seconds : 0;
+        var topGames = new List<ReplayDeckTopGame>(Math.Min(5, rankedGames.Count));
+        for (int i = 0; i < rankedGames.Count && i < 5; i++)
+        {
+            var kvp = rankedGames[i];
+            topGames.Add(new ReplayDeckTopGame
+            {
+                Rank = i + 1,
+                GameId = kvp.Key,
+                DisplayName = kvp.Value.DisplayName,
+                Developer = kvp.Value.Developer,
+                IconCachePath = kvp.Value.IconPath,
+                TotalSeconds = kvp.Value.Seconds,
+                SessionCount = kvp.Value.Sessions,
+                SharePercent = totalSeconds > 0 ? (double)kvp.Value.Seconds * 100.0 / totalSeconds : 0.0,
+                BarRatio = maxGameSeconds > 0 ? (double)kvp.Value.Seconds / maxGameSeconds : 0.0
+            });
+        }
+
+        var completedGames = QueryCompletedGamesInRange(
+            conn,
+            startDateLocal,
+            endDateLocal,
+            includeHiddenParam,
+            tz,
+            gameId => gameTotals.TryGetValue(gameId, out var gt) ? gt.Seconds : 0L)
+            .Take(5)
+            .ToList();
+
+        var capturedMoments = QueryCuratedReplayMoments(
+            conn,
+            startDateLocal,
+            endDateLocal,
+            startBoundUtc,
+            endBoundUtc,
+            includeHiddenParam,
+            tz,
+            maxMoments: 4);
+
+        var timeOfDay = BuildTimeOfDayProfile(timeOfDaySeconds, timeOfDayCounts, timeOfDayGames);
+
+        var slides = new List<ReplayDeckSlideKind>(6);
+        if (totalSessions > 0 || completedGames.Count > 0)
+        {
+            slides.Add(ReplayDeckSlideKind.Cover);
+            if (topGames.Count > 0)
+                slides.Add(ReplayDeckSlideKind.Headliner);
+            if (totalSessions > 0)
+                slides.Add(ReplayDeckSlideKind.Rhythm);
+            if (longestSession is not null || completedGames.Count > 0)
+                slides.Add(ReplayDeckSlideKind.Highlights);
+            if (capturedMoments.Count > 0)
+                slides.Add(ReplayDeckSlideKind.Memories);
+            slides.Add(ReplayDeckSlideKind.Summary);
+        }
+
+        return new ReplayDeckReport
+        {
+            Kicker = kicker,
+            PeriodTitle = periodTitle,
+            DateSpanLabel = dateSpanLabel,
+            FileSlug = fileSlug,
+            StartDateLocal = startDateLocal,
+            EndDateLocal = endDateLocal,
+            TotalSeconds = totalSeconds,
+            TotalSessions = totalSessions,
+            ActiveDays = activeDates.Count,
+            PlayedGamesCount = gameTotals.Count,
+            AverageSessionSeconds = totalSessions > 0 ? totalSeconds / totalSessions : 0,
+            LongestStreakDays = longestStreakDays,
+            MostActiveDayDateLocal = mostActiveDayDateLocal,
+            MostActiveDaySeconds = mostActiveDaySeconds,
+            TopGames = topGames,
+            TimeOfDay = timeOfDay,
+            LongestSession = longestSession,
+            CompletedGames = completedGames,
+            CapturedMoments = capturedMoments,
+            ActiveSlides = slides
+        };
+    }
+
+    private static List<ReplayDeckMoment> QueryCuratedReplayMoments(
+        SqliteConnection conn,
+        DateOnly startDateLocal,
+        DateOnly endDateLocal,
+        DateTimeOffset startBoundUtc,
+        DateTimeOffset endBoundUtc,
+        long includeHiddenParam,
+        TimeZoneInfo tz,
+        int maxMoments)
+    {
+        var candidates = new List<ReplayDeckMoment>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT sc.Id, sc.FilePath, sc.RootFolder, sc.FileSizeBytes, sc.LastWriteUtc, sc.CapturedUtc,
+                       sc.MatchedGameId, sc.MatchedSessionId, g.DisplayName, g.IconCachePath
+                FROM ScreenshotCache sc
+                INNER JOIN Games g ON g.Id = sc.MatchedGameId
+                WHERE sc.MatchedSessionId IS NOT NULL
+                  AND sc.MatchedGameId IS NOT NULL
+                  AND (@includeHidden = 1 OR g.IsHidden = 0)
+                  AND sc.CapturedUtc >= @startBound
+                  AND sc.CapturedUtc < @endBound
+                ORDER BY sc.CapturedUtc DESC, sc.Id DESC;
+                """;
+            cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+            cmd.Parameters.AddWithValue("@startBound", FormatUtc(startBoundUtc));
+            cmd.Parameters.AddWithValue("@endBound", FormatUtc(endBoundUtc));
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var capturedUtc = ParseUtc(reader.GetString(5));
+                var capturedLocal = TimeZoneInfo.ConvertTime(capturedUtc, tz);
+                var localDate = DateOnly.FromDateTime(capturedLocal.DateTime);
+                if (localDate < startDateLocal || localDate > endDateLocal)
+                    continue;
+
+                var shot = new CachedScreenshot
+                {
+                    Id = reader.GetInt64(0),
+                    FilePath = reader.GetString(1),
+                    RootFolder = reader.GetString(2),
+                    FileSizeBytes = reader.GetInt64(3),
+                    LastWriteUtc = ParseUtc(reader.GetString(4)),
+                    CapturedUtc = capturedUtc,
+                    MatchedGameId = reader.GetInt64(6),
+                    MatchedSessionId = reader.GetInt64(7)
+                };
+
+                candidates.Add(new ReplayDeckMoment
+                {
+                    Screenshot = shot,
+                    GameId = shot.MatchedGameId.Value,
+                    GameDisplayName = reader.GetString(8),
+                    IconCachePath = reader.IsDBNull(9) ? null : reader.GetString(9),
+                    CapturedAtLocal = capturedLocal
+                });
+            }
+        }
+
+        if (candidates.Count <= maxMoments)
+            return candidates;
+
+        // Diversify: first pick 1 per distinct game (newest first), then 1 per distinct session, then fill remaining.
+        var selected = new List<ReplayDeckMoment>(maxMoments);
+        var selectedIds = new HashSet<long>();
+        var seenGames = new HashSet<long>();
+        var seenSessions = new HashSet<long>();
+
+        foreach (var item in candidates)
+        {
+            if (selected.Count >= maxMoments)
+                break;
+
+            if (seenGames.Add(item.GameId))
+            {
+                selected.Add(item);
+                selectedIds.Add(item.Screenshot.Id);
+                if (item.Screenshot.MatchedSessionId.HasValue)
+                    seenSessions.Add(item.Screenshot.MatchedSessionId.Value);
+            }
+        }
+
+        foreach (var item in candidates)
+        {
+            if (selected.Count >= maxMoments)
+                break;
+
+            if (selectedIds.Contains(item.Screenshot.Id))
+                continue;
+
+            var sessionId = item.Screenshot.MatchedSessionId ?? -1;
+            if (seenSessions.Add(sessionId))
+            {
+                selected.Add(item);
+                selectedIds.Add(item.Screenshot.Id);
+            }
+        }
+
+        foreach (var item in candidates)
+        {
+            if (selected.Count >= maxMoments)
+                break;
+
+            if (selectedIds.Add(item.Screenshot.Id))
+                selected.Add(item);
+        }
+
+        return selected;
     }
 
 }

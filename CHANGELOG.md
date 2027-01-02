@@ -5,6 +5,33 @@ All notable changes to **Tactus** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2027-01-02
+
+### Added
+- **Schema v9 Freeze & Automatic Pre-Migration Safety Backup (`pre-v9`):**
+  - Idempotent migration `v8 -> v9` with mandatory automatic `pre-v9` backup of `tactus.db` prior to schema upgrade, adding `Games.FirstPlayedOverrideUtc`, `ScreenshotCache`, `TierLists`, and `TierListEntries`.
+- **6-Position & Configurable Duration Tracking Overlay (`Tactus.Daemon`):**
+  - Extended zero-hook Win32 GDI overlay placement to 6 screen anchors (`TopLeft`, `TopCenter`, `TopRight`, `BottomLeft`, `BottomCenter`, `BottomRight`) with configurable display duration (`3s` / `5s` / `8s`) managed from `SettingsDialog`.
+- **Frictionless Game Dossier, Inline Session Ledger & Sidebar Context Menu:**
+  - Global smooth scrolling across panels and upgraded **2-tier inline Session Ledger** with inline note editing and session screenshot count badges.
+  - Frictionless **auto-save** `PROPERTIES & NOTES` (instant save for Status/Rating/Tags/Hidden, debounced auto-save for Notes with subtle `Saved` confirmation), clickable **`First Played`** override editor, and **`TOTAL PLAYTIME`** breakdown popover replacing the cluttered manual-offset form.
+  - Rich **Sidebar Right-Click Context Menu** (set status, pause/resume tracking, hide/unhide, adjust playtime, open folder, copy/export game card, compare head-to-head, delete) without disturbing active selection.
+- **Hall of Fame, Calendar Top-Game Icons, Head-to-Head & Interactive Time-of-Day:**
+  - Dedicated **`Hall of Fame`** overview tab featuring all-time leaderboard, lifetime records (Longest Session, Most Active Day, Longest Streak), Top-Rated Classics, and persisted `Include Hidden` toggle.
+  - Upgraded **`Calendar`** cells displaying centered top-played game mini-icons and full-width daily duration badges.
+  - Interactive **`Head-to-Head (VS)`** comparison dialog (`CompareGamesDialog`) and clickable **`Playtime by Time of Day`** drill-down revealing top games per circadian window.
+- **Read-Only Session Screenshot Matcher, Mini Lightbox & "On This Day":**
+  - Fast, cancellable, strictly **read-only** `ScreenshotMatcherService` (streaming enumeration, EXIF `DateTimeOriginal` fast-path within ±48h of sessions, skips `thumbnails`/`.git`, zero file modifications or locks) with manual folder management and live scan progress in `Settings`.
+  - **`ScreenshotLightboxDialog`** with `Fit / 1:1 Actual` zoom, keyboard navigation (`Left`/`Right`/`A`/`D`/`Z`/`Esc`), auto-centering horizontal mouse-wheel thumbnail filmstrip, `Copy Image`, `Open in Explorer`, and `Open Default Viewer`.
+  - Auto-hiding **`On This Day`** memory card in `Overview -> Activity` surfacing games and matched screenshots played on the same calendar date in prior years.
+- **Tier List Studio (`Overview -> Tier List`):**
+  - Drag-and-drop & right-click quick-assign Matte Chronograph Tier List studio with multiple named lists, inline tier label editing, unranked pool filters, and offscreen **`2×` DPI** `TierListCardExporter` (`Copy Image` & `Save PNG...`).
+- **Custom Range, Seasonal Recap & Interactive Replay Deck:**
+  - Integrated **`Custom`** date range and meteorological **`Season`** (`Winter` / `Spring` / `Summer` / `Fall`, leap-year safe with Dec–Feb year rollover via `SeasonRangeHelper`) directly inside `Overview -> Period Recap`, including completed titles per period.
+  - Executive Matte Chronograph **`Interactive Replay Deck`** (`ReplayDeckDialog`) launchable from `Annual Recap` and `Seasonal Recap` with adaptive auto-skipping slides (`Chronicle`, `Most Played`, `Tempo & Habits`, `Highlights`, `Memories` with Lightbox drill-down, `Summary`), clickable segmented progress bar, keyboard navigation, and dedicated offscreen **`2×` DPI** `ReplayDeckCardExporter` (`Copy Slide` / `Save PNG...`).
+- **`2×` DPI Card Exports:**
+  - Upgraded `GameDossierCardExporter` (`v2`) alongside `TierListCardExporter` and `ReplayDeckCardExporter` for crisp `192 DPI` offscreen PNG & clipboard image exports.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added
