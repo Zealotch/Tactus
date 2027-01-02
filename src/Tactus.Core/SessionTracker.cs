@@ -22,10 +22,10 @@ public sealed class SessionTracker
     private readonly TactusDb _db;
     private readonly IUnbiasedClock _unbiasedClock;
     private readonly ISystemClock _systemClock;
+    private readonly SuspendGapDetector _suspendGapDetector;
     private readonly Dictionary<long, ActiveSession> _activeSessions = [];
     private readonly Dictionary<int, long> _suppressedPids = [];
     private TimeSpan? _lastUnbiasedTime;
-    private DateTimeOffset? _lastHealthyTickUtc;
 
     public event Action<ClosedSessionInfo>? SessionClosed;
 
@@ -34,8 +34,15 @@ public sealed class SessionTracker
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _unbiasedClock = unbiasedClock ?? throw new ArgumentNullException(nameof(unbiasedClock));
         _systemClock = systemClock ?? throw new ArgumentNullException(nameof(systemClock));
-        _lastUnbiasedTime = _unbiasedClock.GetUnbiasedTime();
-        _lastHealthyTickUtc = _systemClock.UtcNow;
+        _suspendGapDetector = new SuspendGapDetector(
+            _unbiasedClock,
+            _systemClock,
+            sleepGapThreshold: SuspendGapDetector.DefaultSleepGapThreshold,
+            wallGapThreshold: ClockJumpThreshold);
+        var initialUnbiased = _unbiasedClock.GetUnbiasedTime();
+        var initialUtc = _systemClock.UtcNow;
+        _lastUnbiasedTime = initialUnbiased;
+        _suspendGapDetector.Reset(initialUtc, initialUnbiased);
     }
 
     public int ActiveSessionCount => _activeSessions.Count;
@@ -43,6 +50,7 @@ public sealed class SessionTracker
     public bool IsPidSuppressed(int pid) => _suppressedPids.ContainsKey(pid);
     public bool IsSuspended { get; private set; }
     public bool IsGloballyPaused { get; private set; }
+    public DateTimeOffset? LastActivePollUtc => _suspendGapDetector.LastActivePollUtc;
     public IReadOnlySet<long> GetActiveGameIds() =>
         _activeSessions.Count == 0 ? EmptyGameIds : new HashSet<long>(_activeSessions.Keys);
 
@@ -143,14 +151,15 @@ public sealed class SessionTracker
             {
                 IsGloballyPaused = true;
                 _lastUnbiasedTime = null;
-                _lastHealthyTickUtc = null;
+                _suspendGapDetector.Reset();
             }
         }
         else
         {
             IsGloballyPaused = false;
+            var currentUnbiased = _unbiasedClock.GetUnbiasedTime();
             _lastUnbiasedTime = null;
-            _lastHealthyTickUtc = _systemClock.UtcNow;
+            _suspendGapDetector.Reset(_systemClock.UtcNow, currentUnbiased);
         }
     }
 
@@ -163,21 +172,18 @@ public sealed class SessionTracker
         if (IsSuspended || IsGloballyPaused)
             return;
 
-        var currentUnbiased = _unbiasedClock.GetUnbiasedTime();
-        var nowUtc = _systemClock.UtcNow;
+        var gapCheck = _suspendGapDetector.EvaluateTick();
+        var currentUnbiased = _suspendGapDetector.LastUnbiasedTime ?? _unbiasedClock.GetUnbiasedTime();
+        var nowUtc = gapCheck.CurrentUtc;
 
-        if (_activeSessions.Count > 0 &&
-            _lastHealthyTickUtc.HasValue &&
-            (nowUtc - _lastHealthyTickUtc.Value) > ClockJumpThreshold)
+        if (_activeSessions.Count > 0 && gapCheck.IsSleepGapDetected)
         {
-            CloseAllOnClockJump(_lastHealthyTickUtc.Value);
+            CloseAllOnClockJump(gapCheck.LastActivePollUtc);
             _lastUnbiasedTime = currentUnbiased;
-            _lastHealthyTickUtc = nowUtc;
         }
 
         var delta = ComputeClampedDelta(currentUnbiased);
         _lastUnbiasedTime = currentUnbiased;
-        _lastHealthyTickUtc = nowUtc;
 
         List<long>? orphanedGameIds = null;
 
@@ -255,7 +261,7 @@ public sealed class SessionTracker
         {
             IsSuspended = true;
             _lastUnbiasedTime = null;
-            _lastHealthyTickUtc = null;
+            _suspendGapDetector.Reset();
         }
     }
 
@@ -263,7 +269,7 @@ public sealed class SessionTracker
     {
         IsSuspended = false;
         _lastUnbiasedTime = null;
-        _lastHealthyTickUtc = _systemClock.UtcNow;
+        _suspendGapDetector.Reset(_systemClock.UtcNow, _unbiasedClock.GetUnbiasedTime());
     }
 
     public void OnAppShutdown() => FlushAndCloseAll(SessionEndReason.AppShutdown, notifyClosed: false);
@@ -306,11 +312,20 @@ public sealed class SessionTracker
                 return;
 
             var nowUtc = _systemClock.UtcNow;
+            var lastPollUtc = _suspendGapDetector.LastActivePollUtc;
+            var currentUnbiased = _unbiasedClock.GetUnbiasedTime();
+            var wallDelta = lastPollUtc.HasValue ? nowUtc - lastPollUtc.Value : TimeSpan.Zero;
+            var unbiasedDelta = _suspendGapDetector.LastUnbiasedTime.HasValue
+                ? currentUnbiased - _suspendGapDetector.LastUnbiasedTime.Value
+                : TimeSpan.Zero;
+            if (unbiasedDelta < TimeSpan.Zero)
+                unbiasedDelta = TimeSpan.Zero;
+
             var jumped = reason == SessionEndReason.SystemSuspend &&
-                         _lastHealthyTickUtc.HasValue &&
-                         (nowUtc - _lastHealthyTickUtc.Value) > ClockJumpThreshold;
-            var closeUtc = jumped ? _lastHealthyTickUtc!.Value : nowUtc;
-            var delta = jumped ? TimeSpan.Zero : ComputeClampedDelta(_unbiasedClock.GetUnbiasedTime());
+                         lastPollUtc.HasValue &&
+                         ((wallDelta - unbiasedDelta) >= SuspendGapDetector.DefaultSleepGapThreshold || wallDelta >= ClockJumpThreshold);
+            var closeUtc = jumped ? lastPollUtc!.Value : nowUtc;
+            var delta = jumped ? TimeSpan.Zero : ComputeClampedDelta(currentUnbiased);
 
             List<Exception>? errors = null;
             var snapshot = _activeSessions.ToArray();
@@ -341,7 +356,7 @@ public sealed class SessionTracker
         finally
         {
             _lastUnbiasedTime = null;
-            _lastHealthyTickUtc = null;
+            _suspendGapDetector.Reset();
         }
     }
 

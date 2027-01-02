@@ -258,12 +258,7 @@ public partial class MainWindow : Window
 
         if (_viewModel.IsOverviewSelected)
         {
-            if (_viewModel.IsOverviewTierListTab)
-            {
-                target = OverviewControl.TierListPanel;
-                key = "overview:tierlist";
-            }
-            else if (_viewModel.IsOverviewHallOfFameTab)
+            if (_viewModel.IsOverviewHallOfFameTab)
             {
                 target = OverviewControl.HallOfFamePanel;
                 key = "overview:halloffame";
@@ -333,6 +328,19 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             _ = OpenAddGamesDialogAsync(0);
+            return;
+        }
+
+        if (modifiers == ModifierKeys.None && e.Key == Key.F2)
+        {
+            if (!_viewModel.IsOverviewSelected &&
+                _viewModel.HasSelectedGame &&
+                Keyboard.FocusedElement is not TextBox)
+            {
+                GameDossierControl.BeginTitleInlineEdit();
+                e.Handled = true;
+            }
+
             return;
         }
 
@@ -873,27 +881,73 @@ public partial class MainWindow : Window
 
     private async void RestoreBackup_Click(object sender, RoutedEventArgs e)
     {
+        var backupsDir = _viewModel.BackupsDirectoryPath;
         var dialog = new OpenFileDialog
         {
-            Title = "Restore Tactus Backup",
-            Filter = "Tactus Backups (*.zip;*.db;*.json)|*.zip;*.db;*.json|Complete Backup (*.zip)|*.zip|Database Backup (*.db)|*.db|JSON Backup (*.json)|*.json|All Files (*.*)|*.*"
+            Title = "Restore Tactus from Backup",
+            Filter = "Tactus Database Backup (*.db)|*.db|Complete Backup (*.zip)|*.zip|JSON Backup (*.json)|*.json|All Files (*.*)|*.*",
+            InitialDirectory = Directory.Exists(backupsDir) ? backupsDir : string.Empty
         };
 
         if (dialog.ShowDialog(this) != true)
             return;
 
         var ext = Path.GetExtension(dialog.FileName).ToLowerInvariant();
-        var scopeLabel = ext switch
+        if (ext == ".db")
         {
-            ".zip" => "your database, custom icons, and UI layout state",
-            ".db" => "your SQLite database",
-            _ => "all games and sessions in your database"
-        };
+            var validation = await Task.Run(() => Tactus.Core.BackupService.ValidateBackupFile(dialog.FileName));
+            if (!validation.IsValid)
+            {
+                TactusMessageDialog.ShowError(
+                    this,
+                    "Invalid Backup File",
+                    $"The selected backup file failed pre-flight validation and was not restored:\n\n{validation.ErrorMessage}");
+                return;
+            }
+
+            var confirmedDb = TactusMessageDialog.ShowConfirm(
+                this,
+                "Confirm Database Restore",
+                $"Backup verified: {validation.GameCount} games • {validation.SessionCount} sessions • schema v{validation.SchemaVersion}\n\n" +
+                $"Tactus will automatically save a pre-restore safety backup, briefly restart the background Daemon, and reload your library. Continue?",
+                confirmText: "Restore Backup",
+                cancelText: "Cancel",
+                isDestructive: true);
+
+            if (!confirmedDb)
+                return;
+
+            try
+            {
+                var result = await _viewModel.RestoreRawDatabaseAsync(dialog.FileName);
+                TactusMessageDialog.ShowInfo(
+                    this,
+                    "Restore Complete",
+                    $"Restored {result.GamesCount} games and {result.SessionsCount} sessions cleanly.");
+            }
+            catch (InvalidDataException ex)
+            {
+                TactusMessageDialog.ShowError(
+                    this,
+                    "Restore Failed",
+                    $"Invalid backup file (current database was left untouched):\n{ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Restore Failed", $"Restore failed:\n{ex.Message}");
+            }
+
+            return;
+        }
+
+        var scopeLabel = ext == ".zip"
+            ? "your database, custom icons, and UI layout state"
+            : "all games and sessions in your database";
 
         var confirmed = TactusMessageDialog.ShowConfirm(
             this,
             "Confirm Backup Restore",
-            $"Restoring '{Path.GetFileName(dialog.FileName)}' will REPLACE {scopeLabel}.\n\nA safety backup of your current database will be saved automatically first. Continue?",
+            $"Restoring '{Path.GetFileName(dialog.FileName)}' will REPLACE {scopeLabel}.\n\nTactus will automatically save a pre-restore safety backup, briefly restart the background Daemon, and reload your library. Continue?",
             confirmText: "Restore Backup",
             cancelText: "Cancel",
             isDestructive: true);
@@ -910,14 +964,6 @@ public partial class MainWindow : Window
                     this,
                     "Restore Complete",
                     $"Restored {result.GamesCount} games, {result.SessionsCount} sessions, and {result.RestoredIconCount} icon files.");
-            }
-            else if (ext == ".db")
-            {
-                var result = await _viewModel.RestoreRawDatabaseAsync(dialog.FileName);
-                TactusMessageDialog.ShowInfo(
-                    this,
-                    "Restore Complete",
-                    $"Restored database with {result.GamesCount} games and {result.SessionsCount} sessions.");
             }
             else
             {
@@ -1124,6 +1170,19 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ShowDialogWithBackdrop(Window dialog)
+    {
+        ModalBackdropScrim.Visibility = Visibility.Visible;
+        try
+        {
+            dialog.ShowDialog();
+        }
+        finally
+        {
+            ModalBackdropScrim.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void OpenAnnualReplayDeck_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -1136,7 +1195,7 @@ public partial class MainWindow : Window
             }
 
             var dialog = new ReplayDeckDialog(report, icons, emblem) { Owner = this };
-            dialog.ShowDialog();
+            ShowDialogWithBackdrop(dialog);
         }
         catch (Exception ex)
         {
@@ -1156,7 +1215,7 @@ public partial class MainWindow : Window
             }
 
             var dialog = new ReplayDeckDialog(report, icons, emblem) { Owner = this };
-            dialog.ShowDialog();
+            ShowDialogWithBackdrop(dialog);
         }
         catch (Exception ex)
         {
@@ -1218,63 +1277,71 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CopyTierListImage_Click(object sender, RoutedEventArgs e)
+    private void CalendarSessionScreenshot_Requested(object? sender, CalendarDaySessionViewModel session)
+    {
+        if (!session.HasScreenshots)
+            return;
+
+        try
+        {
+            var meta = $"{session.DateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}  {session.TimeRangeText}  •  {session.DurationText}";
+            var dialog = new ScreenshotLightboxDialog(
+                session.GameDisplayName,
+                session.GameIcon,
+                meta,
+                session.MatchedScreenshots,
+                initialIndex: session.RepresentativeIndex)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Session Screenshots", $"Could not open screenshots:\n{ex.Message}");
+        }
+    }
+
+    private void CopyRatingTiersImage_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            var bmp = _viewModel.RenderCurrentTierListCardBitmap();
+            var bmp = _viewModel.RenderRatingTiersCardBitmap();
             if (bmp is null)
                 return;
 
             Clipboard.SetImage(bmp);
-            _viewModel.ShowToast("Tier list image copied to clipboard.");
+            _viewModel.ShowToast("Rating Tiers image copied to clipboard.");
         }
         catch (Exception ex)
         {
-            TactusMessageDialog.ShowError(this, "Copy Tier List Image", $"Copy failed:\n{ex.Message}");
+            TactusMessageDialog.ShowError(this, "Copy Rating Tiers Image", $"Copy failed:\n{ex.Message}");
         }
     }
 
-    private void ExportTierListPng_Click(object sender, RoutedEventArgs e)
+    private void ExportRatingTiersPng_Click(object sender, RoutedEventArgs e)
     {
-        if (!_viewModel.HasSelectedTierList)
+        if (!_viewModel.HasHallOfFameRatingShelves)
             return;
 
         var dialog = new SaveFileDialog
         {
-            Title = "Save Tier List (PNG)",
+            Title = "Save Rating Tiers (PNG)",
             Filter = "PNG Image (*.png)|*.png",
-            FileName = _viewModel.GetSuggestedTierListExportFileName()
+            FileName = $"Tactus-Rating-Tiers-{DateTime.Now:yyyy-MM-dd}.png"
         };
 
         if (dialog.ShowDialog(this) == true)
         {
             try
             {
-                _viewModel.ExportCurrentTierListPng(dialog.FileName);
+                _viewModel.ExportRatingTiersPng(dialog.FileName);
                 _viewModel.ShowToast($"Saved {Path.GetFileName(dialog.FileName)}.");
             }
             catch (Exception ex)
             {
-                TactusMessageDialog.ShowError(this, "Save Tier List PNG", $"Export failed:\n{ex.Message}");
+                TactusMessageDialog.ShowError(this, "Save Rating Tiers PNG", $"Export failed:\n{ex.Message}");
             }
         }
-    }
-
-    private async void DeleteTierList_Click(object sender, RoutedEventArgs e)
-    {
-        if (_viewModel.SelectedTierList is null || !_viewModel.CanDeleteSelectedTierList)
-            return;
-
-        var confirmed = TactusMessageDialog.ShowConfirm(
-            this,
-            "Delete Tier List",
-            $"Delete '{_viewModel.SelectedTierList.Name}'?\n\nAll game placements in this tier list will be permanently removed.",
-            confirmText: "Delete List",
-            cancelText: "Cancel",
-            isDestructive: true);
-
-        if (confirmed)
-            await _viewModel.DeleteSelectedTierListAsync();
     }
 }

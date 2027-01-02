@@ -14,7 +14,10 @@ public sealed record ScannedExeCandidate
 
 public readonly record struct DirectorySizeResult(string RootDirectory, string FolderName, long TotalBytes);
 
-public readonly record struct FolderScanResult(IReadOnlyList<ScannedExeCandidate> Candidates, int SkippedDirectoryCount);
+public readonly record struct FolderScanResult(
+    IReadOnlyList<ScannedExeCandidate> Candidates,
+    int SkippedDirectoryCount,
+    int SkippedDuplicateCount = 0);
 
 public sealed class FolderScanService
 {
@@ -126,27 +129,31 @@ public sealed class FolderScanService
         IReadOnlySet<string> existingNormalizedExePaths,
         CancellationToken cancellationToken = default)
     {
-        return Task.Run(() => ScanFolderCore(rootFolder, existingNormalizedExePaths, existingRules: null, cancellationToken), cancellationToken);
+        return Task.Run(() => ScanFolderCore(rootFolder, existingNormalizedExePaths, existingRules: null, driveLetterFallback: false, cancellationToken), cancellationToken);
     }
 
     public Task<FolderScanResult> ScanFolderAsync(
         string rootFolder,
         IReadOnlyList<GameRule> existingRules,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool driveLetterFallback = false)
     {
-        return Task.Run(() => ScanFolderCore(rootFolder, existingNormalizedExePaths: null, existingRules, cancellationToken), cancellationToken);
+        return Task.Run(() => ScanFolderCore(rootFolder, existingNormalizedExePaths: null, existingRules, driveLetterFallback, cancellationToken), cancellationToken);
     }
 
     public Task<FolderScanResult> ScanWatchedFoldersAsync(
         IReadOnlyList<string> watchedFolders,
         IReadOnlyList<GameRule> existingRules,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool driveLetterFallback = false)
     {
         return Task.Run(() =>
         {
             var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenRelPaths = driveLetterFallback ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
             var combined = new List<ScannedExeCandidate>();
             int totalSkipped = 0;
+            int totalDuplicates = 0;
 
             foreach (var folder in watchedFolders)
             {
@@ -154,13 +161,29 @@ public sealed class FolderScanService
                 if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
                     continue;
 
-                var result = ScanFolderCore(folder, existingNormalizedExePaths: null, existingRules, cancellationToken);
+                var result = ScanFolderCore(folder, existingNormalizedExePaths: null, existingRules, driveLetterFallback, cancellationToken);
                 totalSkipped += result.SkippedDirectoryCount;
+                totalDuplicates += result.SkippedDuplicateCount;
                 foreach (var candidate in result.Candidates)
                 {
                     var norm = PathNormalizer.NormalizeExePath(candidate.ExePath);
-                    if (norm is not null && seenPaths.Add(norm))
-                        combined.Add(candidate);
+                    if (norm is null || !seenPaths.Add(norm))
+                    {
+                        totalDuplicates++;
+                        continue;
+                    }
+
+                    if (seenRelPaths is not null)
+                    {
+                        var rel = PathNormalizer.StripDriveLetter(norm);
+                        if (rel is not null && !seenRelPaths.Add(rel))
+                        {
+                            totalDuplicates++;
+                            continue;
+                        }
+                    }
+
+                    combined.Add(candidate);
                 }
             }
 
@@ -177,7 +200,7 @@ public sealed class FolderScanService
                 return StringComparer.OrdinalIgnoreCase.Compare(a.ExePath, b.ExePath);
             });
 
-            return new FolderScanResult(combined, totalSkipped);
+            return new FolderScanResult(combined, totalSkipped, totalDuplicates);
         }, cancellationToken);
     }
 
@@ -241,16 +264,18 @@ public sealed class FolderScanService
         string rootFolder,
         IReadOnlySet<string>? existingNormalizedExePaths,
         IReadOnlyList<GameRule>? existingRules,
+        bool driveLetterFallback,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(rootFolder) || !Directory.Exists(rootFolder))
-            return new FolderScanResult([], 0);
+            return new FolderScanResult([], 0, 0);
 
         var results = new List<ScannedExeCandidate>();
         var queue = new Queue<(string Dir, int Depth)>();
         var fileBuffer = new List<string>();
         var dirBuffer = new List<string>();
         var skippedDirectories = 0;
+        var skippedDuplicates = 0;
 
         queue.Enqueue((Path.GetFullPath(rootFolder), 0));
 
@@ -289,9 +314,15 @@ public sealed class FolderScanService
                 if (normalized is null)
                     continue;
                 if (existingNormalizedExePaths is not null && existingNormalizedExePaths.Contains(normalized))
+                {
+                    skippedDuplicates++;
                     continue;
-                if (existingRules is not null && LibraryFilter.IsExecutableTrackedByRules(normalized, existingRules))
+                }
+                if (existingRules is not null && LibraryFilter.IsExecutableTrackedByRules(normalized, existingRules, driveLetterFallback))
+                {
+                    skippedDuplicates++;
                     continue;
+                }
 
                 string displayName;
                 string? developer = null;
@@ -355,7 +386,7 @@ public sealed class FolderScanService
 
             return StringComparer.OrdinalIgnoreCase.Compare(a.ExePath, b.ExePath);
         });
-        return new FolderScanResult(results, skippedDirectories);
+        return new FolderScanResult(results, skippedDirectories, skippedDuplicates);
     }
 
     public static bool IsUnrealShippingExecutable(string exePath) => GetUnrealShippingPriority(exePath) > 0;

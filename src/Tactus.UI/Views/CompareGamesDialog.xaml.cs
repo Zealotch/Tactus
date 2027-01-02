@@ -1,7 +1,8 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Microsoft.Win32;
 using Tactus.Core;
 using Tactus.UI.Services;
 using Tactus.UI.ViewModels;
@@ -10,8 +11,16 @@ namespace Tactus.UI.Views;
 
 public partial class CompareGamesDialog : Window
 {
+    private static readonly SolidColorBrush AccentAmberBrush = Freeze(0xE0, 0xA8, 0x4B);
+    private static readonly SolidColorBrush SlateTealBrush = Freeze(0x5D, 0x7A, 0x8E);
+
     private readonly TactusDb _db;
     private readonly IReadOnlyList<GameListItemViewModel> _games;
+    private readonly VsCardExporter _exporter = new();
+    private VsComparisonSummary? _currentSummary;
+    private GameListItemViewModel? _currentItemA;
+    private GameListItemViewModel? _currentItemB;
+    private Storyboard? _feedbackStoryboard;
     private bool _isInitializing;
 
     public CompareGamesDialog(
@@ -49,6 +58,13 @@ public partial class CompareGamesDialog : Window
         RefreshComparison();
     }
 
+    private static SolidColorBrush Freeze(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
     private void GameSelection_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!_isInitializing)
@@ -78,6 +94,9 @@ public partial class CompareGamesDialog : Window
         if (GameAComboBox.SelectedItem is not GameListItemViewModel itemA ||
             GameBComboBox.SelectedItem is not GameListItemViewModel itemB)
         {
+            _currentSummary = null;
+            _currentItemA = null;
+            _currentItemB = null;
             return;
         }
 
@@ -87,6 +106,11 @@ public partial class CompareGamesDialog : Window
         var statsA = _db.GetGameDetailStats(gameA.Id, nowUtc);
         var statsB = _db.GetGameDetailStats(gameB.Id, nowUtc);
 
+        var summary = VsComparisonCalculator.Build(gameA, statsA, gameB, statsB, nowUtc.ToLocalTime());
+        _currentSummary = summary;
+        _currentItemA = itemA;
+        _currentItemB = itemB;
+
         GameAIcon.Source = itemA.Icon;
         GameATitle.Text = gameA.DisplayName;
         GameADeveloper.Text = string.IsNullOrWhiteSpace(gameA.Developer) ? gameA.ExeName : gameA.Developer;
@@ -95,117 +119,121 @@ public partial class CompareGamesDialog : Window
         GameBTitle.Text = gameB.DisplayName;
         GameBDeveloper.Text = string.IsNullOrWhiteSpace(gameB.Developer) ? gameB.ExeName : gameB.Developer;
 
-        var totalA = statsA.RecordedSeconds + gameA.ManualOffsetSeconds;
-        var totalB = statsB.RecordedSeconds + gameB.ManualOffsetSeconds;
-
         var accent = (Brush)FindResource("AccentPrimaryBrush");
         var primary = (Brush)FindResource("TextPrimaryBrush");
-        var mutedBar = new SolidColorBrush(Color.FromRgb(0x4A, 0x49, 0x42));
+        var muted = (Brush)FindResource("TextMutedBrush");
 
-        TotalPlaytimeAText.Text = Formatters.FormatDuration(totalA);
-        TotalPlaytimeBText.Text = Formatters.FormatDuration(totalB);
-        TotalPlaytimeAText.Foreground = totalA > totalB ? accent : primary;
-        TotalPlaytimeBText.Foreground = totalB > totalA ? accent : primary;
+        TotalPlaytimeAText.Text = summary.TotalPlaytimeTextA;
+        TotalPlaytimeBText.Text = summary.TotalPlaytimeTextB;
+        TotalPlaytimeAText.Foreground = summary.TotalWinner == VsMetricWinner.GameA ? accent : primary;
+        TotalPlaytimeBText.Foreground = summary.TotalWinner == VsMetricWinner.GameB ? accent : primary;
 
-        TotalPlaytimeASubText.Text = FormatPlaytimeBreakdown(statsA.RecordedSeconds, gameA.ManualOffsetSeconds);
-        TotalPlaytimeBSubText.Text = FormatPlaytimeBreakdown(statsB.RecordedSeconds, gameB.ManualOffsetSeconds);
+        TotalPlaytimeASubText.Text = summary.SubPlaytimeTextA;
+        TotalPlaytimeBSubText.Text = summary.SubPlaytimeTextB;
 
-        var combined = totalA + totalB;
-        if (combined > 0)
-        {
-            var ratioA = Math.Clamp((double)totalA / combined, 0.04, 0.96);
-            BarColA.Width = new GridLength(ratioA, GridUnitType.Star);
-            BarColB.Width = new GridLength(1.0 - ratioA, GridUnitType.Star);
-            BarFillA.Background = totalA >= totalB ? accent : mutedBar;
-            BarFillB.Background = totalB > totalA ? accent : mutedBar;
-        }
-        else
-        {
-            BarColA.Width = new GridLength(1, GridUnitType.Star);
-            BarColB.Width = new GridLength(1, GridUnitType.Star);
-            BarFillA.Background = mutedBar;
-            BarFillB.Background = mutedBar;
-        }
+        BarColA.Width = new GridLength(summary.BarRatioA, GridUnitType.Star);
+        BarColB.Width = new GridLength(summary.BarRatioB, GridUnitType.Star);
+        BarFillA.Background = summary.TotalWinner == VsMetricWinner.GameB ? SlateTealBrush : AccentAmberBrush;
+        BarFillB.Background = summary.TotalWinner == VsMetricWinner.GameB ? AccentAmberBrush : SlateTealBrush;
 
-        ApplyMetricComparison(
-            SessionsAText,
-            SessionsBText,
-            statsA.SessionCount.ToString(CultureInfo.InvariantCulture),
-            statsB.SessionCount.ToString(CultureInfo.InvariantCulture),
-            statsA.SessionCount,
-            statsB.SessionCount,
-            accent,
-            primary);
-
-        ApplyMetricComparison(
-            AvgSessionAText,
-            AvgSessionBText,
-            statsA.SessionCount > 0 ? Formatters.FormatSessionDuration(statsA.AverageSessionSeconds) : "—",
-            statsB.SessionCount > 0 ? Formatters.FormatSessionDuration(statsB.AverageSessionSeconds) : "—",
-            statsA.AverageSessionSeconds,
-            statsB.AverageSessionSeconds,
-            accent,
-            primary);
-
-        ApplyMetricComparison(
-            LongestSessionAText,
-            LongestSessionBText,
-            statsA.SessionCount > 0 ? Formatters.FormatSessionDuration(statsA.LongestSessionSeconds) : "—",
-            statsB.SessionCount > 0 ? Formatters.FormatSessionDuration(statsB.LongestSessionSeconds) : "—",
-            statsA.LongestSessionSeconds,
-            statsB.LongestSessionSeconds,
-            accent,
-            primary);
-
-        ApplyMetricComparison(
-            RatingStatusAText,
-            RatingStatusBText,
-            FormatRatingAndStatus(gameA),
-            FormatRatingAndStatus(gameB),
-            gameA.PersonalRating ?? -1,
-            gameB.PersonalRating ?? -1,
-            accent,
-            primary);
-
-        FirstPlayedAText.Text = Formatters.FormatLocalDateTime(statsA.FirstPlayedUtc);
-        FirstPlayedBText.Text = Formatters.FormatLocalDateTime(statsB.FirstPlayedUtc);
-
-        LastPlayedAText.Text = Formatters.FormatLastPlayed(statsA.LastPlayedUtc);
-        LastPlayedBText.Text = Formatters.FormatLastPlayed(statsB.LastPlayedUtc);
+        ApplyRow(SessionsAText, SessionsBText, summary.Rows[0], accent, primary, muted);
+        ApplyRow(AvgSessionAText, AvgSessionBText, summary.Rows[1], accent, primary, muted);
+        ApplyRow(LongestSessionAText, LongestSessionBText, summary.Rows[2], accent, primary, muted);
+        ApplyRow(RatingStatusAText, RatingStatusBText, summary.Rows[3], accent, primary, muted);
+        ApplyRow(FirstPlayedAText, FirstPlayedBText, summary.Rows[4], accent, primary, muted);
+        ApplyRow(LastPlayedAText, LastPlayedBText, summary.Rows[5], accent, primary, muted);
     }
 
-    private static string FormatPlaytimeBreakdown(long recordedSeconds, long manualOffsetSeconds) =>
-        manualOffsetSeconds > 0
-            ? $"REC {Formatters.FormatDuration(recordedSeconds)} • PRIOR {Formatters.FormatDuration(manualOffsetSeconds)}"
-            : $"REC {Formatters.FormatDuration(recordedSeconds)}";
-
-    private static string FormatRatingAndStatus(Game game)
-    {
-        var status = game.Status switch
-        {
-            GameStatus.None => "—",
-            GameStatus.OnHold => "On Hold",
-            _ => game.Status.ToDbString()
-        };
-
-        return game.PersonalRating.HasValue
-            ? $"{game.PersonalRating.Value}/10  •  {status}"
-            : status;
-    }
-
-    private static void ApplyMetricComparison(
+    private static void ApplyRow(
         TextBlock aBlock,
         TextBlock bBlock,
-        string aText,
-        string bText,
-        long aVal,
-        long bVal,
+        VsComparisonRow row,
         Brush accent,
-        Brush primary)
+        Brush primary,
+        Brush muted)
     {
-        aBlock.Text = aText;
-        bBlock.Text = bText;
-        aBlock.Foreground = aVal > bVal ? accent : primary;
-        bBlock.Foreground = bVal > aVal ? accent : primary;
+        aBlock.Text = row.ValueA;
+        bBlock.Text = row.ValueB;
+        aBlock.Foreground = row.Winner == VsMetricWinner.GameA
+            ? accent
+            : row.ValueA is "—" or "Never" ? muted : primary;
+        bBlock.Foreground = row.Winner == VsMetricWinner.GameB
+            ? accent
+            : row.ValueB is "—" or "Never" ? muted : primary;
+    }
+
+    private void CopyVsCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentSummary is null)
+            return;
+
+        try
+        {
+            var emblem = IconCacheService.TryLoadAppEmblem();
+            var bitmap = _exporter.RenderCardBitmap(
+                _currentSummary,
+                _currentItemA?.Icon,
+                _currentItemB?.Icon,
+                emblem);
+            Clipboard.SetImage(bitmap);
+            FlashFeedback("Copied");
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Copy VS Card", $"Could not copy VS card image:\n{ex.Message}");
+        }
+    }
+
+    private void SaveVsPng_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentSummary is null)
+            return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Head-to-Head Card (PNG)",
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = VsCardExporter.BuildDefaultFileName(
+                _currentSummary.GameA.DisplayName,
+                _currentSummary.GameB.DisplayName)
+        };
+
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var emblem = IconCacheService.TryLoadAppEmblem();
+            _exporter.ExportPng(
+                _currentSummary,
+                _currentItemA?.Icon,
+                _currentItemB?.Icon,
+                emblem,
+                dialog.FileName);
+            FlashFeedback("Saved");
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Save VS Card", $"Could not export VS card PNG:\n{ex.Message}");
+        }
+    }
+
+    private void FlashFeedback(string text)
+    {
+        VsExportFeedbackText.Text = text;
+        _feedbackStoryboard?.Stop(VsExportFeedbackText);
+
+        var anim = new DoubleAnimationUsingKeyFrames();
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(0.95, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(90))));
+        anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.95, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1300))));
+        anim.KeyFrames.Add(new SplineDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1650)), new KeySpline(0.2, 0.0, 0.4, 1.0)));
+
+        Storyboard.SetTarget(anim, VsExportFeedbackText);
+        Storyboard.SetTargetProperty(anim, new PropertyPath(OpacityProperty));
+
+        var sb = new Storyboard();
+        sb.Children.Add(anim);
+        _feedbackStoryboard = sb;
+        sb.Begin(VsExportFeedbackText, isControllable: true);
     }
 }

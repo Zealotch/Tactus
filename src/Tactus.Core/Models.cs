@@ -154,7 +154,7 @@ public sealed record Game
     public long? InstallSizeBytes { get; init; }
     public DateTimeOffset? InstallSizeUpdatedAtUtc { get; init; }
     public DateTimeOffset? CompletedAtUtc { get; init; }
-    public int? PersonalRating { get; init; }
+    public double? PersonalRating { get; init; }
     public DateTimeOffset? FirstPlayedOverrideUtc { get; init; }
 }
 
@@ -219,6 +219,8 @@ public sealed record DailyActivityPoint
     public DateOnly Date { get; init; }
     public long TotalSeconds { get; init; }
     public int SessionCount { get; init; }
+    public long? TopGameId { get; init; }
+    public string? TopGameName { get; init; }
 }
 
 public sealed record TopGameEntry
@@ -236,6 +238,7 @@ public sealed record RecentActivityEntry
     public long SessionId { get; init; }
     public long GameId { get; init; }
     public required string GameName { get; init; }
+    public string? IconCachePath { get; init; }
     public DateTimeOffset StartedAtUtc { get; init; }
     public long DurationSeconds { get; init; }
     public bool IsOpen { get; init; }
@@ -393,6 +396,7 @@ public sealed record CalendarDaySessionEntry
     public long SessionId { get; init; }
     public long GameId { get; init; }
     public required string GameDisplayName { get; init; }
+    public string? IconCachePath { get; init; }
     public DateTimeOffset StartedAtLocal { get; init; }
     public DateTimeOffset EndedAtLocal { get; init; }
     public long DurationSeconds { get; init; }
@@ -443,6 +447,7 @@ public sealed record AnnualYoYComparison
     public double DeltaPercent { get; init; }
     public int PreviousTotalSessions { get; init; }
     public string? PreviousTopGameName { get; init; }
+    public bool IsYtdComparison { get; init; }
 }
 
 public sealed record AutoBackupResult
@@ -493,6 +498,7 @@ public sealed record AnnualLongestSession
     public string? IconPath { get; init; }
     public long DurationSeconds { get; init; }
     public DateTimeOffset StartedAtLocal { get; init; }
+    public string? Note { get; init; }
 }
 
 public sealed record AnnualMonthBucket
@@ -523,7 +529,7 @@ public sealed record AnnualCompletedGame
     public required string DisplayName { get; init; }
     public string? IconPath { get; init; }
     public DateTimeOffset CompletedAtLocal { get; init; }
-    public int? PersonalRating { get; init; }
+    public double? PersonalRating { get; init; }
     public long YearPlaytimeSeconds { get; init; }
 }
 
@@ -537,6 +543,7 @@ public sealed record AnnualRecapReport
     public int LongestDailyStreakDays { get; init; }
     public AnnualPeakMonth? PeakMonth { get; init; }
     public string? FavoriteDayOfWeek { get; init; }
+    public long FavoriteDaySeconds { get; init; }
     public AnnualLongestSession? LongestSession { get; init; }
     public IReadOnlyList<AnnualMonthBucket> MonthlyActivity { get; init; } = [];
     public IReadOnlyList<AnnualTopGame> TopGames { get; init; } = [];
@@ -559,7 +566,8 @@ public sealed record HallOfFameLeaderboardEntry
     public long TotalSeconds => RecordedSeconds + ManualOffsetSeconds;
     public int SessionCount { get; init; }
     public GameStatus Status { get; init; }
-    public int? PersonalRating { get; init; }
+    public double? PersonalRating { get; init; }
+    public bool IsHidden { get; init; }
     public DateTimeOffset? FirstPlayedUtc { get; init; }
     public bool IsFirstPlayedOverridden { get; init; }
     public DateTimeOffset? LastPlayedUtc { get; init; }
@@ -589,6 +597,8 @@ public sealed record HallOfFameLongestStreak
     public int Days { get; init; }
     public DateOnly StartDateLocal { get; init; }
     public DateOnly EndDateLocal { get; init; }
+    public int TotalSessions { get; init; }
+    public long TotalSeconds { get; init; }
 }
 
 public sealed record HallOfFameClassicEntry
@@ -598,7 +608,8 @@ public sealed record HallOfFameClassicEntry
     public string? Developer { get; init; }
     public string? IconCachePath { get; init; }
     public GameStatus Status { get; init; }
-    public int? PersonalRating { get; init; }
+    public double? PersonalRating { get; init; }
+    public bool IsHidden { get; init; }
     public long TotalSeconds { get; init; }
     public DateTimeOffset? CompletedAtLocal { get; init; }
 }

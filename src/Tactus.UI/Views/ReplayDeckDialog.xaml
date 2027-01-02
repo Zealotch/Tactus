@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Replay Deck"
         Icon="pack://application:,,,/Assets/tactus.ico"
-        Width="980"
-        Height="668"
+        Width="960"
+        Height="606"
         MinWidth="840"
-        MinHeight="590"
+        MinHeight="540"
         ResizeMode="CanResize"
         WindowStyle="None"
         AllowsTransparency="False"
@@ -141,13 +141,13 @@
 
             <!-- Main Slide Stage -->
             <Grid Grid.Row="2" Background="#0C0C0B" ClipToBounds="True">
-                <Grid Margin="64,20,64,18">
+                <Grid Margin="58,14,58,14">
                     <Border x:Name="SlideFrame"
                             Background="#101012"
                             BorderBrush="#26262A"
                             BorderThickness="1"
                             CornerRadius="10"
-                            Padding="30,24"
+                            Padding="26,20"
                             ClipToBounds="True">
                         <Border.RenderTransform>
                             <TranslateTransform x:Name="SlideTranslate" X="0" Y="0" />
@@ -162,8 +162,8 @@
                             <Border Grid.Row="0"
                                     BorderBrush="#222226"
                                     BorderThickness="0,0,0,1"
-                                    Padding="0,0,0,12"
-                                    Margin="0,0,0,18">
+                                    Padding="0,0,0,10"
+                                    Margin="0,0,0,14">
                                 <DockPanel>
                                     <Border DockPanel.Dock="Right"
                                             Background="{StaticResource AccentSoftBgBrush}"

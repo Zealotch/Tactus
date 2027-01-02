@@ -64,19 +64,42 @@ public sealed partial class TactusDb
         using var tx = conn.BeginTransaction(deferred: false);
 
         DateTimeOffset? existingCompletedAt = null;
+        GameStatus existingStatus = GameStatus.None;
         using (var prevCmd = conn.CreateCommand())
         {
             prevCmd.Transaction = tx;
-            prevCmd.CommandText = "SELECT CompletedAtUtc FROM Games WHERE Id = @id;";
+            prevCmd.CommandText = "SELECT Status, CompletedAtUtc FROM Games WHERE Id = @id;";
             prevCmd.Parameters.AddWithValue("@id", game.Id);
-            var scalar = prevCmd.ExecuteScalar();
-            if (scalar is string prevStr && !string.IsNullOrWhiteSpace(prevStr))
-                existingCompletedAt = ParseUtc(prevStr);
+            using var reader = prevCmd.ExecuteReader();
+            if (reader.Read())
+            {
+                existingStatus = EnumStorage.ParseGameStatus(reader.GetString(0));
+                if (!reader.IsDBNull(1))
+                {
+                    var prevStr = reader.GetString(1);
+                    if (!string.IsNullOrWhiteSpace(prevStr))
+                        existingCompletedAt = ParseUtc(prevStr);
+                }
+            }
         }
 
-        var effectiveCompletedAt = game.Status == GameStatus.Completed
-            ? (game.CompletedAtUtc?.ToUniversalTime() ?? existingCompletedAt ?? DateTimeOffset.UtcNow)
-            : (DateTimeOffset?)null;
+        DateTimeOffset? effectiveCompletedAt;
+        if (game.Status != GameStatus.Completed)
+        {
+            effectiveCompletedAt = null;
+        }
+        else if (game.CompletedAtUtc.HasValue)
+        {
+            effectiveCompletedAt = game.CompletedAtUtc.Value.ToUniversalTime();
+        }
+        else if (existingStatus == GameStatus.Completed)
+        {
+            effectiveCompletedAt = existingCompletedAt;
+        }
+        else
+        {
+            effectiveCompletedAt = DateTimeOffset.UtcNow;
+        }
 
         int updated;
         using (var cmd = conn.CreateCommand())
@@ -226,6 +249,20 @@ public sealed partial class TactusDb
         return cmd.ExecuteNonQuery() > 0;
     }
 
+    public bool SetGameCompletedAt(long gameId, DateTimeOffset? completedAtUtc)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Games
+            SET CompletedAtUtc = @completedAt
+            WHERE Id = @id;
+            """;
+        cmd.Parameters.AddWithValue("@id", gameId);
+        cmd.Parameters.AddWithValue("@completedAt", completedAtUtc.HasValue ? FormatUtc(completedAtUtc.Value) : DBNull.Value);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
     private static (string? ExePath, string ExeName, string? TitleRegex, RuleMatchMode MatchMode, string? IconCachePath) ValidateAndNormalizeGame(Game game)
     {
         ArgumentNullException.ThrowIfNull(game);
@@ -235,8 +272,14 @@ public sealed partial class TactusDb
             throw new ArgumentOutOfRangeException(nameof(game), "ManualOffsetSeconds cannot be negative.");
         if (game.InstallSizeBytes is < 0)
             throw new ArgumentOutOfRangeException(nameof(game), "InstallSizeBytes cannot be negative.");
-        if (game.PersonalRating is < 1 or > 10)
-            throw new ArgumentOutOfRangeException(nameof(game), "PersonalRating must be between 1 and 10.");
+        if (game.PersonalRating.HasValue &&
+            (double.IsNaN(game.PersonalRating.Value) ||
+             double.IsInfinity(game.PersonalRating.Value) ||
+             game.PersonalRating.Value < DossierDisplayHelpers.MinRating ||
+             game.PersonalRating.Value > DossierDisplayHelpers.MaxRating))
+        {
+            throw new ArgumentOutOfRangeException(nameof(game), "PersonalRating must be between 0.5 and 10.");
+        }
 
         var (normalizedPath, normalizedExeName, titleRegex, effectiveMode) = ValidateAndNormalizeRule(
             game.ExePath,
@@ -1120,7 +1163,7 @@ public sealed partial class TactusDb
         string mergedTags = LibraryFilter.AddTag(targetGame.TagsCsv, sourceGame.TagsCsv);
         string mergedNotes = MergeGameNotes(targetGame.Notes, sourceGame.Notes);
         DateTimeOffset? mergedCompletedAt = targetGame.CompletedAtUtc ?? sourceGame.CompletedAtUtc;
-        int? mergedRating = targetGame.PersonalRating ?? sourceGame.PersonalRating;
+        double? mergedRating = targetGame.PersonalRating ?? sourceGame.PersonalRating;
         DateTimeOffset? mergedFirstPlayedOverride = (targetGame.FirstPlayedOverrideUtc, sourceGame.FirstPlayedOverrideUtc) switch
         {
             (DateTimeOffset a, DateTimeOffset b) => a <= b ? a : b,
@@ -1319,7 +1362,8 @@ public sealed partial class TactusDb
         cmd.Parameters.AddWithValue("@isTrackingPaused", game.IsTrackingPaused ? 1L : 0L);
         cmd.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
         cmd.Parameters.AddWithValue("@completedAt", completedAtUtc.HasValue ? FormatUtc(completedAtUtc.Value) : DBNull.Value);
-        cmd.Parameters.AddWithValue("@personalRating", (object?)game.PersonalRating ?? DBNull.Value);
+        var normalizedRating = DossierDisplayHelpers.NormalizeRating(game.PersonalRating);
+        cmd.Parameters.AddWithValue("@personalRating", normalizedRating.HasValue ? normalizedRating.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@firstPlayedOverride", game.FirstPlayedOverrideUtc.HasValue ? FormatUtc(game.FirstPlayedOverrideUtc.Value) : DBNull.Value);
         if (createdAtUtc.HasValue)
             cmd.Parameters.AddWithValue("@createdAt", FormatUtc(createdAtUtc.Value));
@@ -1346,7 +1390,7 @@ public sealed partial class TactusDb
         IsTrackingPaused = reader.GetInt64(15) != 0,
         MatchMode = EnumStorage.ParseRuleMatchMode(reader.GetString(16)),
         CompletedAtUtc = reader.IsDBNull(17) ? null : ParseUtc(reader.GetString(17)),
-        PersonalRating = reader.IsDBNull(18) ? null : (int)reader.GetInt64(18),
+        PersonalRating = reader.IsDBNull(18) ? null : DossierDisplayHelpers.NormalizeRating(reader.GetDouble(18)),
         FirstPlayedOverrideUtc = reader.IsDBNull(19) ? null : ParseUtc(reader.GetString(19))
     };
 

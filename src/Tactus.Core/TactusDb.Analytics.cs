@@ -409,12 +409,12 @@ public sealed partial class TactusDb
         var startBoundUtc = new DateTimeOffset(startDateLocal.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var endBoundUtc = new DateTimeOffset(endDateLocal.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
-        var totalsByDate = new Dictionary<DateOnly, (long Seconds, int Count)>();
+        var totalsByDate = new Dictionary<DateOnly, (long Seconds, int Count, Dictionary<long, (long Seconds, string Name)> ByGame)>();
 
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+            SELECT s.StartedAtUtc, s.DurationSeconds, s.IsOpen, g.Id, g.DisplayName
             FROM Sessions s
             INNER JOIN Games g ON g.Id = s.GameId
             WHERE (@includeHidden = 1 OR g.IsHidden = 0)
@@ -431,6 +431,8 @@ public sealed partial class TactusDb
             var startedAtUtc = ParseUtc(reader.GetString(0));
             var storedDuration = reader.GetInt64(1);
             var isOpen = reader.GetInt64(2) != 0;
+            var gameId = reader.GetInt64(3);
+            var gameName = reader.GetString(4);
             var duration = liveNowUtc.HasValue
                 ? GetEffectiveSessionDurationSeconds(storedDuration, startedAtUtc, isOpen, liveNowUtc.Value)
                 : Math.Max(0L, storedDuration);
@@ -438,10 +440,15 @@ public sealed partial class TactusDb
             if (localDate < startDateLocal || localDate > endDateLocal)
                 continue;
 
-            if (totalsByDate.TryGetValue(localDate, out var acc))
-                totalsByDate[localDate] = (acc.Seconds + duration, acc.Count + 1);
+            if (!totalsByDate.TryGetValue(localDate, out var acc))
+                acc = (0L, 0, new Dictionary<long, (long Seconds, string Name)>());
+
+            if (acc.ByGame.TryGetValue(gameId, out var gAcc))
+                acc.ByGame[gameId] = (gAcc.Seconds + duration, gAcc.Name);
             else
-                totalsByDate[localDate] = (duration, 1);
+                acc.ByGame[gameId] = (duration, gameName);
+
+            totalsByDate[localDate] = (acc.Seconds + duration, acc.Count + 1, acc.ByGame);
         }
 
         var dayCount = endDateLocal.DayNumber - startDateLocal.DayNumber + 1;
@@ -451,11 +458,27 @@ public sealed partial class TactusDb
             var date = startDateLocal.AddDays(i);
             if (totalsByDate.TryGetValue(date, out var acc))
             {
+                long? topGameId = null;
+                string? topGameName = null;
+                long topSeconds = -1;
+                foreach (var g in acc.ByGame)
+                {
+                    if (g.Value.Seconds > topSeconds ||
+                        (g.Value.Seconds == topSeconds && string.Compare(g.Value.Name, topGameName, StringComparison.OrdinalIgnoreCase) < 0))
+                    {
+                        topSeconds = g.Value.Seconds;
+                        topGameId = g.Key;
+                        topGameName = g.Value.Name;
+                    }
+                }
+
                 result.Add(new DailyActivityPoint
                 {
                     Date = date,
                     TotalSeconds = acc.Seconds,
-                    SessionCount = acc.Count
+                    SessionCount = acc.Count,
+                    TopGameId = topGameId,
+                    TopGameName = topGameName
                 });
             }
             else
@@ -587,7 +610,7 @@ public sealed partial class TactusDb
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT s.Id, s.GameId, g.DisplayName, s.StartedAtUtc, s.DurationSeconds, s.IsOpen, s.EndReason
+            SELECT s.Id, s.GameId, g.DisplayName, g.IconCachePath, s.StartedAtUtc, s.DurationSeconds, s.IsOpen, s.EndReason
             FROM Sessions s
             INNER JOIN Games g ON g.Id = s.GameId
             WHERE (@includeHidden = 1 OR g.IsHidden = 0)
@@ -606,10 +629,11 @@ public sealed partial class TactusDb
                 SessionId = reader.GetInt64(0),
                 GameId = reader.GetInt64(1),
                 GameName = reader.GetString(2),
-                StartedAtUtc = ParseUtc(reader.GetString(3)),
-                DurationSeconds = reader.GetInt64(4),
-                IsOpen = reader.GetInt64(5) != 0,
-                EndReason = reader.IsDBNull(6) ? null : EnumStorage.ParseSessionEndReason(reader.GetString(6))
+                IconCachePath = reader.IsDBNull(3) ? null : reader.GetString(3),
+                StartedAtUtc = ParseUtc(reader.GetString(4)),
+                DurationSeconds = reader.GetInt64(5),
+                IsOpen = reader.GetInt64(6) != 0,
+                EndReason = reader.IsDBNull(7) ? null : EnumStorage.ParseSessionEndReason(reader.GetString(7))
             });
         }
 
@@ -921,14 +945,14 @@ public sealed partial class TactusDb
         while (reader.Read())
         {
             var completedUtc = ParseUtc(reader.GetString(2));
-            var completedLocal = TimeZoneInfo.ConvertTime(completedUtc, tz);
+            var completedLocal = DossierDisplayHelpers.ToLocalCompletedDateTime(completedUtc, tz);
             var completedDate = DateOnly.FromDateTime(completedLocal.DateTime);
             if (completedDate < startDateLocal || completedDate > endDateLocal)
                 continue;
 
             var gameId = reader.GetInt64(0);
             var displayName = reader.GetString(1);
-            int? rating = reader.IsDBNull(3) ? null : (int)reader.GetInt64(3);
+            double? rating = reader.IsDBNull(3) ? null : DossierDisplayHelpers.NormalizeRating(reader.GetDouble(3));
             string? iconPath = reader.IsDBNull(4) ? null : reader.GetString(4);
 
             completedGames.Add(new AnnualCompletedGame
@@ -1199,6 +1223,7 @@ public sealed partial class TactusDb
                 SessionId = sessionId,
                 GameId = gameId,
                 GameDisplayName = gameName,
+                IconCachePath = iconCachePath,
                 StartedAtLocal = startedLocal,
                 EndedAtLocal = endedLocal,
                 DurationSeconds = duration,
@@ -1579,11 +1604,45 @@ public sealed partial class TactusDb
             while (reader.Read())
             {
                 var completedUtc = ParseUtc(reader.GetString(0));
-                years.Add(TimeZoneInfo.ConvertTime(completedUtc, tz).Year);
+                years.Add(DossierDisplayHelpers.ToLocalCompletedDateTime(completedUtc, tz).Year);
             }
         }
 
         return years.OrderByDescending(static y => y).ToList();
+    }
+
+    public int GetDefaultAnnualRecapYear(
+        bool includeHidden = false,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var nowLocal = TimeZoneInfo.ConvertTime((utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime(), tz);
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+
+        int? latestSessionYear = null;
+        using var conn = OpenConnection();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT s.StartedAtUtc
+                FROM Sessions s
+                INNER JOIN Games g ON g.Id = s.GameId
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0);
+                """;
+            cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var startedUtc = ParseUtc(reader.GetString(0));
+                var y = TimeZoneInfo.ConvertTime(startedUtc, tz).Year;
+                if (!latestSessionYear.HasValue || y > latestSessionYear.Value)
+                    latestSessionYear = y;
+            }
+        }
+
+        return latestSessionYear ?? nowLocal.Year;
     }
 
     public AnnualRecapReport GetAnnualRecap(
@@ -1597,7 +1656,7 @@ public sealed partial class TactusDb
 
         var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
         var tz = localTimeZone ?? TimeZoneInfo.Local;
-        return GetAnnualRecapCore(year, includeHidden, nowUtc, tz, computeYoY: true);
+        return GetAnnualRecapCore(year, includeHidden, nowUtc, tz, computeYoY: true, ytdCutoffDateLocal: null);
     }
 
     private AnnualRecapReport GetAnnualRecapCore(
@@ -1605,14 +1664,15 @@ public sealed partial class TactusDb
         bool includeHidden,
         DateTimeOffset nowUtc,
         TimeZoneInfo tz,
-        bool computeYoY)
+        bool computeYoY,
+        DateOnly? ytdCutoffDateLocal)
     {
         var localNow = TimeZoneInfo.ConvertTime(nowUtc, tz);
         var includeOpenSessions = year == localNow.Year;
         var includeHiddenParam = includeHidden ? 1L : 0L;
 
         var startDateLocal = new DateOnly(year, 1, 1);
-        var endDateLocal = new DateOnly(year, 12, 31);
+        var endDateLocal = ytdCutoffDateLocal ?? new DateOnly(year, 12, 31);
         var startBoundUtc = new DateTimeOffset(startDateLocal.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var endBoundUtc = new DateTimeOffset(endDateLocal.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
@@ -1636,7 +1696,7 @@ public sealed partial class TactusDb
         using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = """
-                SELECT s.GameId, g.DisplayName, g.Developer, g.IconCachePath, s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+                SELECT s.GameId, g.DisplayName, g.Developer, g.IconCachePath, s.StartedAtUtc, s.DurationSeconds, s.IsOpen, s.Note
                 FROM Sessions s
                 INNER JOIN Games g ON g.Id = s.GameId
                 WHERE (@includeHidden = 1 OR g.IsHidden = 0)
@@ -1658,7 +1718,7 @@ public sealed partial class TactusDb
                 var startedUtc = ParseUtc(reader.GetString(4));
                 var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, tz);
                 var localDate = DateOnly.FromDateTime(startedLocal.DateTime);
-                if (localDate.Year != year)
+                if (localDate.Year != year || localDate > endDateLocal)
                     continue;
 
                 var gameId = reader.GetInt64(0);
@@ -1666,6 +1726,7 @@ public sealed partial class TactusDb
                 var developer = reader.IsDBNull(2) ? null : reader.GetString(2);
                 var iconPath = reader.IsDBNull(3) ? null : reader.GetString(3);
                 var storedDuration = reader.GetInt64(5);
+                var note = reader.IsDBNull(7) ? null : reader.GetString(7);
 
                 var duration = isOpen
                     ? GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen: true, nowUtc)
@@ -1696,7 +1757,8 @@ public sealed partial class TactusDb
                         GameDisplayName = displayName,
                         IconPath = iconPath,
                         DurationSeconds = duration,
-                        StartedAtLocal = startedLocal
+                        StartedAtLocal = startedLocal,
+                        Note = note
                     };
                 }
 
@@ -1759,6 +1821,7 @@ public sealed partial class TactusDb
             : null;
 
         string? favoriteDayOfWeek = null;
+        long favoriteDaySeconds = 0;
         if (totalSessions > 0)
         {
             long bestWeekdaySeconds = -1;
@@ -1779,7 +1842,10 @@ public sealed partial class TactusDb
             }
 
             if (bestDay.HasValue)
+            {
                 favoriteDayOfWeek = bestDay.Value.ToString();
+                favoriteDaySeconds = Math.Max(0L, bestWeekdaySeconds);
+            }
         }
 
         var rankedGames = gameTotals
@@ -1824,13 +1890,13 @@ public sealed partial class TactusDb
             while (reader.Read())
             {
                 var completedUtc = ParseUtc(reader.GetString(2));
-                var completedLocal = TimeZoneInfo.ConvertTime(completedUtc, tz);
+                var completedLocal = DossierDisplayHelpers.ToLocalCompletedDateTime(completedUtc, tz);
                 if (completedLocal.Year != year)
                     continue;
 
                 var gameId = reader.GetInt64(0);
                 var displayName = reader.GetString(1);
-                int? rating = reader.IsDBNull(3) ? null : (int)reader.GetInt64(3);
+                double? rating = reader.IsDBNull(3) ? null : DossierDisplayHelpers.NormalizeRating(reader.GetDouble(3));
                 string? iconPath = reader.IsDBNull(4) ? null : reader.GetString(4);
                 long yearPlaytime = gameTotals.TryGetValue(gameId, out var gt) ? gt.Seconds : 0L;
 
@@ -1855,9 +1921,13 @@ public sealed partial class TactusDb
         var timeOfDay = BuildTimeOfDayProfile(timeOfDaySeconds, timeOfDayCounts, timeOfDayGames);
         var weekendSeconds = weekdayTotals[DayOfWeek.Saturday].Seconds + weekdayTotals[DayOfWeek.Sunday].Seconds;
         var archetypes = ComputePlaystyleArchetypes(
+            year,
             totalSeconds,
             totalSessions,
+            activeDates.Count,
             gameTotals.Count,
+            longestSession?.DurationSeconds ?? 0L,
+            completedGames.Count,
             timeOfDay,
             weekendSeconds,
             topGames.Count > 0 ? topGames[0] : null);
@@ -1865,7 +1935,17 @@ public sealed partial class TactusDb
         AnnualYoYComparison? yoy = null;
         if (computeYoY && year > 1)
         {
-            var prev = GetAnnualRecapCore(year - 1, includeHidden, nowUtc, tz, computeYoY: false);
+            var isInProgressCurrentYear = year == localNow.Year;
+            DateOnly? prevCutoff = null;
+            if (isInProgressCurrentYear)
+            {
+                var prevYear = year - 1;
+                var prevMonth = localNow.Month;
+                var prevDay = Math.Min(localNow.Day, DateTime.DaysInMonth(prevYear, prevMonth));
+                prevCutoff = new DateOnly(prevYear, prevMonth, prevDay);
+            }
+
+            var prev = GetAnnualRecapCore(year - 1, includeHidden, nowUtc, tz, computeYoY: false, ytdCutoffDateLocal: prevCutoff);
             if (prev.TotalSeconds > 0)
             {
                 var deltaSeconds = totalSeconds - prev.TotalSeconds;
@@ -1877,7 +1957,8 @@ public sealed partial class TactusDb
                     DeltaSeconds = deltaSeconds,
                     DeltaPercent = deltaPercent,
                     PreviousTotalSessions = prev.TotalSessions,
-                    PreviousTopGameName = prev.TopGames.Count > 0 ? prev.TopGames[0].DisplayName : null
+                    PreviousTopGameName = prev.TopGames.Count > 0 ? prev.TopGames[0].DisplayName : null,
+                    IsYtdComparison = isInProgressCurrentYear
                 };
             }
         }
@@ -1892,6 +1973,7 @@ public sealed partial class TactusDb
             LongestDailyStreakDays = longestDailyStreak,
             PeakMonth = peakMonth,
             FavoriteDayOfWeek = favoriteDayOfWeek,
+            FavoriteDaySeconds = favoriteDaySeconds,
             LongestSession = longestSession,
             MonthlyActivity = monthlyActivity,
             TopGames = topGames,
@@ -1902,133 +1984,185 @@ public sealed partial class TactusDb
         };
     }
 
+    private const int MinActiveDaysForHabitArchetypes = 5;
+
     private static IReadOnlyList<PlaystyleArchetype> ComputePlaystyleArchetypes(
+        int year,
         long totalSeconds,
         int totalSessions,
+        int activeDays,
         int playedGamesCount,
+        long longestSessionSeconds,
+        int completedGamesCount,
         TimeOfDayProfile timeOfDay,
         long weekendSeconds,
         AnnualTopGame? topGame)
     {
-        if (totalSessions <= 0)
+        if (totalSessions <= 0 && completedGamesCount < 2)
             return [];
 
-        var list = new List<PlaystyleArchetype>(3);
+        var list = new List<PlaystyleArchetype>(6);
 
+        // 1. Time of Day (strictly matching unrounded TimeOfDay peak bucket seconds)
         if (totalSeconds > 0 && timeOfDay.Buckets.Count == 4)
         {
-            var morningShare = timeOfDay.Buckets[0].SharePercent;
-            var afternoonShare = timeOfDay.Buckets[1].SharePercent;
-            var eveningShare = timeOfDay.Buckets[2].SharePercent;
-            var lateNightShare = timeOfDay.Buckets[3].SharePercent;
-            var daytimeShare = morningShare + afternoonShare;
-            var weekendShare = (double)weekendSeconds * 100.0 / totalSeconds;
-
-            if (lateNightShare >= 35.0)
+            TimeOfDayBucket? peakBucket = null;
+            foreach (var b in timeOfDay.Buckets)
             {
+                if (b.TotalSeconds > 0 && (peakBucket is null || b.TotalSeconds > peakBucket.TotalSeconds))
+                    peakBucket = b;
+            }
+
+            if (peakBucket is not null && peakBucket.SharePercent >= 35.0)
+            {
+                var (id, title, rangeLabel) = peakBucket.Label switch
+                {
+                    "Morning" => ("dawn-chaser", "Dawn Chaser", "06:00–11:59"),
+                    "Afternoon" => ("afternoon-regular", "Afternoon Regular", "12:00–17:59"),
+                    "Evening" => ("evening-specialist", "Evening Specialist", "18:00–23:59"),
+                    _ => ("night-owl", "Night Owl", "00:00–05:59")
+                };
+
                 list.Add(new PlaystyleArchetype
                 {
-                    Id = "night-owl",
-                    Title = "Night Owl",
-                    Reason = $"{Math.Round(lateNightShare):0}% of playtime happened late at night (00:00–05:59).",
+                    Id = id,
+                    Title = title,
+                    Reason = $"{Math.Round(peakBucket.SharePercent):0}% playtime between {rangeLabel}",
                     Category = "Tempo"
                 });
             }
-            else if (weekendShare >= 50.0 && totalSessions >= 2)
+        }
+
+        // 2. Finisher (>= 2 titles completed in this year)
+        if (completedGamesCount >= 2)
+        {
+            list.Add(new PlaystyleArchetype
+            {
+                Id = "finisher",
+                Title = "Finisher",
+                Reason = $"{completedGamesCount} titles completed in {year}",
+                Category = "Achievement"
+            });
+        }
+
+        // 3. Guard consistency/habit archetypes behind active-day floor (>= 5 active days)
+        if (activeDays < MinActiveDaysForHabitArchetypes)
+        {
+            if (totalSessions > 0)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "opening-chapter",
+                    Title = "Opening Chapter",
+                    Reason = $"{totalSessions} {(totalSessions == 1 ? "session" : "sessions")} logged across {activeDays} active {(activeDays == 1 ? "day" : "days")}",
+                    Category = "Milestone"
+                });
+            }
+
+            return list.Count > 4 ? list.GetRange(0, 4) : list;
+        }
+
+        // 4. Weekend Warrior (>= 55% playtime on Sat-Sun with >= 5 active days)
+        if (totalSeconds > 0)
+        {
+            var weekendShare = (double)weekendSeconds * 100.0 / totalSeconds;
+            if (weekendShare >= 55.0)
             {
                 list.Add(new PlaystyleArchetype
                 {
                     Id = "weekend-warrior",
                     Title = "Weekend Warrior",
-                    Reason = $"{Math.Round(weekendShare):0}% of playtime happened on Saturday and Sunday.",
-                    Category = "Tempo"
-                });
-            }
-            else if (eveningShare >= 45.0)
-            {
-                list.Add(new PlaystyleArchetype
-                {
-                    Id = "evening-regular",
-                    Title = "Evening Regular",
-                    Reason = $"{Math.Round(eveningShare):0}% of playtime happened during evening hours (18:00–23:59).",
-                    Category = "Tempo"
-                });
-            }
-            else if (daytimeShare >= 50.0)
-            {
-                list.Add(new PlaystyleArchetype
-                {
-                    Id = "daytime-player",
-                    Title = "Daytime Player",
-                    Reason = $"{Math.Round(daytimeShare):0}% of playtime happened during daytime hours (06:00–17:59).",
+                    Reason = $"{Math.Round(weekendShare):0}% playtime logged on Sat–Sun",
                     Category = "Tempo"
                 });
             }
         }
 
-        var avgSeconds = totalSeconds / totalSessions;
-        var avgLabel = avgSeconds >= 3600
-            ? $"{avgSeconds / 3600}h {(avgSeconds % 3600) / 60}m"
-            : avgSeconds >= 60
-                ? $"{avgSeconds / 60}m"
-                : $"{avgSeconds}s";
+        // 5. Session Pacing (when >= 3 sessions)
+        if (totalSessions >= 3 && totalSeconds > 0)
+        {
+            var avgSeconds = totalSeconds / totalSessions;
+            var avgLabel = FormatArchetypeDuration(avgSeconds);
+            var longestLabel = FormatArchetypeDuration(longestSessionSeconds);
 
-        if (avgSeconds >= 5400)
+            if (avgSeconds >= 7200 || longestSessionSeconds >= 10800)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "marathon-runner",
+                    Title = "Marathon Runner",
+                    Reason = avgSeconds >= 7200
+                        ? $"Avg session {avgLabel} across {totalSessions} sessions"
+                        : $"Longest session {longestLabel} (avg {avgLabel})",
+                    Category = "Pattern"
+                });
+            }
+            else if (avgSeconds >= 2700)
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "focused-tactician",
+                    Title = "Focused Tactician",
+                    Reason = $"Avg session {avgLabel} across {totalSessions} sessions",
+                    Category = "Pattern"
+                });
+            }
+            else
+            {
+                list.Add(new PlaystyleArchetype
+                {
+                    Id = "quick-hit-sprinter",
+                    Title = "Quick-Hit Sprinter",
+                    Reason = $"Avg session {avgLabel} across {totalSessions} sessions",
+                    Category = "Pattern"
+                });
+            }
+        }
+
+        // 6. Library Focus (Deep Diver / Library Explorer)
+        if (topGame is not null && totalSeconds > 0 && playedGamesCount >= 3 && topGame.SharePercent >= 60.0)
         {
             list.Add(new PlaystyleArchetype
             {
-                Id = "marathoner",
-                Title = "Marathoner",
-                Reason = $"Average session length of {avgLabel} shows deep, extended sittings.",
-                Category = "Pattern"
+                Id = "deep-diver",
+                Title = "Deep Diver",
+                Reason = $"{topGame.DisplayName} leads with {Math.Round(topGame.SharePercent):0}% of playtime",
+                Category = "Focus"
             });
         }
-        else if (avgSeconds >= 1800)
+        else if (playedGamesCount >= 8)
+        {
+            list.Add(new PlaystyleArchetype
+            {
+                Id = "library-explorer",
+                Title = "Library Explorer",
+                Reason = $"{playedGamesCount} distinct titles played in {year}",
+                Category = "Focus"
+            });
+        }
+
+        // 7. Steady Grinder (strictly guarded by >= 5 active days)
+        if (list.Count < 4)
         {
             list.Add(new PlaystyleArchetype
             {
                 Id = "steady-grinder",
                 Title = "Steady Grinder",
-                Reason = $"Average session length of {avgLabel} keeps a steady, consistent rhythm.",
-                Category = "Pattern"
-            });
-        }
-        else
-        {
-            list.Add(new PlaystyleArchetype
-            {
-                Id = "quick-sprinter",
-                Title = "Quick Sprinter",
-                Reason = $"Average session length of {avgLabel} favors brisk, focused sessions.",
-                Category = "Pattern"
+                Reason = $"{activeDays} active days logged in {year}",
+                Category = "Habit"
             });
         }
 
-        if (topGame is not null && totalSeconds > 0)
-        {
-            if (playedGamesCount >= 2 && topGame.SharePercent >= 60.0)
-            {
-                list.Add(new PlaystyleArchetype
-                {
-                    Id = "loyalist",
-                    Title = "Loyalist",
-                    Reason = $"{topGame.DisplayName} made up {Math.Round(topGame.SharePercent):0}% of your playtime across {playedGamesCount} games.",
-                    Category = "Focus"
-                });
-            }
-            else if (playedGamesCount >= 5 && topGame.SharePercent < 40.0)
-            {
-                list.Add(new PlaystyleArchetype
-                {
-                    Id = "variety-explorer",
-                    Title = "Variety Explorer",
-                    Reason = $"Spread across {playedGamesCount} titles with no single game exceeding 40%.",
-                    Category = "Focus"
-                });
-            }
-        }
+        return list.Count > 4 ? list.GetRange(0, 4) : list;
+    }
 
-        return list;
+    private static string FormatArchetypeDuration(long totalSeconds)
+    {
+        if (totalSeconds >= 3600)
+            return $"{totalSeconds / 3600}h {(totalSeconds % 3600) / 60}m";
+        if (totalSeconds >= 60)
+            return $"{totalSeconds / 60}m";
+        return $"{Math.Max(0, totalSeconds)}s";
     }
 
     public HallOfFameReport GetHallOfFame(
@@ -2154,6 +2288,7 @@ public sealed partial class TactusDb
                 SessionCount = rec.SessionCount,
                 Status = game.Status,
                 PersonalRating = game.PersonalRating,
+                IsHidden = game.IsHidden,
                 FirstPlayedUtc = game.FirstPlayedOverrideUtc ?? rec.EarliestUtc,
                 IsFirstPlayedOverridden = game.FirstPlayedOverrideUtc.HasValue,
                 LastPlayedUtc = rec.LatestUtc
@@ -2231,11 +2366,24 @@ public sealed partial class TactusDb
                 }
             }
 
+            int streakSessions = 0;
+            long streakSeconds = 0;
+            for (var d = bestStart; d <= bestEnd; d = d.AddDays(1))
+            {
+                if (dailyTotals.TryGetValue(d, out var dayInfo))
+                {
+                    streakSessions += dayInfo.Sessions;
+                    streakSeconds += dayInfo.Seconds;
+                }
+            }
+
             longestStreak = new HallOfFameLongestStreak
             {
                 Days = bestLen,
                 StartDateLocal = bestStart,
-                EndDateLocal = bestEnd
+                EndDateLocal = bestEnd,
+                TotalSessions = streakSessions,
+                TotalSeconds = streakSeconds
             };
         }
 
@@ -2252,11 +2400,14 @@ public sealed partial class TactusDb
                     IconCachePath = g.IconCachePath,
                     Status = g.Status,
                     PersonalRating = g.PersonalRating,
+                    IsHidden = g.IsHidden,
                     TotalSeconds = rec.RecordedSeconds + g.ManualOffsetSeconds,
-                    CompletedAtLocal = g.CompletedAtUtc.HasValue ? TimeZoneInfo.ConvertTime(g.CompletedAtUtc.Value, tz) : null
+                    CompletedAtLocal = g.CompletedAtUtc.HasValue
+                        ? DossierDisplayHelpers.ToLocalCompletedDateTime(g.CompletedAtUtc.Value, tz)
+                        : null
                 };
             })
-            .OrderByDescending(static c => c.PersonalRating ?? -1)
+            .OrderByDescending(static c => c.PersonalRating ?? -1.0)
             .ThenByDescending(static c => c.Status == GameStatus.Completed ? 1 : 0)
             .ThenByDescending(static c => c.TotalSeconds)
             .ThenBy(static c => c.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -2481,14 +2632,15 @@ public sealed partial class TactusDb
         var timeOfDayCounts = new int[4];
         var timeOfDayGames = CreateTimeOfDayGameMaps();
         AnnualLongestSession? longestSession = null;
-        var gameTotals = new Dictionary<long, (string DisplayName, string? Developer, string? IconPath, long Seconds, int Sessions)>();
+        var gameTotals = new Dictionary<long, (string DisplayName, string? Developer, string? IconPath, GameStatus Status, double? PersonalRating, long Seconds, int Sessions)>();
 
         using var conn = OpenConnection();
 
         using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = """
-                SELECT s.GameId, g.DisplayName, g.Developer, g.IconCachePath, s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+                SELECT s.GameId, g.DisplayName, g.Developer, g.IconCachePath, s.StartedAtUtc, s.DurationSeconds, s.IsOpen,
+                       g.Status, g.PersonalRating, s.Note
                 FROM Sessions s
                 INNER JOIN Games g ON g.Id = s.GameId
                 WHERE (@includeHidden = 1 OR g.IsHidden = 0)
@@ -2510,6 +2662,9 @@ public sealed partial class TactusDb
                 var startedUtc = ParseUtc(reader.GetString(4));
                 var storedDuration = reader.GetInt64(5);
                 var isOpen = reader.GetInt64(6) != 0;
+                var status = EnumStorage.ParseGameStatus(reader.GetString(7));
+                double? personalRating = reader.IsDBNull(8) ? null : DossierDisplayHelpers.NormalizeRating(reader.GetDouble(8));
+                var note = reader.IsDBNull(9) ? null : reader.GetString(9);
 
                 var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, tz);
                 var localDate = DateOnly.FromDateTime(startedLocal.DateTime);
@@ -2538,14 +2693,15 @@ public sealed partial class TactusDb
                         GameDisplayName = displayName,
                         IconPath = iconPath,
                         DurationSeconds = duration,
-                        StartedAtLocal = startedLocal
+                        StartedAtLocal = startedLocal,
+                        Note = note
                     };
                 }
 
                 if (gameTotals.TryGetValue(gameId, out var acc))
-                    gameTotals[gameId] = (acc.DisplayName, acc.Developer, acc.IconPath, acc.Seconds + duration, acc.Sessions + 1);
+                    gameTotals[gameId] = (acc.DisplayName, acc.Developer, acc.IconPath, acc.Status, acc.PersonalRating, acc.Seconds + duration, acc.Sessions + 1);
                 else
-                    gameTotals[gameId] = (displayName, developer, iconPath, duration, 1);
+                    gameTotals[gameId] = (displayName, developer, iconPath, status, personalRating, duration, 1);
             }
         }
 
@@ -2598,6 +2754,8 @@ public sealed partial class TactusDb
                 DisplayName = kvp.Value.DisplayName,
                 Developer = kvp.Value.Developer,
                 IconCachePath = kvp.Value.IconPath,
+                Status = kvp.Value.Status,
+                PersonalRating = kvp.Value.PersonalRating,
                 TotalSeconds = kvp.Value.Seconds,
                 SessionCount = kvp.Value.Sessions,
                 SharePercent = totalSeconds > 0 ? (double)kvp.Value.Seconds * 100.0 / totalSeconds : 0.0,

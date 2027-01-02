@@ -17,6 +17,7 @@ public sealed partial class TactusDb : IDisposable
     public const string WatchedFoldersSettingKey = "watched_folders";
     public const string ScreenshotFoldersSettingKey = "screenshot_folders";
     public const string AutoBackupConfigSettingKey = "auto_backup_config";
+    public const string DriveLetterFallbackSettingKey = "drive_letter_fallback";
     public const long MaxManualSessionDurationSeconds = 86400;
     public const int MaxSessionNoteLength = 240;
     public static readonly TimeSpan ManualSessionFutureTolerance = TimeSpan.FromMinutes(5);
@@ -498,6 +499,18 @@ public sealed partial class TactusDb : IDisposable
         SetHallOfFameIncludeHidden(conn, null, includeHidden, updatedAtUtc);
     }
 
+    public bool IsDriveLetterFallbackEnabled()
+    {
+        using var conn = OpenConnection();
+        return IsDriveLetterFallbackEnabled(conn, null);
+    }
+
+    public void SetDriveLetterFallbackEnabled(bool enabled, DateTimeOffset? updatedAtUtc = null)
+    {
+        using var conn = OpenConnection();
+        SetDriveLetterFallbackEnabled(conn, null, enabled, updatedAtUtc);
+    }
+
     public IReadOnlyList<string> GetScreenshotFolders()
     {
         using var conn = OpenConnection();
@@ -790,6 +803,16 @@ public sealed partial class TactusDb : IDisposable
 
     internal static void SetHallOfFameIncludeHidden(SqliteConnection conn, SqliteTransaction? tx, bool includeHidden, DateTimeOffset? updatedAtUtc = null) =>
         SetSetting(conn, tx, HallOfFameIncludeHiddenSettingKey, includeHidden ? "1" : "0", updatedAtUtc);
+
+    internal static bool IsDriveLetterFallbackEnabled(SqliteConnection conn, SqliteTransaction? tx)
+    {
+        var raw = GetSetting(conn, tx, DriveLetterFallbackSettingKey);
+        return string.Equals(raw, "1", StringComparison.Ordinal) ||
+               string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static void SetDriveLetterFallbackEnabled(SqliteConnection conn, SqliteTransaction? tx, bool enabled, DateTimeOffset? updatedAtUtc = null) =>
+        SetSetting(conn, tx, DriveLetterFallbackSettingKey, enabled ? "1" : "0", updatedAtUtc);
 
     private static HashSet<string> GetTableColumnNames(SqliteConnection conn, SqliteTransaction tx, string tableName)
     {

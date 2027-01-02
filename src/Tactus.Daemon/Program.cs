@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Data.Sqlite;
 using Tactus.Core;
 
 namespace Tactus.Daemon;
@@ -172,6 +173,10 @@ internal static unsafe class Program
                     overlayDurationSeconds = db.GetOverlayDurationSeconds();
                     if (!isOverlayEnabled && !isSessionEndOverlayEnabled)
                         overlayHost?.HideImmediate();
+
+                    bool driveFallbackInDb = db.IsDriveLetterFallbackEnabled();
+                    if (driveFallbackInDb != matcher.IsDriveLetterFallbackEnabled)
+                        matcher.Reload(tracker.GetActiveGameIds());
                 }
                 catch (Exception ex)
                 {
@@ -452,7 +457,30 @@ internal static unsafe class Program
                 {
                     LogError("OnAppShutdown", ex);
                 }
+
+                try
+                {
+                    SqliteConnection.ClearAllPools();
+                }
+                catch
+                {
+                }
             }
+
+            void OnProcessExit(object? sender, EventArgs e) => ShutdownSessionSafe();
+            void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)
+            {
+                e.Cancel = true;
+                ShutdownSessionSafe();
+            }
+
+            AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+            Console.CancelKeyPress += OnCancelKeyPress;
+            using var sigTermReg = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx =>
+            {
+                ctx.Cancel = true;
+                ShutdownSessionSafe();
+            });
 
             using var configReloadEvent = new EventWaitHandle(false, EventResetMode.AutoReset, DataPaths.ConfigReloadEventName);
 
@@ -483,6 +511,8 @@ internal static unsafe class Program
             }
             finally
             {
+                AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+                Console.CancelKeyPress -= OnCancelKeyPress;
                 trayHost = null;
                 overlayHost = null;
                 ShutdownSessionSafe();

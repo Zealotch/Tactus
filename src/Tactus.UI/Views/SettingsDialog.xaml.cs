@@ -1,6 +1,8 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Media.Animation;
 using Microsoft.Win32;
+using Tactus.Core;
 using Tactus.UI.Services;
 using Tactus.UI.ViewModels;
 
@@ -174,6 +176,102 @@ public partial class SettingsDialog : Window
                 RunBackupNowButton.Content = "Run Backup Now";
                 RunBackupNowButton.IsEnabled = true;
             }
+        }
+    }
+
+    private async void RestoreFromBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var initialDir = _viewModel.BackupsDirectoryPath;
+        var dialog = new OpenFileDialog
+        {
+            Title = "Restore Tactus from Backup",
+            Filter = "Tactus Database Backup (*.db)|*.db|Complete Backup (*.zip)|*.zip|JSON Backup (*.json)|*.json|All Files (*.*)|*.*",
+            InitialDirectory = Directory.Exists(initialDir) ? initialDir : string.Empty
+        };
+
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        await ExecuteSafeRestoreAsync(dialog.FileName);
+    }
+
+    private async Task ExecuteSafeRestoreAsync(string fileName)
+    {
+        var ext = Path.GetExtension(fileName).ToLowerInvariant();
+        if (ext == ".db")
+        {
+            var validation = await Task.Run(() => BackupService.ValidateBackupFile(fileName));
+            if (!validation.IsValid)
+            {
+                TactusMessageDialog.ShowError(
+                    this,
+                    "Invalid Backup File",
+                    $"The selected backup file failed pre-flight validation and was not restored:\n\n{validation.ErrorMessage}");
+                return;
+            }
+
+            var confirmed = TactusMessageDialog.ShowConfirm(
+                this,
+                "Confirm Database Restore",
+                $"Backup verified: {validation.GameCount} games • {validation.SessionCount} sessions • schema v{validation.SchemaVersion}\n\n" +
+                $"Tactus will automatically save a pre-restore safety backup, briefly restart the background Daemon, and reload your library. Continue?",
+                confirmText: "Restore Backup",
+                cancelText: "Cancel",
+                isDestructive: true);
+
+            if (!confirmed)
+                return;
+
+            try
+            {
+                var result = await _viewModel.RestoreRawDatabaseAsync(fileName);
+                TactusMessageDialog.ShowInfo(
+                    this,
+                    "Restore Complete",
+                    $"Restored {result.GamesCount} games and {result.SessionsCount} sessions cleanly.");
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Restore Failed", $"Restore failed (safety backup preserved):\n{ex.Message}");
+            }
+
+            return;
+        }
+
+        var scopeLabel = ext == ".zip"
+            ? "your database, custom icons, and UI layout state"
+            : "all games and sessions in your database";
+
+        var confirmOther = TactusMessageDialog.ShowConfirm(
+            this,
+            "Confirm Backup Restore",
+            $"Restoring '{Path.GetFileName(fileName)}' will REPLACE {scopeLabel}.\n\nTactus will automatically save a pre-restore safety backup first. Continue?",
+            confirmText: "Restore Backup",
+            cancelText: "Cancel",
+            isDestructive: true);
+
+        if (!confirmOther)
+            return;
+
+        try
+        {
+            if (ext == ".zip")
+            {
+                var result = await _viewModel.RestoreCompleteBackupZipAsync(fileName);
+                TactusMessageDialog.ShowInfo(
+                    this,
+                    "Restore Complete",
+                    $"Restored {result.GamesCount} games, {result.SessionsCount} sessions, and {result.RestoredIconCount} icon files.");
+            }
+            else
+            {
+                await _viewModel.ImportBackupAsync(fileName);
+                TactusMessageDialog.ShowInfo(this, "Restore Complete", "JSON backup imported successfully.");
+            }
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Restore Failed", $"Restore failed:\n{ex.Message}");
         }
     }
 }

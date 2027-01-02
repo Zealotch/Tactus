@@ -166,45 +166,52 @@ public sealed class V08AnalyticsAndExportTests
     }
 
     [Fact]
-    public void GetAnnualRecap_Archetypes_NightOwl_Marathoner_Loyalist()
+    public void GetAnnualRecap_Archetypes_NightOwl_MarathonRunner_DeepDiver()
     {
         using var scope = new TempDbScope();
         var main = AddGame(scope.Db, "Baldur's Gate 3", "bg3.exe");
-        var side = AddGame(scope.Db, "Vampire Survivors", "vs.exe");
+        var side1 = AddGame(scope.Db, "Vampire Survivors", "vs.exe");
+        var side2 = AddGame(scope.Db, "Balatro", "balatro.exe");
 
         AddSession(scope.Db, main, new DateTimeOffset(2026, 3, 4, 1, 30, 0, TimeSpan.Zero), 7200);
         AddSession(scope.Db, main, new DateTimeOffset(2026, 3, 5, 2, 0, 0, TimeSpan.Zero), 7200);
-        AddSession(scope.Db, side, new DateTimeOffset(2026, 3, 6, 15, 0, 0, TimeSpan.Zero), 2400);
+        AddSession(scope.Db, main, new DateTimeOffset(2026, 3, 6, 1, 0, 0, TimeSpan.Zero), 7200);
+        AddSession(scope.Db, main, new DateTimeOffset(2026, 3, 7, 2, 15, 0, TimeSpan.Zero), 11400);
+        AddSession(scope.Db, side1, new DateTimeOffset(2026, 3, 8, 15, 0, 0, TimeSpan.Zero), 1200);
+        AddSession(scope.Db, side2, new DateTimeOffset(2026, 3, 9, 15, 0, 0, TimeSpan.Zero), 1200);
 
         var report = scope.Db.GetAnnualRecap(2026, localTimeZone: UtcTz);
         var ids = report.Archetypes.Select(static a => a.Id).ToHashSet();
 
         Assert.Contains("night-owl", ids);
-        Assert.Contains("marathoner", ids);
-        Assert.Contains("loyalist", ids);
+        Assert.Contains("marathon-runner", ids);
+        Assert.Contains("deep-diver", ids);
         Assert.All(report.Archetypes, a => Assert.False(string.IsNullOrWhiteSpace(a.Reason)));
     }
 
     [Fact]
-    public void GetAnnualRecap_Archetypes_WeekendWarrior_QuickSprinter_VarietyExplorer()
+    public void GetAnnualRecap_Archetypes_WeekendWarrior_QuickHitSprinter_LibraryExplorer()
     {
         using var scope = new TempDbScope();
-        var gameIds = Enumerable.Range(1, 5)
+        var gameIds = Enumerable.Range(1, 8)
             .Select(i => AddGame(scope.Db, $"Game {i}", $"g{i}.exe"))
             .ToList();
 
         AddSession(scope.Db, gameIds[0], new DateTimeOffset(2026, 7, 4, 14, 0, 0, TimeSpan.Zero), 900);
-        AddSession(scope.Db, gameIds[1], new DateTimeOffset(2026, 7, 4, 15, 0, 0, TimeSpan.Zero), 900);
-        AddSession(scope.Db, gameIds[2], new DateTimeOffset(2026, 7, 5, 14, 0, 0, TimeSpan.Zero), 900);
-        AddSession(scope.Db, gameIds[3], new DateTimeOffset(2026, 7, 5, 16, 0, 0, TimeSpan.Zero), 900);
-        AddSession(scope.Db, gameIds[4], new DateTimeOffset(2026, 7, 6, 12, 0, 0, TimeSpan.Zero), 900);
+        AddSession(scope.Db, gameIds[1], new DateTimeOffset(2026, 7, 5, 15, 0, 0, TimeSpan.Zero), 900);
+        AddSession(scope.Db, gameIds[2], new DateTimeOffset(2026, 7, 11, 14, 0, 0, TimeSpan.Zero), 900);
+        AddSession(scope.Db, gameIds[3], new DateTimeOffset(2026, 7, 12, 16, 0, 0, TimeSpan.Zero), 900);
+        AddSession(scope.Db, gameIds[4], new DateTimeOffset(2026, 7, 18, 14, 0, 0, TimeSpan.Zero), 900);
+        AddSession(scope.Db, gameIds[5], new DateTimeOffset(2026, 7, 19, 15, 0, 0, TimeSpan.Zero), 900);
+        AddSession(scope.Db, gameIds[6], new DateTimeOffset(2026, 7, 6, 12, 0, 0, TimeSpan.Zero), 900);
+        AddSession(scope.Db, gameIds[7], new DateTimeOffset(2026, 7, 7, 12, 0, 0, TimeSpan.Zero), 900);
 
         var report = scope.Db.GetAnnualRecap(2026, localTimeZone: UtcTz);
         var ids = report.Archetypes.Select(static a => a.Id).ToHashSet();
 
         Assert.Contains("weekend-warrior", ids);
-        Assert.Contains("quick-sprinter", ids);
-        Assert.Contains("variety-explorer", ids);
+        Assert.Contains("quick-hit-sprinter", ids);
+        Assert.Contains("library-explorer", ids);
     }
 
     [Fact]
@@ -265,7 +272,7 @@ public sealed class V08AnalyticsAndExportTests
         Assert.Equal(0xBF, bytes[2]);
 
         var text = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-        Assert.StartsWith("SessionId,GameId,GameName,Status,StartedAtLocal,EndedAtLocal,DurationSeconds,DurationFormatted,EndReason,Note", text);
+        Assert.StartsWith("SessionId,GameName,StartedAtUtc,EndedAtUtc,StartedAtLocal,EndedAtLocal,DurationSeconds,DurationFormatted,Status,Note", text);
         Assert.Contains("\"Hades, \"\"Edition\"\"\"", text);
         Assert.Contains("1h 1m 5s", text);
         Assert.Contains("\"Beat boss,\n\"\"no hit\"\" run\"", text);

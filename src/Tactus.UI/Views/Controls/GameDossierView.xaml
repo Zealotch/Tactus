@@ -1,6 +1,8 @@
 <UserControl x:Class="Tactus.UI.Views.Controls.GameDossierView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="clr-namespace:Tactus.Core;assembly=Tactus.Core"
+             xmlns:helpers="clr-namespace:Tactus.UI.Helpers">
     <Grid x:Name="GameDossierPanel">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -48,37 +50,106 @@
                     </Border>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,18,0">
-                        <TextBox Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}"
-                                 Style="{StaticResource InlineTitleTextBoxStyle}"
-                                 LostFocus="DossierTextField_LostFocus"
-                                 FontSize="22"
-                                 FontWeight="SemiBold"
-                                 Margin="-4,0,0,1" />
+                        <Grid Margin="-4,0,0,1">
+                            <Border x:Name="TitleDisplayBorder"
+                                    CornerRadius="4"
+                                    BorderThickness="1"
+                                    Padding="4,2"
+                                    Cursor="IBeam"
+                                    ToolTip="Double-click or press F2 to rename"
+                                    MouseLeftButtonDown="TitleDisplay_MouseLeftButtonDown">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="BorderBrush" Value="Transparent" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+                                                <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding EditDisplayName}"
+                                           FontSize="22"
+                                           FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Border>
+
+                            <TextBox x:Name="TitleEditBox"
+                                     Style="{StaticResource InlineTitleTextBoxStyle}"
+                                     Visibility="Collapsed"
+                                     AcceptsReturn="False"
+                                     FontSize="22"
+                                     FontWeight="SemiBold"
+                                     PreviewMouseLeftButtonDown="InlineEditBox_PreviewMouseLeftButtonDown"
+                                     PreviewKeyDown="TitleEditBox_PreviewKeyDown"
+                                     LostFocus="TitleEditBox_LostFocus">
+                                <TextBox.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Cut" Command="ApplicationCommands.Cut" />
+                                        <MenuItem Header="Copy" Command="ApplicationCommands.Copy" />
+                                        <MenuItem Header="Paste" Command="ApplicationCommands.Paste" />
+                                        <Separator />
+                                        <MenuItem Header="Select All" Command="ApplicationCommands.SelectAll" />
+                                    </ContextMenu>
+                                </TextBox.ContextMenu>
+                            </TextBox>
+                        </Grid>
 
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="-4,0,0,0">
-                            <Grid MinWidth="170" MaxWidth="280">
-                                <TextBox Text="{Binding EditDeveloper, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource InlineTitleTextBoxStyle}"
-                                         LostFocus="DossierTextField_LostFocus"
-                                         Foreground="{StaticResource TextSecondaryBrush}"
-                                         FontSize="12.5" />
-                                <TextBlock Text="Add developer..."
-                                           Foreground="{StaticResource TextMutedBrush}"
-                                           FontSize="12"
-                                           Margin="6,0,0,0"
-                                           VerticalAlignment="Center"
-                                           IsHitTestVisible="False">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Grid MinWidth="170" MaxWidth="300">
+                                <Border x:Name="DeveloperDisplayBorder"
+                                        CornerRadius="4"
+                                        BorderThickness="1"
+                                        Padding="4,2"
+                                        Cursor="IBeam"
+                                        ToolTip="Double-click to edit developer"
+                                        MouseLeftButtonDown="DeveloperDisplay_MouseLeftButtonDown">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="BorderBrush" Value="Transparent" />
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding EditDeveloper}" Value="">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+                                                </Trigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                                    </Border.Style>
+                                    <Grid>
+                                        <TextBlock Text="{Binding EditDeveloper}"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontSize="12.5"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding HasDeveloperText, Converter={StaticResource BoolToVis}}" />
+                                        <TextBlock Text="Add developer..."
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   FontSize="12"
+                                                   Visibility="{Binding HasDeveloperText, Converter={StaticResource InverseBoolToVis}}" />
+                                    </Grid>
+                                </Border>
+
+                                <TextBox x:Name="DeveloperEditBox"
+                                         Style="{StaticResource InlineTitleTextBoxStyle}"
+                                         Visibility="Collapsed"
+                                         AcceptsReturn="False"
+                                         Foreground="{StaticResource TextSecondaryBrush}"
+                                         FontSize="12.5"
+                                         PreviewMouseLeftButtonDown="InlineEditBox_PreviewMouseLeftButtonDown"
+                                         PreviewKeyDown="DeveloperEditBox_PreviewKeyDown"
+                                         LostFocus="DeveloperEditBox_LostFocus">
+                                    <TextBox.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Cut" Command="ApplicationCommands.Cut" />
+                                            <MenuItem Header="Copy" Command="ApplicationCommands.Copy" />
+                                            <MenuItem Header="Paste" Command="ApplicationCommands.Paste" />
+                                            <Separator />
+                                            <MenuItem Header="Select All" Command="ApplicationCommands.SelectAll" />
+                                        </ContextMenu>
+                                    </TextBox.ContextMenu>
+                                </TextBox>
                             </Grid>
 
                             <Border Background="{StaticResource AccentSoftBgBrush}"
@@ -356,6 +427,8 @@
                             <Button Content="Open Folder"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding OpenFolderCommand}"
+                                    ToolTip="{Binding OpenFolderToolTip}"
+                                    ToolTipService.ShowOnDisabled="True"
                                     Padding="10,4"
                                     FontSize="11.5"
                                     Margin="0,0,6,0" />
@@ -494,46 +567,105 @@
 
                             <Popup x:Name="FirstPlayedPopup"
                                    PlacementTarget="{Binding ElementName=FirstPlayedTrigger}"
-                                   Placement="Bottom"
-                                   HorizontalOffset="-90"
-                                   VerticalOffset="4"
+                                   Placement="Custom"
                                    AllowsTransparency="True"
                                    StaysOpen="False"
-                                   PopupAnimation="Fade">
-                                <Border Width="256"
-                                        Background="#151514"
-                                        BorderBrush="{StaticResource BorderDefaultBrush}"
+                                   PopupAnimation="Fade"
+                                   PreviewKeyDown="FirstPlayedPopup_PreviewKeyDown">
+                                <Border Width="272"
+                                        Background="#151517"
+                                        BorderBrush="#2E2E35"
                                         BorderThickness="1"
                                         CornerRadius="6"
-                                        Padding="14,12">
+                                        Padding="13,11">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.6" Color="#000000" />
+                                    </Border.Effect>
                                     <StackPanel>
-                                        <TextBlock Text="FIRST PLAYED DATE"
-                                                   Style="{StaticResource MicroHeaderStyle}"
-                                                   Margin="0,0,0,8" />
-                                        <DatePicker x:Name="FirstPlayedDatePicker"
-                                                    Margin="0,0,0,10" />
-                                        <DockPanel>
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button Content="Cancel"
-                                                        Style="{StaticResource GhostButtonStyle}"
-                                                        FontSize="11"
-                                                        Padding="8,4"
-                                                        Margin="0,0,6,0"
-                                                        Click="CloseFirstPlayedPopup_Click" />
-                                                <Button Content="Save Date"
-                                                        Style="{StaticResource PrimaryButtonStyle}"
-                                                        FontSize="11"
-                                                        Padding="11,4"
-                                                        Click="SaveFirstPlayedDate_Click" />
-                                            </StackPanel>
-                                            <Button Content="Reset to Auto"
+                                        <DockPanel Margin="0,0,0,9">
+                                            <Button DockPanel.Dock="Right"
+                                                    Content="×"
                                                     Style="{StaticResource GhostButtonStyle}"
-                                                    Foreground="{StaticResource TextMutedBrush}"
-                                                    FontSize="10.5"
-                                                    Padding="4,4"
+                                                    FontSize="12"
+                                                    Padding="5,0"
                                                     VerticalAlignment="Center"
-                                                    Visibility="{Binding IsFirstPlayedOverridden, Converter={StaticResource BoolToVis}}"
+                                                    ToolTip="Close"
+                                                    Click="CloseFirstPlayedPopup_Click" />
+                                            <TextBlock x:Name="FirstPlayedIsoPreviewText"
+                                                       DockPanel.Dock="Right"
+                                                       FontFamily="{StaticResource FontMono}"
+                                                       FontSize="10.5"
+                                                       Foreground="{StaticResource AccentPrimaryBrush}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,8,0" />
+                                            <TextBlock Text="FIRST PLAYED DATE"
+                                                       Style="{StaticResource MicroHeaderStyle}"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.05*" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="1.2*" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="0.78*" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <ComboBox x:Name="FirstPlayedYearCombo"
+                                                      Grid.Column="0"
+                                                      Style="{StaticResource CompactChronographComboBoxStyle}"
+                                                      ToolTip="Year (YYYY)"
+                                                      SelectionChanged="FirstPlayedDatePart_SelectionChanged" />
+                                            <ComboBox x:Name="FirstPlayedMonthCombo"
+                                                      Grid.Column="2"
+                                                      Style="{StaticResource CompactChronographComboBoxStyle}"
+                                                      DisplayMemberPath="Label"
+                                                      ToolTip="Month (MM)"
+                                                      SelectionChanged="FirstPlayedDatePart_SelectionChanged" />
+                                            <ComboBox x:Name="FirstPlayedDayCombo"
+                                                      Grid.Column="4"
+                                                      Style="{StaticResource CompactChronographComboBoxStyle}"
+                                                      DisplayMemberPath="Label"
+                                                      ToolTip="Day (DD)"
+                                                      SelectionChanged="FirstPlayedDatePart_SelectionChanged" />
+                                        </Grid>
+
+                                        <Border Height="1" Background="#222226" Margin="0,0,0,8" />
+
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right"
+                                                    Content="Reset"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    Foreground="#C27B7B"
+                                                    FontFamily="{StaticResource FontMono}"
+                                                    FontSize="10.5"
+                                                    Padding="7,3"
+                                                    IsEnabled="{Binding IsFirstPlayedOverridden}"
+                                                    ToolTip="Reset to automatic first session date"
+                                                    ToolTipService.ShowOnDisabled="True"
                                                     Click="ResetFirstPlayedDate_Click" />
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="Today"
+                                                        Style="{StaticResource GhostButtonStyle}"
+                                                        Foreground="{StaticResource AccentPrimaryBrush}"
+                                                        FontFamily="{StaticResource FontMono}"
+                                                        FontSize="10.5"
+                                                        Padding="7,3"
+                                                        Margin="0,0,4,0"
+                                                        ToolTip="Set to today's date"
+                                                        Click="FirstPlayedToday_Click" />
+                                                <Button Content="First Session"
+                                                        Style="{StaticResource GhostButtonStyle}"
+                                                        Foreground="{StaticResource TextSecondaryBrush}"
+                                                        FontFamily="{StaticResource FontMono}"
+                                                        FontSize="10.5"
+                                                        Padding="7,3"
+                                                        IsEnabled="{Binding HasEarliestRecordedSession}"
+                                                        ToolTip="{Binding FirstSessionDateToolTip}"
+                                                        ToolTipService.ShowOnDisabled="True"
+                                                        Click="FirstPlayedFirstSession_Click" />
+                                            </StackPanel>
                                         </DockPanel>
                                     </StackPanel>
                                 </Border>
@@ -632,15 +764,15 @@
 
                 <Grid Margin="26,14,26,28">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.15*" />
-                        <ColumnDefinition Width="20" />
-                        <ColumnDefinition Width="0.85*" />
+                        <ColumnDefinition Width="1.22*" />
+                        <ColumnDefinition Width="18" />
+                        <ColumnDefinition Width="0.78*" MinWidth="270" />
                     </Grid.ColumnDefinitions>
 
-                    <Grid Grid.Column="0" VerticalAlignment="Stretch">
+                    <Grid Grid.Column="0" VerticalAlignment="Top">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <DockPanel Grid.Row="0" Margin="0,0,0,10">
@@ -650,8 +782,9 @@
                                           Visibility="{Binding HasSessionYearFilter, Converter={StaticResource BoolToVis}}"
                                           FontFamily="{StaticResource FontMono}"
                                           FontSize="10.5"
-                                          Padding="6,2"
-                                          MinWidth="76"
+                                          Height="28"
+                                          MinWidth="84"
+                                          Padding="6,0"
                                           Margin="0,0,6,0"
                                           VerticalAlignment="Center"
                                           ToolTip="Filter sessions by year" />
@@ -659,9 +792,9 @@
                                         Command="{Binding ToggleSessionHasNotesFilterCommand}"
                                         Visibility="{Binding ShowHasNotesFilterPill, Converter={StaticResource BoolToVis}}"
                                         FontFamily="{StaticResource FontMono}"
-                                        FontSize="10"
-                                        Padding="8,2"
-                                        Margin="0,0,8,0"
+                                        FontSize="10.5"
+                                        Height="28"
+                                        Padding="9,0"
                                         VerticalAlignment="Center"
                                         Cursor="Hand"
                                         FocusVisualStyle="{x:Null}"
@@ -672,7 +805,7 @@
                                                     Background="{TemplateBinding Background}"
                                                     BorderBrush="{TemplateBinding BorderBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="10"
+                                                    CornerRadius="5"
                                                     Padding="{TemplateBinding Padding}">
                                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             </Border>
@@ -680,12 +813,13 @@
                                     </Button.Template>
                                     <Button.Style>
                                         <Style TargetType="Button">
-                                            <Setter Property="Background" Value="Transparent" />
-                                            <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
+                                            <Setter Property="Background" Value="#161619" />
+                                            <Setter Property="BorderBrush" Value="#2A2A30" />
                                             <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
                                             <Style.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="{StaticResource BgHoverBrush}" />
+                                                    <Setter Property="Background" Value="#202026" />
+                                                    <Setter Property="BorderBrush" Value="#3E3E47" />
                                                     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                                                 </Trigger>
                                                 <DataTrigger Binding="{Binding SessionFilterHasNotesOnly}" Value="True">
@@ -698,53 +832,130 @@
                                         </Style>
                                     </Button.Style>
                                 </Button>
-                                <TextBlock Text="{Binding SessionLedgerCountText}"
-                                           FontFamily="{StaticResource FontMono}"
-                                           FontSize="10"
-                                           Foreground="{StaticResource TextMutedBrush}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,10,0" />
+
+                                <Border Width="1"
+                                        Height="16"
+                                        Background="#2A2A2F"
+                                        Margin="8,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding ShowSessionFilterDivider, Converter={StaticResource BoolToVis}}" />
+
                                 <Button Content="+ Log Session"
-                                        Style="{StaticResource GhostButtonStyle}"
-                                        Foreground="{StaticResource AccentPrimaryBrush}"
-                                        FontSize="11"
+                                        Height="28"
+                                        Padding="10,0"
+                                        FontSize="11.5"
                                         FontWeight="SemiBold"
-                                        Padding="7,2"
-                                        Click="LogManualSession_Click" />
+                                        Cursor="Hand"
+                                        FocusVisualStyle="{x:Null}"
+                                        VerticalAlignment="Center"
+                                        Click="LogManualSession_Click">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Bd"
+                                                    Background="#1A1A1E"
+                                                    BorderBrush="#2E2E34"
+                                                    BorderThickness="1"
+                                                    CornerRadius="5"
+                                                    Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="#232329" />
+                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#464650" />
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="#2B2B33" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <Button.Foreground>
+                                        <SolidColorBrush Color="#E09F3E" />
+                                    </Button.Foreground>
+                                </Button>
                             </StackPanel>
-                            <TextBlock Text="SESSION LEDGER"
-                                       Style="{StaticResource MicroHeaderStyle}"
-                                       VerticalAlignment="Center" />
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="SESSION LEDGER"
+                                           Style="{StaticResource MicroHeaderStyle}"
+                                           VerticalAlignment="Center" />
+                                <Border Background="#1A1A1E"
+                                        BorderBrush="#28282E"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="7,1"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SessionLedgerCountPillText}"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextSecondaryBrush}" />
+                                </Border>
+                            </StackPanel>
                         </DockPanel>
 
                         <Border Grid.Row="1"
-                                Grid.IsSharedSizeScope="True"
-                                VerticalAlignment="Stretch"
+                                VerticalAlignment="Top"
                                 Background="{StaticResource BgSurfaceBrush}"
                                 BorderBrush="{StaticResource BorderSubtleBrush}"
                                 BorderThickness="1"
                                 CornerRadius="6"
-                                Padding="0,4">
+                                ClipToBounds="True">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
-                                <StackPanel Grid.Row="0">
-                                    <Grid Margin="12,5,10,6">
+                                <Border Grid.Row="0"
+                                        Background="#151518"
+                                        Height="32"
+                                        BorderBrush="#242428"
+                                        BorderThickness="0,0,0,1"
+                                        CornerRadius="5,5,0,0"
+                                        Padding="10,0,10,0">
+                                    <Grid VerticalAlignment="Center">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="188" SharedSizeGroup="LedgerColStarted" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="86" SharedSizeGroup="LedgerColStatus" />
-                                            <ColumnDefinition Width="118" SharedSizeGroup="LedgerColActions" />
+                                            <ColumnDefinition Width="206" />
+                                            <ColumnDefinition Width="*" MinWidth="104" />
+                                            <ColumnDefinition Width="102" />
+                                            <ColumnDefinition Width="124" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="STARTED" Style="{StaticResource MicroHeaderStyle}" />
-                                        <TextBlock Grid.Column="1" Text="DURATION" Style="{StaticResource MicroHeaderStyle}" Margin="4,0,8,0" />
-                                        <TextBlock Grid.Column="2" Text="STATUS" Style="{StaticResource MicroHeaderStyle}" HorizontalAlignment="Right" />
+
+                                        <TextBlock Grid.Column="0"
+                                                   Text="STARTED"
+                                                   Style="{StaticResource MicroHeaderStyle}"
+                                                   VerticalAlignment="Center" />
+
+                                        <Grid Grid.Column="1" VerticalAlignment="Center">
+                                            <Border Width="1" Height="14" Background="#28282E" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                            <TextBlock Text="DURATION"
+                                                       Style="{StaticResource MicroHeaderStyle}"
+                                                       Margin="8,0,6,0"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Grid.Column="2" VerticalAlignment="Center">
+                                            <Border Width="1" Height="14" Background="#28282E" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                            <TextBlock Text="STATUS"
+                                                       Style="{StaticResource MicroHeaderStyle}"
+                                                       HorizontalAlignment="Left"
+                                                       Margin="8,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Grid.Column="3" VerticalAlignment="Center">
+                                            <Border Width="1" Height="14" Background="#28282E" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                            <TextBlock Text="ACTIONS"
+                                                       Style="{StaticResource MicroHeaderStyle}"
+                                                       HorizontalAlignment="Left"
+                                                       Margin="8,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
                                     </Grid>
-                                    <Border Height="1" Background="{StaticResource BorderSubtleBrush}" />
-                                </StackPanel>
+                                </Border>
 
                                 <Grid Grid.Row="1">
                                     <StackPanel VerticalAlignment="Top">
@@ -752,7 +963,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Border x:Name="SessionRowBorder"
-                                                            Padding="12,7,10,7"
+                                                            Padding="10,7,10,7"
                                                             BorderBrush="#1F1F1C"
                                                             BorderThickness="0,0,0,1">
                                                         <Border.Style>
@@ -768,46 +979,46 @@
                                                         <StackPanel>
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="188" SharedSizeGroup="LedgerColStarted" />
-                                                                    <ColumnDefinition Width="*" />
-                                                                    <ColumnDefinition Width="86" SharedSizeGroup="LedgerColStatus" />
-                                                                    <ColumnDefinition Width="118" SharedSizeGroup="LedgerColActions" />
+                                                                    <ColumnDefinition Width="206" />
+                                                                    <ColumnDefinition Width="*" MinWidth="104" />
+                                                                    <ColumnDefinition Width="102" />
+                                                                    <ColumnDefinition Width="124" />
                                                                 </Grid.ColumnDefinitions>
 
-                                                                <StackPanel Grid.Column="0"
-                                                                            Orientation="Horizontal"
-                                                                            VerticalAlignment="Center">
-                                                                    <TextBlock Text="{Binding StartedDateText}"
-                                                                               FontFamily="{StaticResource FontMono}"
-                                                                               FontSize="11.5"
-                                                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                                                               VerticalAlignment="Center" />
-                                                                    <TextBlock Text="{Binding StartedTimeRangeText}"
-                                                                               FontFamily="{StaticResource FontMono}"
-                                                                               FontSize="11"
-                                                                               Foreground="{StaticResource TextMutedBrush}"
-                                                                               Margin="7,0,0,0"
-                                                                               VerticalAlignment="Center" />
-                                                                </StackPanel>
+                                                                <TextBlock Grid.Column="0"
+                                                                           FontFamily="{StaticResource FontMono}"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           VerticalAlignment="Center"
+                                                                           Margin="0,0,8,0"
+                                                                           ToolTip="{Binding StartedText}">
+                                                                    <Run Text="{Binding StartedDateText, Mode=OneWay}"
+                                                                         FontSize="11"
+                                                                         Foreground="{StaticResource TextSecondaryBrush}" /><Run Text=" " FontSize="10" /><Run Text="{Binding StartedTimeRangeText, Mode=OneWay}"
+                                                                         FontSize="10.5"
+                                                                         Foreground="{StaticResource TextMutedBrush}" />
+                                                                </TextBlock>
 
-                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0">
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,8,0">
                                                                     <TextBlock Text="{Binding DurationText}"
                                                                                FontFamily="{StaticResource FontMono}"
                                                                                FontSize="11.5"
-                                                                               FontWeight="SemiBold" />
+                                                                               FontWeight="SemiBold"
+                                                                               TextTrimming="CharacterEllipsis" />
                                                                     <Border Height="2"
                                                                             Background="{StaticResource AccentPrimaryBrush}"
                                                                             HorizontalAlignment="Left"
+                                                                            MaxWidth="112"
                                                                             CornerRadius="1"
                                                                             Margin="0,3,0,0"
-                                                                            Width="{Binding RelativeDurationRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=78}" />
+                                                                            Width="{Binding RelativeDurationRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=88}" />
                                                                 </StackPanel>
 
                                                                 <Border Grid.Column="2"
-                                                                        HorizontalAlignment="Right"
+                                                                        HorizontalAlignment="Left"
                                                                         VerticalAlignment="Center"
+                                                                        Margin="8,0,4,0"
                                                                         CornerRadius="2"
-                                                                        Padding="6,1"
+                                                                        Padding="5,1"
                                                                         BorderThickness="1">
                                                                     <Border.Style>
                                                                         <Style TargetType="Border">
@@ -866,56 +1077,9 @@
 
                                                                 <StackPanel Grid.Column="3"
                                                                             Orientation="Horizontal"
-                                                                            HorizontalAlignment="Right"
-                                                                            VerticalAlignment="Center">
-                                                                    <Button Content="+ Note"
-                                                                            Click="AddOrEditSessionNote_Click"
-                                                                            Visibility="{Binding ShowAddNoteTrigger, Converter={StaticResource BoolToVis}}"
-                                                                            ToolTip="Add a quick note"
+                                                                            HorizontalAlignment="Left"
                                                                             VerticalAlignment="Center"
-                                                                            Height="20"
-                                                                            Padding="5,0"
-                                                                            Margin="0,0,4,0"
-                                                                            FontFamily="{StaticResource FontMono}"
-                                                                            FontSize="9.5"
-                                                                            Cursor="Hand"
-                                                                            FocusVisualStyle="{x:Null}">
-                                                                        <Button.Style>
-                                                                            <Style TargetType="Button">
-                                                                                <Setter Property="Opacity" Value="0" />
-                                                                                <Setter Property="IsHitTestVisible" Value="False" />
-                                                                                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
-                                                                                <Setter Property="Template">
-                                                                                    <Setter.Value>
-                                                                                        <ControlTemplate TargetType="Button">
-                                                                                            <Border x:Name="Bd"
-                                                                                                    Background="Transparent"
-                                                                                                    BorderBrush="Transparent"
-                                                                                                    BorderThickness="1"
-                                                                                                    CornerRadius="3"
-                                                                                                    Padding="{TemplateBinding Padding}">
-                                                                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                                                            </Border>
-                                                                                            <ControlTemplate.Triggers>
-                                                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
-                                                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#55E09F3E" />
-                                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                                                                                </Trigger>
-                                                                                            </ControlTemplate.Triggers>
-                                                                                        </ControlTemplate>
-                                                                                    </Setter.Value>
-                                                                                </Setter>
-                                                                                <Style.Triggers>
-                                                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=SessionRowBorder}" Value="True">
-                                                                                        <Setter Property="Opacity" Value="1" />
-                                                                                        <Setter Property="IsHitTestVisible" Value="True" />
-                                                                                    </DataTrigger>
-                                                                                </Style.Triggers>
-                                                                            </Style>
-                                                                        </Button.Style>
-                                                                    </Button>
-
+                                                                            Margin="8,0,0,0">
                                                                     <Button Click="ViewSessionScreenshots_Click"
                                                                             Visibility="{Binding HasScreenshots, Converter={StaticResource BoolToVis}}"
                                                                             ToolTip="{Binding ScreenshotBadgeToolTip}"
@@ -973,6 +1137,7 @@
                                                                             VerticalAlignment="Center"
                                                                             Width="22"
                                                                             Height="20"
+                                                                            Margin="0,0,4,0"
                                                                             FontSize="13"
                                                                             Cursor="Hand"
                                                                             FocusVisualStyle="{x:Null}">
@@ -1020,6 +1185,53 @@
                                                                                           Click="DeleteSession_Click" />
                                                                             </ContextMenu>
                                                                         </Button.ContextMenu>
+                                                                    </Button>
+
+                                                                    <Button Content="+ Note"
+                                                                            Click="AddOrEditSessionNote_Click"
+                                                                            Visibility="{Binding ShowAddNoteTrigger, Converter={StaticResource BoolToVis}}"
+                                                                            ToolTip="Add a quick note"
+                                                                            VerticalAlignment="Center"
+                                                                            Height="20"
+                                                                            Padding="5,0"
+                                                                            FontFamily="{StaticResource FontMono}"
+                                                                            FontSize="9.5"
+                                                                            Cursor="Hand"
+                                                                            FocusVisualStyle="{x:Null}">
+                                                                        <Button.Style>
+                                                                            <Style TargetType="Button">
+                                                                                <Setter Property="Opacity" Value="0" />
+                                                                                <Setter Property="IsHitTestVisible" Value="False" />
+                                                                                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                                                                <Setter Property="Template">
+                                                                                    <Setter.Value>
+                                                                                        <ControlTemplate TargetType="Button">
+                                                                                            <Border x:Name="Bd"
+                                                                                                    Background="Transparent"
+                                                                                                    BorderBrush="Transparent"
+                                                                                                    BorderThickness="1"
+                                                                                                    CornerRadius="3"
+                                                                                                    Padding="{TemplateBinding Padding}">
+                                                                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                                            </Border>
+                                                                                            <ControlTemplate.Triggers>
+                                                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#55E09F3E" />
+                                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                                                </Trigger>
+                                                                                            </ControlTemplate.Triggers>
+                                                                                        </ControlTemplate>
+                                                                                    </Setter.Value>
+                                                                                </Setter>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=SessionRowBorder}" Value="True">
+                                                                                        <Setter Property="Opacity" Value="1" />
+                                                                                        <Setter Property="IsHitTestVisible" Value="True" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Button.Style>
                                                                     </Button>
                                                                 </StackPanel>
                                                             </Grid>
@@ -1076,12 +1288,14 @@
                                                 Padding="8,6" />
                                     </StackPanel>
 
-                                    <TextBlock Text="No sessions recorded yet"
+                                    <TextBlock Text="No recorded sessions yet — play this game or click + Log Session"
                                                Foreground="{StaticResource TextMutedBrush}"
                                                FontSize="12"
+                                               TextWrapping="Wrap"
+                                               TextAlignment="Center"
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Center"
-                                               Margin="12,26"
+                                               Margin="14,18"
                                                Visibility="{Binding ShowEmptySessionsMessage, Converter={StaticResource BoolToVis}}" />
 
                                     <StackPanel HorizontalAlignment="Center"
@@ -1110,7 +1324,7 @@
                         <DockPanel Margin="0,0,0,10">
                             <TextBlock x:Name="DossierSavedIndicator"
                                        DockPanel.Dock="Right"
-                                       Text="Saved"
+                                       Text="Auto-saved"
                                        FontFamily="{StaticResource FontMono}"
                                        FontSize="10"
                                        Foreground="{StaticResource SignalLiveBrush}"
@@ -1122,12 +1336,744 @@
                                        VerticalAlignment="Center" />
                         </DockPanel>
 
-                        <Border Background="{StaticResource BgSurfaceBrush}"
-                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                        <!-- 1. VERDICT CARD (TOP) -->
+                        <Border Background="#131315"
+                                BorderBrush="#242428"
                                 BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="12,10"
-                                Margin="0,0,0,14">
+                                CornerRadius="8"
+                                Padding="14,12"
+                                Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="VERDICT"
+                                           Style="{StaticResource MicroHeaderStyle}"
+                                           Margin="0,0,0,9" />
+
+                                <ComboBox ItemsSource="{Binding StatusOptions}"
+                                          SelectedItem="{Binding EditStatus}"
+                                          HorizontalAlignment="Stretch"
+                                          Padding="9,6">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Grid Width="13" Height="13" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <!-- Completed 4-point star -->
+                                                    <Path Data="M 6.5,1 L 8.0,5.0 L 12.0,6.5 L 8.0,8.0 L 6.5,12.0 L 5.0,8.0 L 1.0,6.5 L 5.0,5.0 Z"
+                                                          Fill="#D4A048"
+                                                          Stretch="Uniform"
+                                                          Width="11"
+                                                          Height="11">
+                                                        <Path.Style>
+                                                            <Style TargetType="Path">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding}" Value="{x:Static core:GameStatus.Completed}">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Path.Style>
+                                                    </Path>
+                                                    <!-- Endless infinity -->
+                                                    <Path Data="M 3.6,6.5 C 2.1,6.5 1.1,5.4 1.1,4.0 C 1.1,2.6 2.1,1.5 3.6,1.5 C 5.4,1.5 6.6,6.5 8.4,6.5 C 9.9,6.5 10.9,5.4 10.9,4.0 C 10.9,2.6 9.9,1.5 8.4,1.5 C 6.6,1.5 5.4,6.5 3.6,6.5 Z"
+                                                          Stroke="#5FA696"
+                                                          StrokeThickness="1.3"
+                                                          StrokeLineJoin="Round"
+                                                          Stretch="Uniform"
+                                                          Width="12"
+                                                          Height="8">
+                                                        <Path.Style>
+                                                            <Style TargetType="Path">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding}" Value="{x:Static core:GameStatus.Endless}">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Path.Style>
+                                                    </Path>
+                                                    <!-- On Hold dual pause bars -->
+                                                    <Path Data="M 3.5,2 L 3.5,10 M 8.5,2 L 8.5,10"
+                                                          Stroke="#8A8A94"
+                                                          StrokeThickness="1.8"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round"
+                                                          Stretch="Uniform"
+                                                          Width="10"
+                                                          Height="10">
+                                                        <Path.Style>
+                                                            <Style TargetType="Path">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding}" Value="{x:Static core:GameStatus.OnHold}">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Path.Style>
+                                                    </Path>
+                                                    <!-- Playing micro play triangle ▸ -->
+                                                    <Path Data="M 2.5,1.8 L 9.5,6.0 L 2.5,10.2 Z"
+                                                          Fill="#4ADE80"
+                                                          Opacity="0.80"
+                                                          Stretch="Uniform"
+                                                          Width="8.5"
+                                                          Height="9.5"
+                                                          SnapsToDevicePixels="True">
+                                                        <Path.Style>
+                                                            <Style TargetType="Path">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding}" Value="{x:Static core:GameStatus.Playing}">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Path.Style>
+                                                    </Path>
+                                                    <!-- None muted dash -->
+                                                    <Path Data="M 2.5,6.5 L 10.5,6.5"
+                                                          Stroke="#5C5B57"
+                                                          StrokeThickness="1.3"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round">
+                                                        <Path.Style>
+                                                            <Style TargetType="Path">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding}" Value="{x:Static core:GameStatus.None}">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Path.Style>
+                                                    </Path>
+                                                </Grid>
+                                                <TextBlock FontSize="12" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="{Binding}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding}" Value="{x:Static core:GameStatus.OnHold}">
+                                                                    <Setter Property="Text" Value="On Hold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+
+                                <!-- Inline Editable Completion Date (Completed status only, including cleared null state) -->
+                                <Grid Margin="0,7,0,0"
+                                      Visibility="{Binding IsSelectedStatusCompleted, Converter={StaticResource BoolToVis}}">
+                                    <Button x:Name="CompletedDateTrigger"
+                                            Click="CompletedDateTrigger_Click"
+                                            HorizontalAlignment="Left"
+                                            Cursor="Hand"
+                                            FocusVisualStyle="{x:Null}"
+                                            ToolTip="Click to set or clear completion date">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd"
+                                                        Background="Transparent"
+                                                        BorderBrush="Transparent"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4"
+                                                        Padding="6,3">
+                                                    <Grid>
+                                                        <StackPanel Orientation="Horizontal"
+                                                                    VerticalAlignment="Center"
+                                                                    Visibility="{Binding HasCompletedAt, Converter={StaticResource BoolToVis}}">
+                                                            <Path Data="M 1.5,5.5 L 4.4,8.4 L 10.5,2.2"
+                                                                  Stroke="#D4A048"
+                                                                  StrokeThickness="1.35"
+                                                                  StrokeStartLineCap="Round"
+                                                                  StrokeEndLineCap="Round"
+                                                                  StrokeLineJoin="Round"
+                                                                  Width="10"
+                                                                  Height="10"
+                                                                  VerticalAlignment="Center"
+                                                                  Margin="0,0,6,0" />
+                                                            <TextBlock Text="Completed "
+                                                                       FontFamily="{StaticResource FontMono}"
+                                                                       FontSize="10.5"
+                                                                       Foreground="{StaticResource TextMutedBrush}"
+                                                                       VerticalAlignment="Center" />
+                                                            <TextBlock Text="{Binding SelectedCompletedAtDateText}"
+                                                                       FontFamily="{StaticResource FontMono}"
+                                                                       FontSize="10.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                                       VerticalAlignment="Center" />
+                                                            <Path x:Name="EditCue"
+                                                                  Data="M 1,9 L 3.3,8.5 L 9,2.8 L 7.2,1 L 1.5,6.7 Z"
+                                                                  Stroke="{StaticResource AccentPrimaryBrush}"
+                                                                  StrokeThickness="1.1"
+                                                                  StrokeLineJoin="Round"
+                                                                  Width="9"
+                                                                  Height="9"
+                                                                  Margin="6,0,0,0"
+                                                                  Opacity="0.32"
+                                                                  VerticalAlignment="Center" />
+                                                        </StackPanel>
+
+                                                        <StackPanel x:Name="EmptyDateCue"
+                                                                    Orientation="Horizontal"
+                                                                    VerticalAlignment="Center"
+                                                                    Opacity="0.58"
+                                                                    Visibility="{Binding HasCompletedAt, Converter={StaticResource InverseBoolToVis}}">
+                                                            <TextBlock Text="Set completion date..."
+                                                                       FontFamily="{StaticResource FontMono}"
+                                                                       FontSize="10.5"
+                                                                       Foreground="{StaticResource TextMutedBrush}"
+                                                                       VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="#1B1B1F" />
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="#2D2D34" />
+                                                        <Setter TargetName="EditCue" Property="Opacity" Value="0.95" />
+                                                        <Setter TargetName="EmptyDateCue" Property="Opacity" Value="1.0" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+
+                                    <Popup x:Name="CompletedDatePopup"
+                                           PlacementTarget="{Binding ElementName=CompletedDateTrigger}"
+                                           Placement="Custom"
+                                           AllowsTransparency="True"
+                                           StaysOpen="False"
+                                           PopupAnimation="Fade"
+                                           PreviewKeyDown="CompletedDatePopup_PreviewKeyDown">
+                                        <Border Width="268"
+                                                Background="#151517"
+                                                BorderBrush="#2E2E35"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="13,11">
+                                            <Border.Effect>
+                                                <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.6" Color="#000000" />
+                                            </Border.Effect>
+                                            <StackPanel>
+                                                <DockPanel Margin="0,0,0,9">
+                                                    <Button DockPanel.Dock="Right"
+                                                            Content="×"
+                                                            Style="{StaticResource GhostButtonStyle}"
+                                                            FontSize="12"
+                                                            Padding="5,0"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip="Close"
+                                                            Click="CloseCompletedDatePopup_Click" />
+                                                    <TextBlock Text="COMPLETION DATE"
+                                                               Style="{StaticResource MicroHeaderStyle}"
+                                                               VerticalAlignment="Center" />
+                                                </DockPanel>
+
+                                                <Grid Margin="0,0,0,10">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="1.05*" />
+                                                        <ColumnDefinition Width="6" />
+                                                        <ColumnDefinition Width="1.2*" />
+                                                        <ColumnDefinition Width="6" />
+                                                        <ColumnDefinition Width="0.78*" />
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <ComboBox x:Name="CompletedYearCombo"
+                                                              Grid.Column="0"
+                                                              Style="{StaticResource CompactChronographComboBoxStyle}"
+                                                              ToolTip="Year (YYYY)"
+                                                              SelectionChanged="CompletedDatePart_SelectionChanged" />
+                                                    <ComboBox x:Name="CompletedMonthCombo"
+                                                              Grid.Column="2"
+                                                              Style="{StaticResource CompactChronographComboBoxStyle}"
+                                                              DisplayMemberPath="Label"
+                                                              ToolTip="Month (MM)"
+                                                              SelectionChanged="CompletedDatePart_SelectionChanged" />
+                                                    <ComboBox x:Name="CompletedDayCombo"
+                                                              Grid.Column="4"
+                                                              Style="{StaticResource CompactChronographComboBoxStyle}"
+                                                              DisplayMemberPath="Label"
+                                                              ToolTip="Day (DD)"
+                                                              SelectionChanged="CompletedDatePart_SelectionChanged" />
+                                                </Grid>
+
+                                                <Border Height="1" Background="#222226" Margin="0,0,0,8" />
+
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right"
+                                                            Content="Clear"
+                                                            Style="{StaticResource GhostButtonStyle}"
+                                                            Foreground="#C27B7B"
+                                                            FontFamily="{StaticResource FontMono}"
+                                                            FontSize="10.5"
+                                                            Padding="7,3"
+                                                            ToolTip="Clear completion date (keep Completed status)"
+                                                            Click="CompletedDateClear_Click" />
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="Today"
+                                                                Style="{StaticResource GhostButtonStyle}"
+                                                                Foreground="{StaticResource AccentPrimaryBrush}"
+                                                                FontFamily="{StaticResource FontMono}"
+                                                                FontSize="10.5"
+                                                                Padding="7,3"
+                                                                Margin="0,0,4,0"
+                                                                ToolTip="Set to today's date"
+                                                                Click="CompletedDateToday_Click" />
+                                                        <Button Content="Last Session"
+                                                                Style="{StaticResource GhostButtonStyle}"
+                                                                Foreground="{StaticResource TextSecondaryBrush}"
+                                                                FontFamily="{StaticResource FontMono}"
+                                                                FontSize="10.5"
+                                                                Padding="7,3"
+                                                                IsEnabled="{Binding HasLatestRecordedSession}"
+                                                                ToolTip="{Binding LastSessionCompletionDateToolTip}"
+                                                                ToolTipService.ShowOnDisabled="True"
+                                                                Click="CompletedDateLastSession_Click" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
+                                </Grid>
+
+                                <!-- Chronograph Precision Rating Scrubber -->
+                                <DockPanel Margin="0,12,0,6">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="RatingGaugeScoreText"
+                                                   Text="—"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="14.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   VerticalAlignment="Bottom" />
+                                        <TextBlock Text=" / 10"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="10.5"
+                                                   Foreground="#6E6D68"
+                                                   VerticalAlignment="Bottom"
+                                                   Margin="0,0,0,1" />
+                                        <Button x:Name="RatingClearButton"
+                                                Content="×"
+                                                Click="RatingClearButton_Click"
+                                                Visibility="Collapsed"
+                                                ToolTip="Clear rating"
+                                                Width="18"
+                                                Height="18"
+                                                Margin="6,0,0,0"
+                                                VerticalAlignment="Center"
+                                                FontFamily="{StaticResource FontMono}"
+                                                FontSize="12"
+                                                Cursor="Hand"
+                                                FocusVisualStyle="{x:Null}">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd"
+                                                            Background="Transparent"
+                                                            BorderBrush="Transparent"
+                                                            BorderThickness="1"
+                                                            CornerRadius="3">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="Background" Value="#24242A" />
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="#363640" />
+                                                            <Setter Property="Foreground" Value="#F2F2F5" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            <Button.Foreground>
+                                                <SolidColorBrush Color="#7A7A84" />
+                                            </Button.Foreground>
+                                        </Button>
+                                    </StackPanel>
+                                    <TextBlock Text="RATING"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="9.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <Border Background="#0F0F11"
+                                        BorderBrush="#222226"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,9,10,6"
+                                        ToolTip="Click or drag to rate (0.5–10) • Scroll wheel for ±0.5"
+                                        PreviewMouseWheel="RatingScrubber_PreviewMouseWheel"
+                                        MouseLeave="RatingScrubber_MouseLeave">
+                                    <StackPanel>
+                                        <Grid x:Name="RatingScrubberTrackArea"
+                                              Height="18"
+                                              Background="Transparent"
+                                              Cursor="Hand"
+                                              MouseLeftButtonDown="RatingScrubberTrack_MouseLeftButtonDown"
+                                              MouseMove="RatingScrubberTrack_MouseMove"
+                                              MouseLeftButtonUp="RatingScrubberTrack_MouseLeftButtonUp"
+                                              LostMouseCapture="RatingScrubberTrack_LostMouseCapture"
+                                              SizeChanged="RatingScrubberTrack_SizeChanged">
+                                            <Border x:Name="RatingScrubberTrack"
+                                                    Height="10"
+                                                    CornerRadius="5"
+                                                    Background="#121215"
+                                                    BorderBrush="#26262C"
+                                                    BorderThickness="1"
+                                                    VerticalAlignment="Center"
+                                                    ClipToBounds="True">
+                                                <Border x:Name="RatingScrubberFill"
+                                                        HorizontalAlignment="Left"
+                                                        Width="0"
+                                                        CornerRadius="4,0,0,4">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                                            <GradientStop Color="#B87A24" Offset="0.0" />
+                                                            <GradientStop Color="#E5A93C" Offset="0.72" />
+                                                            <GradientStop Color="#F3C45E" Offset="1.0" />
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                </Border>
+                                            </Border>
+
+                                            <Canvas x:Name="RatingScrubberNeedleCanvas" IsHitTestVisible="False">
+                                                <Border x:Name="RatingScrubberNeedle"
+                                                        Width="3"
+                                                        Height="16"
+                                                        Canvas.Top="1"
+                                                        CornerRadius="1.5"
+                                                        Background="#F5F5F7"
+                                                        Visibility="Collapsed" />
+                                            </Canvas>
+                                        </Grid>
+
+                                        <Canvas x:Name="RatingScrubberScaleCanvas"
+                                                Height="17"
+                                                Margin="0,3,0,0"
+                                                IsHitTestVisible="False" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 2. TAGS CARD -->
+                        <Border x:Name="TagsCardBorder"
+                                Background="#131315"
+                                BorderBrush="#242428"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,12"
+                                Margin="0,0,0,10">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right"
+                                            Content="{Binding TagSuggestToggleText}"
+                                            Command="{Binding ToggleTagSuggestionsCommand}"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            FontFamily="{StaticResource FontMono}"
+                                            FontSize="10"
+                                            Foreground="{StaticResource TextMutedBrush}"
+                                            Padding="5,1"
+                                            VerticalAlignment="Center"
+                                            ToolTip="Toggle tag suggestions from your library"
+                                            Visibility="{Binding HasSuggestedTags, Converter={StaticResource BoolToVis}}" />
+                                    <TextBlock Text="TAGS"
+                                               Style="{StaticResource MicroHeaderStyle}"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <ItemsControl ItemsSource="{Binding SelectedGameTags}"
+                                              Visibility="{Binding HasSelectedGameTags, Converter={StaticResource BoolToVis}}"
+                                              Margin="0,0,0,5">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#1B1B1F"
+                                                    BorderBrush="#2C2C33"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4"
+                                                    Margin="0,0,6,6">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="{Binding}"
+                                                            Command="{Binding DataContext.FilterByTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip="Click to filter library by this tag"
+                                                            FontFamily="{StaticResource FontMono}"
+                                                            FontSize="10.5"
+                                                            Cursor="Hand"
+                                                            FocusVisualStyle="{x:Null}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border Background="Transparent" Padding="7,2.5,4,2.5">
+                                                                    <ContentPresenter VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                        <Button.Style>
+                                                            <Style TargetType="Button">
+                                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button Content="×"
+                                                            Command="{Binding DataContext.RemoveTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip="Remove tag"
+                                                            FontSize="12"
+                                                            Cursor="Hand"
+                                                            FocusVisualStyle="{x:Null}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="XBd" Background="Transparent" CornerRadius="0,3,3,0" Padding="4,1,6,2">
+                                                                    <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="XBd" Property="Background" Value="#2AE05252" />
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                        <Button.Style>
+                                                            <Style TargetType="Button">
+                                                                <Setter Property="Foreground" Value="#6F6E6A" />
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="Foreground" Value="#F38B8B" />
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Grid Grid.Column="0">
+                                        <TextBox x:Name="TagInputBox"
+                                                 Text="{Binding NewTagInput, UpdateSourceTrigger=PropertyChanged}"
+                                                 PreviewKeyDown="TagInputBox_PreviewKeyDown"
+                                                 GotKeyboardFocus="TagInputBox_GotKeyboardFocus"
+                                                 LostKeyboardFocus="TagInputBox_LostKeyboardFocus"
+                                                 LostFocus="TagInputBox_LostFocus"
+                                                 Padding="8,5"
+                                                 FontSize="12" />
+                                        <TextBlock Text="Add a tag and press Enter..."
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   FontSize="11.5"
+                                                   Margin="9,0,8,0"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding NewTagInput}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+
+                                    <Button Grid.Column="1"
+                                            Content="+"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding AddTagCommand}"
+                                            FontFamily="{StaticResource FontMono}"
+                                            FontSize="12.5"
+                                            FontWeight="Bold"
+                                            Padding="9,4"
+                                            Margin="6,0,0,0"
+                                            ToolTip="Add tag" />
+                                </Grid>
+
+                                <!-- Contextual Quick Add Suggestions (collapsed by default) -->
+                                <StackPanel Visibility="{Binding ShowTagSuggestions, Converter={StaticResource BoolToVis}}"
+                                            Margin="0,9,0,0">
+                                    <TextBlock Text="Quick add"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="9.5"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               Margin="0,0,0,5" />
+                                    <ItemsControl ItemsSource="{Binding SuggestedTags}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button PreviewMouseLeftButtonDown="SuggestedTag_PreviewMouseLeftButtonDown"
+                                                        Command="{Binding DataContext.AddSuggestedTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="Add tag from your library"
+                                                        FontFamily="{StaticResource FontMono}"
+                                                        FontSize="10"
+                                                        Cursor="Hand"
+                                                        FocusVisualStyle="{x:Null}"
+                                                        Margin="0,0,5,5">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="Bd"
+                                                                    Background="#161619"
+                                                                    BorderBrush="#27272D"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="3"
+                                                                    Padding="6,2">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="+ " Foreground="{StaticResource TextMutedBrush}" />
+                                                                    <TextBlock Text="{Binding}" Foreground="{TemplateBinding Foreground}" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    <Button.Foreground>
+                                                        <SolidColorBrush Color="#8F8C84" />
+                                                    </Button.Foreground>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 3. EDITORIAL FIELD NOTES CARD -->
+                        <Border x:Name="FieldNotesCard"
+                                Background="#131315"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Margin="0,0,0,10"
+                                ClipToBounds="True">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="BorderBrush" Value="#242428" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                            <Setter Property="BorderBrush" Value="#34343B" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Grid>
+                                <!-- Crisp 2px amber left accent stripe on focus -->
+                                <Border Width="2"
+                                        HorizontalAlignment="Left"
+                                        Background="{StaticResource AccentPrimaryBrush}">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Opacity" Value="0" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=FieldNotesCard}" Value="True">
+                                                    <Setter Property="Opacity" Value="1" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
+
+                                <StackPanel Margin="14,11,14,11">
+                                    <DockPanel Margin="0,0,0,7">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding FieldNotesWordCountText}"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="10"
+                                                   Foreground="#6E6D68"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="FIELD NOTES"
+                                                   Style="{StaticResource MicroHeaderStyle}"
+                                                   VerticalAlignment="Center" />
+                                    </DockPanel>
+
+                                    <Grid>
+                                        <TextBox x:Name="FieldNotesBox"
+                                                 Text="{Binding EditNotes, UpdateSourceTrigger=PropertyChanged}"
+                                                 LostFocus="DossierTextField_LostFocus"
+                                                 AcceptsReturn="True"
+                                                 TextWrapping="Wrap"
+                                                 VerticalContentAlignment="Top"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 Foreground="{StaticResource TextPrimaryBrush}"
+                                                 CaretBrush="{StaticResource AccentPrimaryBrush}"
+                                                 SelectionBrush="#E0A84B"
+                                                 SelectionOpacity="0.45"
+                                                 FontSize="12.5"
+                                                 MinHeight="104"
+                                                 MaxHeight="240"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Padding="0">
+                                            <TextBox.Template>
+                                                <ControlTemplate TargetType="TextBox">
+                                                    <ScrollViewer x:Name="PART_ContentHost"
+                                                                  Background="Transparent"
+                                                                  Margin="0"
+                                                                  Padding="0" />
+                                                </ControlTemplate>
+                                            </TextBox.Template>
+                                        </TextBox>
+                                        <TextBlock Text="Write final thoughts, memorable bosses, or replay notes..."
+                                                   FontSize="12"
+                                                   Foreground="#5E5D59"
+                                                   TextWrapping="Wrap"
+                                                   IsHitTestVisible="False"
+                                                   Margin="1,1,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding EditNotes}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- 4. COMPACT & HONEST TRACKING & STORAGE CARD (BOTTOM) -->
+                        <Border Background="#131315"
+                                BorderBrush="#242428"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,12"
+                                Margin="0,0,0,4">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,8">
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -1172,50 +2118,86 @@
                                            FontSize="11.5"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource TextPrimaryBrush}"
+                                           Margin="0,0,0,2"
                                            Visibility="{Binding IsEmulatorRule, Converter={StaticResource BoolToVis}}" />
 
-                                <TextBlock Text="{Binding RuleExePath}"
-                                           FontFamily="{StaticResource FontMono}"
-                                           TextWrapping="Wrap"
-                                           Cursor="Hand"
-                                           ToolTip="Click to copy path"
-                                           MouseLeftButtonUp="CopyExePath_Click"
-                                           Visibility="{Binding HasExePath, Converter={StaticResource BoolToVis}}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="FontSize" Value="11.5" />
-                                            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-                                            <Setter Property="Margin" Value="0" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsEmulatorRule}" Value="True">
-                                                    <Setter Property="FontSize" Value="11" />
-                                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
-                                                    <Setter Property="Margin" Value="0,3,0,0" />
-                                                </DataTrigger>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                                    <Setter Property="TextDecorations" Value="Underline" />
-                                                </Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                                <!-- Smart Single-Line Middle-Truncated Path + Copy Icon -->
+                                <DockPanel Visibility="{Binding HasExePath, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                        <TextBlock x:Name="PathCopiedFeedback"
+                                                   Text="Copied"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="9.5"
+                                                   Foreground="{StaticResource SignalLiveBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,5,0"
+                                                   Opacity="0"
+                                                   IsHitTestVisible="False" />
+                                        <Button Click="CopyPathButton_Click"
+                                                ToolTip="Copy full path"
+                                                Width="22"
+                                                Height="22"
+                                                Cursor="Hand"
+                                                FocusVisualStyle="{x:Null}">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd"
+                                                            Background="Transparent"
+                                                            BorderBrush="Transparent"
+                                                            BorderThickness="1"
+                                                            CornerRadius="4">
+                                                        <Path Data="M 4.5,3.5 L 10.5,3.5 L 10.5,10.5 L 4.5,10.5 Z M 2.5,8.5 L 2.5,1.5 L 8.5,1.5"
+                                                              Stroke="{TemplateBinding Foreground}"
+                                                              StrokeThickness="1.15"
+                                                              StrokeLineJoin="Round"
+                                                              Width="12"
+                                                              Height="12"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="Background" Value="#1E1E23" />
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="#2E2E35" />
+                                                            <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            <Button.Foreground>
+                                                <SolidColorBrush Color="#82817B" />
+                                            </Button.Foreground>
+                                        </Button>
+                                    </StackPanel>
+
+                                    <TextBlock FontFamily="{StaticResource FontMono}"
+                                               FontSize="11.5"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"
+                                               Cursor="Hand"
+                                               ToolTip="{Binding RuleExePath}"
+                                               MouseLeftButtonUp="CopyExePath_Click">
+                                        <Run Text="{Binding RuleParentDirectoryDisplay, Mode=OneWay}" Foreground="#72716B" /><Run Text="{Binding RuleExecutableFileNameDisplay, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" FontWeight="SemiBold" />
+                                    </TextBlock>
+                                </DockPanel>
 
                                 <TextBlock Text="{Binding RuleTitleRegex}"
                                            FontFamily="{StaticResource FontMono}"
-                                           FontSize="11.5"
+                                           FontSize="11"
                                            Foreground="{StaticResource AccentPrimaryBrush}"
                                            TextWrapping="Wrap"
                                            Margin="0,5,0,0"
                                            Visibility="{Binding IsEmulatorRule, Converter={StaticResource BoolToVis}}" />
 
-                                <Border Height="1" Background="{StaticResource BorderSubtleBrush}" Margin="0,9,0,8" />
+                                <Border Height="1" Background="#222226" Margin="0,9,0,8" />
 
                                 <DockPanel Margin="0,0,0,7">
                                     <Button DockPanel.Dock="Right"
                                             Content="{Binding ToggleTrackingButtonText}"
                                             Style="{StaticResource GhostButtonStyle}"
                                             Command="{Binding ToggleTrackingPausedCommand}"
+                                            ToolTip="{Binding ToggleTrackingToolTip}"
+                                            ToolTipService.ShowOnDisabled="True"
                                             Padding="7,2"
                                             FontSize="11">
                                         <Button.Foreground>
@@ -1231,7 +2213,7 @@
                                                 <Style TargetType="TextBlock">
                                                     <Setter Property="Foreground" Value="{StaticResource SignalLiveBrush}" />
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsSelectedTrackingPaused}" Value="True">
+                                                        <DataTrigger Binding="{Binding IsSelectedTrackingMuted}" Value="True">
                                                             <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
@@ -1261,6 +2243,8 @@
                                             Style="{StaticResource GhostButtonStyle}"
                                             Foreground="{StaticResource AccentPrimaryBrush}"
                                             Command="{Binding CalculateFolderSizeCommand}"
+                                            ToolTip="{Binding CalculateFolderSizeToolTip}"
+                                            ToolTipService.ShowOnDisabled="True"
                                             Padding="7,2"
                                             FontSize="11" />
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1268,10 +2252,20 @@
                                         <TextBlock Text="{Binding FolderSizeText}"
                                                    ToolTip="{Binding FolderSizeTooltip}"
                                                    FontFamily="{StaticResource FontMono}"
-                                                   FontSize="11.5"
-                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontSize="11"
                                                    TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center" />
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CanOpenInstallFolder}" Value="False">
+                                                            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </DockPanel>
 
@@ -1302,6 +2296,44 @@
                                     </DockPanel>
                                 </Border>
 
+                                <Border Background="#16171A"
+                                        BorderBrush="#292C33"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Padding="8,6"
+                                        Margin="0,9,0,0"
+                                        ToolTip="{Binding BrokenRuleTooltip}"
+                                        Visibility="{Binding IsSelectedRulePathArchived, Converter={StaticResource BoolToVis}}">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right"
+                                                Content="Relocate..."
+                                                Style="{StaticResource GhostButtonStyle}"
+                                                Foreground="#8E9099"
+                                                FontSize="11"
+                                                Padding="7,2"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Click="RelocateFolder_Click" />
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 1.5,3.2 L 10.5,3.2 L 10.5,9.8 L 1.5,9.8 Z M 0.8,1.2 L 11.2,1.2 L 11.2,3.2 L 0.8,3.2 Z M 4.4,6.4 L 5.7,7.6 L 7.9,5.3"
+                                                  Stroke="#8E9099"
+                                                  StrokeThickness="1.15"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round"
+                                                  Width="12"
+                                                  Height="11"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,7,0" />
+                                            <TextBlock Text="Archived • Not installed on disk"
+                                                       FontSize="11"
+                                                       Foreground="#9A9B9F"
+                                                       TextWrapping="Wrap"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
                                 <Border Background="#18F59E0B"
                                         BorderBrush="#44F59E0B"
                                         BorderThickness="1"
@@ -1314,234 +2346,62 @@
                                                Foreground="{StaticResource SignalWarnBrush}"
                                                TextWrapping="Wrap" />
                                 </Border>
+
+                                <!-- Bottom Divider Row: Hide from main list Toggle Switch -->
+                                <Border Height="1" Background="#222226" Margin="0,10,0,9" />
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right"
+                                              IsChecked="{Binding EditIsHidden}"
+                                              Cursor="Hand"
+                                              VerticalAlignment="Center"
+                                              FocusVisualStyle="{x:Null}"
+                                              ToolTip="Toggle hidden visibility">
+                                        <CheckBox.Template>
+                                            <ControlTemplate TargetType="CheckBox">
+                                                <Border x:Name="Track"
+                                                        Width="32"
+                                                        Height="18"
+                                                        CornerRadius="9"
+                                                        Background="#1D1D21"
+                                                        BorderBrush="#32323A"
+                                                        BorderThickness="1"
+                                                        SnapsToDevicePixels="True">
+                                                    <Border x:Name="Thumb"
+                                                            Width="12"
+                                                            Height="12"
+                                                            CornerRadius="6"
+                                                            Background="#7C7B76"
+                                                            HorizontalAlignment="Left"
+                                                            VerticalAlignment="Center"
+                                                            Margin="2,0,0,0" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="Track" Property="Background" Value="#33E09F3E" />
+                                                        <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter TargetName="Thumb" Property="Background" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                                                        <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Track" Property="BorderBrush" Value="#55E09F3E" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </CheckBox.Template>
+                                    </CheckBox>
+
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="Hide from main list"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Style="{StaticResource InfoGlyphStyle}"
+                                                   ToolTip="Hides this game from the main library list and Overview (toggle Hidden to view it again). Automatic tracking remains active unless paused." />
+                                    </StackPanel>
+                                </DockPanel>
                             </StackPanel>
                         </Border>
-
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1.35*" />
-                                <ColumnDefinition Width="10" />
-                                <ColumnDefinition Width="0.65*" />
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Status" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding EditStatus}" HorizontalAlignment="Stretch" />
-                                <TextBlock Text="{Binding CompletedAtBadgeText}"
-                                           FontFamily="{StaticResource FontMono}"
-                                           FontSize="10.5"
-                                           Foreground="{StaticResource TextMutedBrush}"
-                                           Margin="2,4,0,0"
-                                           Visibility="{Binding HasCompletedAt, Converter={StaticResource BoolToVis}}" />
-                            </StackPanel>
-
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Rating" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{Binding RatingOptions}"
-                                          SelectedItem="{Binding EditPersonalRating}"
-                                          FontFamily="{StaticResource FontMono}"
-                                          HorizontalAlignment="Stretch"
-                                          ToolTip="Personal rating (1–10)" />
-                            </StackPanel>
-                        </Grid>
-
-                        <TextBlock Text="Tags" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
-
-                        <ItemsControl ItemsSource="{Binding SelectedGameTags}"
-                                      Visibility="{Binding HasSelectedGameTags, Converter={StaticResource BoolToVis}}"
-                                      Margin="0,0,0,4">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Background="{StaticResource BgElevatedBrush}"
-                                            BorderBrush="{StaticResource BorderDefaultBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="4"
-                                            Margin="0,0,6,6">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button Content="{Binding}"
-                                                    Command="{Binding DataContext.FilterByTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    ToolTip="Click to filter library by this tag"
-                                                    FontFamily="{StaticResource FontMono}"
-                                                    FontSize="10.5"
-                                                    Cursor="Hand"
-                                                    FocusVisualStyle="{x:Null}">
-                                                <Button.Template>
-                                                    <ControlTemplate TargetType="Button">
-                                                        <Border Background="Transparent" Padding="7,2.5,4,2.5">
-                                                            <ContentPresenter VerticalAlignment="Center" />
-                                                        </Border>
-                                                    </ControlTemplate>
-                                                </Button.Template>
-                                                <Button.Style>
-                                                    <Style TargetType="Button">
-                                                        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-                                                        <Style.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                                            </Trigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                            <Button Content="×"
-                                                    Command="{Binding DataContext.RemoveTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    ToolTip="Remove tag"
-                                                    FontSize="12"
-                                                    Cursor="Hand"
-                                                    FocusVisualStyle="{x:Null}">
-                                                <Button.Template>
-                                                    <ControlTemplate TargetType="Button">
-                                                        <Border x:Name="XBd" Background="Transparent" CornerRadius="0,3,3,0" Padding="4,1,6,2">
-                                                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
-                                                        </Border>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="XBd" Property="Background" Value="#2AE05252" />
-                                                            </Trigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Button.Template>
-                                                <Button.Style>
-                                                    <Style TargetType="Button">
-                                                        <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
-                                                        <Style.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="Foreground" Value="#F38B8B" />
-                                                            </Trigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-
-                        <Grid Margin="0,0,0,7">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <Grid Grid.Column="0">
-                                <TextBox x:Name="TagInputBox"
-                                         Text="{Binding NewTagInput, UpdateSourceTrigger=PropertyChanged}"
-                                         PreviewKeyDown="TagInputBox_PreviewKeyDown"
-                                         LostFocus="TagInputBox_LostFocus"
-                                         Padding="8,5"
-                                         FontSize="12" />
-                                <TextBlock Text="Add a tag and press Enter..."
-                                           Foreground="{StaticResource TextMutedBrush}"
-                                           FontSize="11.5"
-                                           Margin="9,0,8,0"
-                                           VerticalAlignment="Center"
-                                           IsHitTestVisible="False">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding NewTagInput}" Value="">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
-
-                            <Button Grid.Column="1"
-                                    Content="+"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    Command="{Binding AddTagCommand}"
-                                    FontFamily="{StaticResource FontMono}"
-                                    FontSize="12.5"
-                                    FontWeight="Bold"
-                                    Padding="9,4"
-                                    Margin="6,0,0,0"
-                                    ToolTip="Add tag" />
-                        </Grid>
-
-                        <StackPanel Visibility="{Binding HasSuggestedTags, Converter={StaticResource BoolToVis}}"
-                                    Margin="0,0,0,10">
-                            <TextBlock Text="Quick add:"
-                                       FontSize="10.5"
-                                       Foreground="{StaticResource TextMutedBrush}"
-                                       Margin="0,0,0,5" />
-                            <ItemsControl ItemsSource="{Binding SuggestedTags}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Command="{Binding DataContext.AddSuggestedTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
-                                                ToolTip="Add tag from your library"
-                                                FontFamily="{StaticResource FontMono}"
-                                                FontSize="10"
-                                                Cursor="Hand"
-                                                FocusVisualStyle="{x:Null}"
-                                                Margin="0,0,5,5">
-                                            <Button.Template>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border x:Name="Bd"
-                                                            Background="Transparent"
-                                                            BorderBrush="{StaticResource BorderSubtleBrush}"
-                                                            BorderThickness="1"
-                                                            CornerRadius="3"
-                                                            Padding="6,2">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="+ " Foreground="{StaticResource TextMutedBrush}" />
-                                                            <TextBlock Text="{Binding}" Foreground="{TemplateBinding Foreground}" />
-                                                        </StackPanel>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
-                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
-                                                            <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Button.Template>
-                                            <Button.Foreground>
-                                                <SolidColorBrush Color="#8F8C84" />
-                                            </Button.Foreground>
-                                        </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,14">
-                            <CheckBox Content="Hide from main list"
-                                      IsChecked="{Binding EditIsHidden}"
-                                      FontSize="12"
-                                      Foreground="{StaticResource TextSecondaryBrush}"
-                                      VerticalAlignment="Center" />
-                            <TextBlock Style="{StaticResource InfoGlyphStyle}"
-                                       ToolTip="Hides this game from the main library list and Overview (toggle Hidden to view it again). Automatic tracking remains active unless paused." />
-                        </StackPanel>
-
-                        <TextBlock Text="Notes" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
-                        <TextBox Text="{Binding EditNotes, UpdateSourceTrigger=PropertyChanged}"
-                                 LostFocus="DossierTextField_LostFocus"
-                                 AcceptsReturn="True"
-                                 TextWrapping="Wrap"
-                                 VerticalContentAlignment="Top"
-                                 VerticalScrollBarVisibility="Auto"
-                                 MinHeight="130"
-                                 MaxHeight="260"
-                                 Margin="0,0,0,4" />
                     </StackPanel>
                 </Grid>
             </StackPanel>

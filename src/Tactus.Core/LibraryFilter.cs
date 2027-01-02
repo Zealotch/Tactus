@@ -201,11 +201,16 @@ public static class LibraryFilter
         return false;
     }
 
-    public static bool IsExecutableTrackedByRules(string? exePath, IReadOnlyList<GameRule> existingRules)
+    public static bool IsExecutableTrackedByRules(
+        string? exePath,
+        IReadOnlyList<GameRule> existingRules,
+        bool driveLetterFallback = false)
     {
         var normalizedExe = PathNormalizer.NormalizeExePath(exePath);
         if (normalizedExe is null || existingRules.Count == 0)
             return false;
+
+        var candidateRel = driveLetterFallback ? PathNormalizer.StripDriveLetter(normalizedExe) : null;
 
         foreach (var rule in existingRules)
         {
@@ -217,13 +222,35 @@ public static class LibraryFilter
                     var prefix = folder.EndsWith('\\') ? folder : folder + '\\';
                     if (normalizedExe.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                         return true;
+
+                    if (candidateRel is not null)
+                    {
+                        var relPrefix = PathNormalizer.StripDriveLetter(prefix);
+                        if (relPrefix is not null)
+                        {
+                            if (!relPrefix.EndsWith('\\'))
+                                relPrefix += '\\';
+                            if (candidateRel.StartsWith(relPrefix, StringComparison.OrdinalIgnoreCase))
+                                return true;
+                        }
+                    }
                 }
             }
             else if (rule.TitleRegex is null && !string.IsNullOrWhiteSpace(rule.ExePath))
             {
                 var ruleExe = PathNormalizer.NormalizeExePath(rule.ExePath);
-                if (ruleExe is not null && string.Equals(normalizedExe, ruleExe, StringComparison.OrdinalIgnoreCase))
-                    return true;
+                if (ruleExe is not null)
+                {
+                    if (string.Equals(normalizedExe, ruleExe, StringComparison.OrdinalIgnoreCase))
+                        return true;
+
+                    if (candidateRel is not null)
+                    {
+                        var ruleRel = PathNormalizer.StripDriveLetter(ruleExe);
+                        if (ruleRel is not null && string.Equals(candidateRel, ruleRel, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                }
             }
         }
 
@@ -232,12 +259,14 @@ public static class LibraryFilter
 
     public static IReadOnlyList<string> FilterUntrackedExecutablePaths(
         IEnumerable<string> discoveredExePaths,
-        IReadOnlyList<GameRule> existingRules)
+        IReadOnlyList<GameRule> existingRules,
+        bool driveLetterFallback = false)
     {
         ArgumentNullException.ThrowIfNull(discoveredExePaths);
         ArgumentNullException.ThrowIfNull(existingRules);
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenRel = driveLetterFallback ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
         var untracked = new List<string>();
         foreach (var path in discoveredExePaths)
         {
@@ -245,7 +274,14 @@ public static class LibraryFilter
             if (normalized is null || !seen.Add(normalized))
                 continue;
 
-            if (!IsExecutableTrackedByRules(normalized, existingRules))
+            if (seenRel is not null)
+            {
+                var rel = PathNormalizer.StripDriveLetter(normalized);
+                if (rel is not null && !seenRel.Add(rel))
+                    continue;
+            }
+
+            if (!IsExecutableTrackedByRules(normalized, existingRules, driveLetterFallback))
                 untracked.Add(path);
         }
 

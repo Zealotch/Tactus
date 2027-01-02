@@ -593,8 +593,8 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         StatusMessage = "Scanning watched folders...";
         try
         {
-            var rules = await Task.Run(() => _db.GetAllRules(), token);
-            var scanResult = await _folderScanService.ScanWatchedFoldersAsync(watched, rules, token);
+            var (rules, driveFallback) = await Task.Run(() => (_db.GetAllRules(), _db.IsDriveLetterFallbackEnabled()), token);
+            var scanResult = await _folderScanService.ScanWatchedFoldersAsync(watched, rules, token, driveFallback);
 
             _allFolderCandidates = scanResult.Candidates
                 .Select(c => new ScanCandidateItem(c, NotifyFolderSelectionChanged))
@@ -604,13 +604,20 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
 
             if (_allFolderCandidates.Count == 0)
             {
-                StatusMessage = "No new games found in watched folders.";
+                StatusMessage = scanResult.SkippedDuplicateCount > 0
+                    ? $"No new games found ({scanResult.SkippedDuplicateCount} already in library)."
+                    : "No new games found in watched folders.";
             }
             else
             {
                 var exeSuffix = _allFolderCandidates.Count == 1 ? "" : "s";
-                StatusMessage = scanResult.SkippedDirectoryCount > 0
-                    ? $"Found {_allFolderCandidates.Count} new executable{exeSuffix} ({scanResult.SkippedDirectoryCount} unreadable folder{(scanResult.SkippedDirectoryCount == 1 ? "" : "s")} skipped)."
+                var notes = new List<string>();
+                if (scanResult.SkippedDuplicateCount > 0)
+                    notes.Add($"{scanResult.SkippedDuplicateCount} already tracked");
+                if (scanResult.SkippedDirectoryCount > 0)
+                    notes.Add($"{scanResult.SkippedDirectoryCount} unreadable folder{(scanResult.SkippedDirectoryCount == 1 ? "" : "s")} skipped");
+                StatusMessage = notes.Count > 0
+                    ? $"Found {_allFolderCandidates.Count} new executable{exeSuffix} ({string.Join(", ", notes)})."
                     : $"Found {_allFolderCandidates.Count} new executable{exeSuffix} in watched folders.";
             }
         }
@@ -644,8 +651,8 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         StatusMessage = "Scanning folder...";
         try
         {
-            var existingRules = await Task.Run(() => _db.GetAllRules(), token);
-            var scanResult = await _folderScanService.ScanFolderAsync(folderPath, existingRules, token);
+            var (existingRules, driveFallback) = await Task.Run(() => (_db.GetAllRules(), _db.IsDriveLetterFallbackEnabled()), token);
+            var scanResult = await _folderScanService.ScanFolderAsync(folderPath, existingRules, token, driveFallback);
 
             _allFolderCandidates = scanResult.Candidates
                 .Select(c => new ScanCandidateItem(c, NotifyFolderSelectionChanged))
@@ -654,15 +661,14 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
             NotifyFolderSelectionChanged();
 
             var exeSuffix = _allFolderCandidates.Count == 1 ? "" : "s";
+            var notes = new List<string>();
+            if (scanResult.SkippedDuplicateCount > 0)
+                notes.Add($"{scanResult.SkippedDuplicateCount} already tracked");
             if (scanResult.SkippedDirectoryCount > 0)
-            {
-                var folderSuffix = scanResult.SkippedDirectoryCount == 1 ? "" : "s";
-                StatusMessage = $"Found {_allFolderCandidates.Count} executable{exeSuffix} ({scanResult.SkippedDirectoryCount} unreadable folder{folderSuffix} skipped).";
-            }
-            else
-            {
-                StatusMessage = $"Found {_allFolderCandidates.Count} executable{exeSuffix}.";
-            }
+                notes.Add($"{scanResult.SkippedDirectoryCount} unreadable folder{(scanResult.SkippedDirectoryCount == 1 ? "" : "s")} skipped");
+            StatusMessage = notes.Count > 0
+                ? $"Found {_allFolderCandidates.Count} executable{exeSuffix} ({string.Join(", ", notes)})."
+                : $"Found {_allFolderCandidates.Count} executable{exeSuffix}.";
         }
         catch (OperationCanceledException)
         {
@@ -941,7 +947,7 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         StatusMessage = $"Adding {selected.Count} game(s)...";
         try
         {
-            var added = await InsertBatchWithIconsAsync(
+            var (added, skipped) = await InsertBatchWithIconsAsync(
                 selected.Select(s => (s.DisplayName, s.Developer, s.ExePath, s.ExeName)).ToList());
 
             if (added > 0)
@@ -953,7 +959,9 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
                 _allFolderCandidates.RemoveAll(c => addedPaths.Contains(PathNormalizer.NormalizeExePath(c.ExePath)!));
                 ApplyFolderFilter();
                 NotifyFolderSelectionChanged();
-                StatusMessage = $"Added {added} game(s).";
+                StatusMessage = skipped > 0
+                    ? $"Added {added} game(s) ({skipped} duplicate{(skipped == 1 ? "" : "s")} skipped)."
+                    : $"Added {added} game(s).";
             }
             else
             {
@@ -992,14 +1000,16 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
                 return list;
             });
 
-            var added = await InsertBatchWithIconsAsync(items);
+            var (added, skipped) = await InsertBatchWithIconsAsync(items);
             foreach (var proc in selected)
                 proc.IsSelected = false;
 
             if (added > 0)
             {
                 GamesAdded = true;
-                StatusMessage = $"Added {added} game(s).";
+                StatusMessage = skipped > 0
+                    ? $"Added {added} game(s) ({skipped} duplicate{(skipped == 1 ? "" : "s")} skipped)."
+                    : $"Added {added} game(s).";
             }
             else
             {
@@ -1082,6 +1092,21 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         IsBusy = true;
         try
         {
+            if (mode == RuleMatchMode.Executable && !string.IsNullOrWhiteSpace(exePath))
+            {
+                var duplicate = await Task.Run(() =>
+                {
+                    var existingRules = _db.GetAllRules();
+                    var driveFallback = _db.IsDriveLetterFallbackEnabled();
+                    return LibraryFilter.IsExecutableTrackedByRules(exePath, existingRules, driveFallback);
+                });
+                if (duplicate)
+                {
+                    StatusMessage = "This executable is already registered in your library.";
+                    return;
+                }
+            }
+
             var game = new Game
             {
                 DisplayName = displayName,
@@ -1139,20 +1164,43 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task<int> InsertBatchWithIconsAsync(
+    private async Task<(int AddedCount, int SkippedCount)> InsertBatchWithIconsAsync(
         IReadOnlyList<(string DisplayName, string? Developer, string ExePath, string ExeName)> entries)
     {
-        var inserted = await Task.Run(() =>
+        var (inserted, skipped) = await Task.Run(() =>
         {
-            var existing = GetExistingNormalizedExePaths();
+            var existingRules = _db.GetAllRules();
+            var driveFallback = _db.IsDriveLetterFallbackEnabled();
+            var seenBatchPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenBatchRelPaths = driveFallback ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
             var addedList = new List<(long GameId, string ExePath)>();
+            var skippedCount = 0;
             var now = DateTimeOffset.UtcNow;
 
             foreach (var entry in entries)
             {
                 var normalized = PathNormalizer.NormalizeExePath(entry.ExePath);
-                if (normalized is null || !existing.Add(normalized))
+                if (normalized is null || !seenBatchPaths.Add(normalized))
+                {
+                    skippedCount++;
                     continue;
+                }
+
+                if (seenBatchRelPaths is not null)
+                {
+                    var rel = PathNormalizer.StripDriveLetter(normalized);
+                    if (rel is not null && !seenBatchRelPaths.Add(rel))
+                    {
+                        skippedCount++;
+                        continue;
+                    }
+                }
+
+                if (LibraryFilter.IsExecutableTrackedByRules(normalized, existingRules, driveFallback))
+                {
+                    skippedCount++;
+                    continue;
+                }
 
                 try
                 {
@@ -1168,14 +1216,15 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
                 }
                 catch
                 {
+                    skippedCount++;
                 }
             }
 
-            return addedList;
+            return (addedList, skippedCount);
         });
 
         if (inserted.Count == 0)
-            return 0;
+            return (0, skipped);
 
         var iconMap = await _iconCacheService.ExtractAndCacheBatchAsync(inserted);
         if (iconMap.Count > 0)
@@ -1192,7 +1241,7 @@ public sealed class AddGamesViewModel : ObservableObject, IDisposable
         }
 
         _daemonBridge.SignalConfigReload();
-        return inserted.Count;
+        return (inserted.Count, skipped);
     }
 
     private HashSet<string> GetExistingNormalizedExePaths()

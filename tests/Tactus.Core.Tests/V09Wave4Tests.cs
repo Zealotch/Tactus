@@ -249,4 +249,107 @@ public sealed class V09Wave4Tests
             ],
             deck.ActiveSlides);
     }
+
+    [Theory]
+    [InlineData(GameStatus.Completed, true, false, MissingExecutableVisualState.ArchivedStandby)]
+    [InlineData(GameStatus.Completed, true, true, MissingExecutableVisualState.ArchivedStandby)]
+    [InlineData(GameStatus.Playing, true, false, MissingExecutableVisualState.BrokenWarning)]
+    [InlineData(GameStatus.Endless, true, false, MissingExecutableVisualState.BrokenWarning)]
+    [InlineData(GameStatus.OnHold, true, false, MissingExecutableVisualState.BrokenWarning)]
+    [InlineData(GameStatus.None, true, false, MissingExecutableVisualState.BrokenWarning)]
+    [InlineData(GameStatus.Playing, true, true, MissingExecutableVisualState.Healthy)]
+    [InlineData(GameStatus.Completed, false, false, MissingExecutableVisualState.Healthy)]
+    public void MissingExecutableVisualState_ResolvesArchivedVsBrokenWarning(
+        GameStatus status,
+        bool isBroken,
+        bool isPaused,
+        MissingExecutableVisualState expected)
+    {
+        var actual = RuleHealthChecker.ResolveMissingExecutableVisualState(status, isBroken, isPaused);
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(0, "—")]
+    [InlineData(-2, "—")]
+    [InlineData(1, "1 day")]
+    [InlineData(3, "3 days")]
+    [InlineData(14, "14 days")]
+    public void FormatStreakDays_FormatsSingularAndPluralCleanly(int days, string expected)
+    {
+        Assert.Equal(expected, RuleHealthChecker.FormatStreakDays(days));
+    }
+
+    [Fact]
+    public void ReplayDeckCompositionHelper_BuildsTop3AndOthersSegmentsWithPalette()
+    {
+        var report = new ReplayDeckReport
+        {
+            Kicker = "2027 REPLAY",
+            PeriodTitle = "2027",
+            DateSpanLabel = "Jan 1 – Dec 31, 2027",
+            FileSlug = "2027",
+            TotalSeconds = 1000,
+            TopGames =
+            [
+                new ReplayDeckTopGame { Rank = 1, GameId = 1, DisplayName = "Alpha", TotalSeconds = 500, SessionCount = 5, SharePercent = 50, BarRatio = 1.0 },
+                new ReplayDeckTopGame { Rank = 2, GameId = 2, DisplayName = "Beta", TotalSeconds = 250, SessionCount = 3, SharePercent = 25, BarRatio = 0.5 },
+                new ReplayDeckTopGame { Rank = 3, GameId = 3, DisplayName = "Gamma", TotalSeconds = 150, SessionCount = 2, SharePercent = 15, BarRatio = 0.3 },
+                new ReplayDeckTopGame { Rank = 4, GameId = 4, DisplayName = "Delta", TotalSeconds = 100, SessionCount = 1, SharePercent = 10, BarRatio = 0.2 }
+            ]
+        };
+
+        var segments = ReplayDeckCompositionHelper.BuildSegments(report);
+        Assert.Equal(4, segments.Count);
+        Assert.Equal("Alpha", segments[0].Label);
+        Assert.Equal(ReplayDeckCompositionHelper.Top1ColorHex, segments[0].HexColor);
+        Assert.Equal(50.0, segments[0].SharePercent, precision: 3);
+        Assert.False(segments[0].IsOthers);
+
+        Assert.Equal("Beta", segments[1].Label);
+        Assert.Equal(ReplayDeckCompositionHelper.Top2ColorHex, segments[1].HexColor);
+        Assert.Equal(25.0, segments[1].SharePercent, precision: 3);
+
+        Assert.Equal("Gamma", segments[2].Label);
+        Assert.Equal(ReplayDeckCompositionHelper.Top3ColorHex, segments[2].HexColor);
+        Assert.Equal(15.0, segments[2].SharePercent, precision: 3);
+
+        Assert.Equal("Others", segments[3].Label);
+        Assert.Equal(ReplayDeckCompositionHelper.OthersColorHex, segments[3].HexColor);
+        Assert.Equal(10.0, segments[3].SharePercent, precision: 3);
+        Assert.True(segments[3].IsOthers);
+    }
+
+    [Fact]
+    public void ReplayDeck_PopulatesLongestSessionNoteAndTopGameStatusRating()
+    {
+        using var scope = new TempDbScope();
+        var utc = TimeZoneInfo.Utc;
+        var nowUtc = new DateTimeOffset(2027, 2, 1, 12, 0, 0, TimeSpan.Zero);
+
+        var gameId = scope.Db.InsertGame(new Game
+        {
+            DisplayName = "Metaphor: ReFantazio",
+            ExePath = @"D:\Games\Metaphor\metaphor.exe",
+            ExeName = "metaphor.exe",
+            Status = GameStatus.Completed,
+            PersonalRating = 10,
+            CompletedAtUtc = new DateTimeOffset(2027, 1, 10, 18, 0, 0, TimeSpan.Zero),
+            CreatedAtUtc = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        });
+
+        scope.Db.AddManualSession(
+            gameId,
+            new DateTimeOffset(2027, 1, 5, 19, 0, 0, TimeSpan.Zero),
+            durationSeconds: 7200,
+            utcNow: nowUtc,
+            note: "Finished the final dungeon boss!");
+
+        var deck = scope.Db.GetAnnualReplayDeck(2027, includeHidden: false, utcNow: nowUtc, localTimeZone: utc);
+        Assert.NotNull(deck.LongestSession);
+        Assert.Equal("Finished the final dungeon boss!", deck.LongestSession!.Note);
+        Assert.Single(deck.TopGames);
+        Assert.Equal(GameStatus.Completed, deck.TopGames[0].Status);
+        Assert.Equal(10, deck.TopGames[0].PersonalRating);
+    }
 }

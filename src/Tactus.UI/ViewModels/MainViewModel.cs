@@ -23,8 +23,13 @@ public enum OverviewSubTab
     PeriodRecap,
     AnnualRecap,
     Calendar,
-    HallOfFame,
-    TierList
+    HallOfFame
+}
+
+public enum HallOfFameSubView
+{
+    Leaderboard,
+    RatingTiers
 }
 
 public enum RecapPeriodMode
@@ -45,7 +50,7 @@ public sealed record TagFilterOption(string? Value, string Label)
     public override string ToString() => Label;
 }
 
-public sealed record RatingOption(int? Value, string Label)
+public sealed record RatingOption(double? Value, string Label)
 {
     public override string ToString() => Label;
 }
@@ -109,6 +114,21 @@ public sealed class GameListItemViewModel : ObservableObject
         OnPropertyChanged(nameof(IsHidden));
         OnPropertyChanged(nameof(IsTrackingPaused));
         OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(IsStatusNone));
+        OnPropertyChanged(nameof(IsStatusPlaying));
+        OnPropertyChanged(nameof(IsStatusCompleted));
+        OnPropertyChanged(nameof(IsStatusOnHold));
+        OnPropertyChanged(nameof(IsStatusEndless));
+        OnPropertyChanged(nameof(PrestigeStatusIcon));
+        OnPropertyChanged(nameof(HasPrestigeStatusIcon));
+        OnPropertyChanged(nameof(IsPrestigePlaying));
+        OnPropertyChanged(nameof(IsPrestigeCompleted));
+        OnPropertyChanged(nameof(IsPrestigeEndless));
+        OnPropertyChanged(nameof(IsPrestigeOnHold));
+        OnPropertyChanged(nameof(PrestigeStatusToolTip));
+        OnPropertyChanged(nameof(ToggleTrackingMenuHeader));
+        OnPropertyChanged(nameof(ToggleHiddenMenuHeader));
+        OnPropertyChanged(nameof(HasExePath));
         OnPropertyChanged(nameof(TotalSeconds));
         OnPropertyChanged(nameof(TotalPlaytimeText));
     }
@@ -119,6 +139,13 @@ public sealed class GameListItemViewModel : ObservableObject
     public bool IsStatusCompleted => Game.Status == GameStatus.Completed;
     public bool IsStatusOnHold => Game.Status == GameStatus.OnHold;
     public bool IsStatusEndless => Game.Status == GameStatus.Endless;
+    public PrestigeStatusIconKind PrestigeStatusIcon => DossierDisplayHelpers.ResolvePrestigeStatusIcon(Game.Status);
+    public bool HasPrestigeStatusIcon => PrestigeStatusIcon != PrestigeStatusIconKind.None;
+    public bool IsPrestigePlaying => PrestigeStatusIcon == PrestigeStatusIconKind.PlayingTriangle;
+    public bool IsPrestigeCompleted => PrestigeStatusIcon == PrestigeStatusIconKind.CompletedStar;
+    public bool IsPrestigeEndless => PrestigeStatusIcon == PrestigeStatusIconKind.EndlessInfinity;
+    public bool IsPrestigeOnHold => PrestigeStatusIcon == PrestigeStatusIconKind.OnHoldPause;
+    public string? PrestigeStatusToolTip => DossierDisplayHelpers.GetPrestigeStatusToolTip(Game.Status);
     public string ToggleTrackingMenuHeader => IsTrackingPaused ? "Resume Tracking" : "Pause Tracking";
     public string ToggleHiddenMenuHeader => IsHidden ? "Unhide" : "Hide from main list";
     public bool HasExePath => !string.IsNullOrWhiteSpace(Game.ExePath);
@@ -432,6 +459,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isSessionEndOverlayEnabled = true;
     private OverlayCorner _overlayCorner = OverlayCorner.TopRight;
     private int _overlayDurationSeconds = OverlayCornerHelper.DefaultDurationSeconds;
+    private bool _isDriveLetterFallbackEnabled;
     private bool _isStartupEnabled;
     private bool _autoStartAttempted;
     private bool _isBusy;
@@ -476,6 +504,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _screenshotStatusText = "Read-only — files are never modified";
     private CancellationTokenSource? _screenshotScanCts;
     private Dictionary<long, int> _sessionScreenshotCounts = [];
+    private CancellationTokenSource? _dayChronicleCts;
+    private readonly Dictionary<string, BitmapImage?> _dayChronicleThumbCache = new(StringComparer.OrdinalIgnoreCase);
     private string _onThisDayHeaderDateText = string.Empty;
     private CancellationTokenSource? _onThisDayCts;
     private TierListOptionViewModel? _selectedTierList;
@@ -496,6 +526,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isSelectedPossibleBootstrapper;
     private string _completedAtBadgeText = string.Empty;
     private bool _hasCompletedAt;
+    private DateTimeOffset? _selectedCompletedAtUtc;
+    private DateTimeOffset? _selectedLatestSessionUtc;
+    private bool _isTagSuggestionsOpen;
+    private bool _isTagInputFocused;
     private string _weeklyActivityPeakText = "No activity in 12w";
     private bool _hasWeeklyActivity;
 
@@ -555,7 +589,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _annualLongestStreakText = "—";
     private string _annualPeakMonthText = "—";
     private string _annualPeakMonthSubText = string.Empty;
+    private string _annualPeakMonthCalloutText = "—";
     private string _annualFavoriteDayText = "—";
+    private string _annualFavoriteDaySubText = string.Empty;
+    private bool _hasInitializedAnnualYear;
     private bool _annualHasLongestSession;
     private long _annualLongestSessionGameId;
     private string _annualLongestSessionDurationText = "—";
@@ -581,7 +618,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private bool _hallOfFameIncludeHidden;
     private bool _suppressHallOfFameSave;
+    private HallOfFameSubView _selectedHallOfFameSubView = HallOfFameSubView.Leaderboard;
     private string _hallOfFameSummaryText = "0 games • 0m lifetime";
+    private string _hofGameCountText = "0 games";
+    private string _hofTotalPlaytimeText = "0m";
     private string _hofLongestSessionDurationText = "—";
     private string _hofLongestSessionGameText = "No sessions yet";
     private string _hofLongestSessionDateText = string.Empty;
@@ -595,6 +635,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _hasHofMostActiveDay;
     private string _hofLongestStreakDaysText = "—";
     private string _hofLongestStreakRangeText = "No streak yet";
+    private string _hofLongestStreakSubText = string.Empty;
     private bool _hasHofLongestStreak;
 
     public MainViewModel(
@@ -626,16 +667,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RatingOptions =
         [
             new RatingOption(null, "—"),
-            new RatingOption(10, "10"),
-            new RatingOption(9, "9"),
-            new RatingOption(8, "8"),
-            new RatingOption(7, "7"),
-            new RatingOption(6, "6"),
-            new RatingOption(5, "5"),
-            new RatingOption(4, "4"),
-            new RatingOption(3, "3"),
-            new RatingOption(2, "2"),
-            new RatingOption(1, "1")
+            new RatingOption(10.0, "10"),
+            new RatingOption(9.5, "9.5"),
+            new RatingOption(9.0, "9"),
+            new RatingOption(8.5, "8.5"),
+            new RatingOption(8.0, "8"),
+            new RatingOption(7.5, "7.5"),
+            new RatingOption(7.0, "7"),
+            new RatingOption(6.5, "6.5"),
+            new RatingOption(6.0, "6"),
+            new RatingOption(5.5, "5.5"),
+            new RatingOption(5.0, "5"),
+            new RatingOption(4.5, "4.5"),
+            new RatingOption(4.0, "4"),
+            new RatingOption(3.5, "3.5"),
+            new RatingOption(3.0, "3"),
+            new RatingOption(2.5, "2.5"),
+            new RatingOption(2.0, "2"),
+            new RatingOption(1.5, "1.5"),
+            new RatingOption(1.0, "1"),
+            new RatingOption(0.5, "0.5")
         ];
         _editPersonalRating = RatingOptions[0];
         PosterAspectOptions =
@@ -666,20 +717,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SetOverlayCornerCommand = new RelayCommand(SetOverlayCornerParameter, _ => !IsBusy);
         SetOverlayDurationCommand = new RelayCommand(SetOverlayDurationParameter, _ => !IsBusy);
         TestOverlayCommand = new RelayCommand(TestOverlay);
+        ToggleDriveLetterFallbackCommand = new AsyncRelayCommand(ToggleDriveLetterFallbackAsync, () => !IsBusy);
         ToggleStartupCommand = new RelayCommand(ToggleStartup);
         OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
         SaveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, () => HasSelectedGame && HasUnsavedChanges);
         DiscardChangesCommand = new RelayCommand(DiscardChanges, () => HasSelectedGame && HasUnsavedChanges);
         ToggleFilterPanelCommand = new RelayCommand(() => IsFilterPanelOpen = !IsFilterPanelOpen);
         ClearFilterCommand = new RelayCommand(ClearAllFilters);
-        OpenFolderCommand = new RelayCommand(OpenFolder, () => HasSelectedGame && HasExePath);
-        CalculateFolderSizeCommand = new AsyncRelayCommand(CalculateFolderSizeAsync, () => HasSelectedGame && HasExePath && !IsCalculatingFolderSize);
+        OpenFolderCommand = new RelayCommand(OpenFolder, () => CanOpenInstallFolder);
+        CalculateFolderSizeCommand = new AsyncRelayCommand(CalculateFolderSizeAsync, () => CanCalculateInstallSize);
         ReExtractIconCommand = new AsyncRelayCommand(ReExtractIconAsync, () => HasSelectedGame && HasExePath && !IsFolderRule);
         ResetCustomIconCommand = new AsyncRelayCommand(ResetCustomIconAsync, () => HasSelectedGame && HasSelectedCustomIcon);
-        ToggleTrackingPausedCommand = new AsyncRelayCommand(ToggleTrackingPausedAsync, () => HasSelectedGame);
+        ToggleTrackingPausedCommand = new AsyncRelayCommand(ToggleTrackingPausedAsync, () => CanToggleTrackingPaused);
+        ToggleTagSuggestionsCommand = new RelayCommand(() => IsTagSuggestionsOpen = !IsTagSuggestionsOpen, () => HasSuggestedTags);
         LoadMoreSessionsCommand = new AsyncRelayCommand(LoadMoreSessionsAsync, () => HasSelectedGame && HasMoreSessions);
         SelectOverviewCommand = new RelayCommand(SelectOverview);
         SelectOverviewTabCommand = new RelayCommand(SetOverviewTab);
+        SelectHallOfFameSubViewCommand = new RelayCommand(SetHallOfFameSubView);
         SelectOverviewPeriodCommand = new RelayCommand(SetOverviewPeriod);
         SelectRecapModeCommand = new RelayCommand(SetRecapMode);
         SelectRecapSeasonCommand = new RelayCommand(SetRecapSeason);
@@ -762,6 +816,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<CalendarDaySessionViewModel> SelectedCalendarDaySessions { get; } = [];
     public ObservableCollection<HallOfFameLeaderboardItemViewModel> HallOfFameLeaderboard { get; } = [];
     public ObservableCollection<HallOfFameClassicItemViewModel> HallOfFameClassics { get; } = [];
+    public ObservableCollection<RatingTierShelfViewModel> HallOfFameRatingShelves { get; } = [];
     public ObservableCollection<WatchedFolderItem> WatchedFolders { get; } = [];
     public ObservableCollection<WatchedFolderItem> ScreenshotFolders { get; } = [];
     public ObservableCollection<OnThisDayYearGroupViewModel> OnThisDayYears { get; } = [];
@@ -789,6 +844,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand SetOverlayCornerCommand { get; }
     public RelayCommand SetOverlayDurationCommand { get; }
     public RelayCommand TestOverlayCommand { get; }
+    public AsyncRelayCommand ToggleDriveLetterFallbackCommand { get; }
     public RelayCommand ToggleStartupCommand { get; }
     public RelayCommand OpenDataFolderCommand { get; }
     public AsyncRelayCommand SaveChangesCommand { get; }
@@ -800,9 +856,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand ReExtractIconCommand { get; }
     public AsyncRelayCommand ResetCustomIconCommand { get; }
     public AsyncRelayCommand ToggleTrackingPausedCommand { get; }
+    public RelayCommand ToggleTagSuggestionsCommand { get; }
     public AsyncRelayCommand LoadMoreSessionsCommand { get; }
     public RelayCommand SelectOverviewCommand { get; }
     public RelayCommand SelectOverviewTabCommand { get; }
+    public RelayCommand SelectHallOfFameSubViewCommand { get; }
     public RelayCommand SelectOverviewPeriodCommand { get; }
     public RelayCommand SelectRecapModeCommand { get; }
     public RelayCommand SelectRecapSeasonCommand { get; }
@@ -987,7 +1045,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var stayInOverview = (isInitialColdLaunch || IsOverviewSelected) && !selectGameId.HasValue;
             var previousId = selectGameId ?? SelectedGameItem?.Id;
 
-            var (items, openSessions, daemonRunning, startupEnabled, globalPaused, overlayEnabled, endOverlayEnabled, overlayCorner, overlayDuration, hofIncludeHidden) = await Task.Run(() =>
+            var (items, openSessions, daemonRunning, startupEnabled, globalPaused, overlayEnabled, endOverlayEnabled, overlayCorner, overlayDuration, driveFallback, hofIncludeHidden) = await Task.Run(() =>
             {
                 var snapshotUtc = DateTimeOffset.UtcNow;
                 var summaries = _db.GetGameSummaries(includeHidden: true, utcNow: snapshotUtc);
@@ -1017,6 +1075,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     _db.IsSessionEndOverlayEnabled(),
                     _db.GetOverlayCorner(),
                     _db.GetOverlayDurationSeconds(),
+                    _db.IsDriveLetterFallbackEnabled(),
                     _db.GetHallOfFameIncludeHidden());
             });
 
@@ -1027,6 +1086,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsSessionEndOverlayEnabled = endOverlayEnabled;
             OverlayCorner = overlayCorner;
             OverlayDurationSeconds = overlayDuration;
+            IsDriveLetterFallbackEnabled = driveFallback;
             _suppressHallOfFameSave = true;
             try
             {
@@ -1093,8 +1153,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     await LoadCalendarAsync();
                 else if (IsOverviewSelected && IsOverviewHallOfFameTab)
                     await LoadHallOfFameAsync();
-                else if (IsOverviewSelected && IsOverviewTierListTab)
-                    await LoadTierListsAsync();
             }
 
             ApplyLiveTickInMemory();
@@ -1407,6 +1465,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var calendarCts = _calendarCts;
         _calendarCts = null;
         calendarCts?.Cancel();
+
+        var dayChronicleCts = _dayChronicleCts;
+        _dayChronicleCts = null;
+        dayChronicleCts?.Cancel();
 
         var hofCts = _hallOfFameCts;
         _hallOfFameCts = null;

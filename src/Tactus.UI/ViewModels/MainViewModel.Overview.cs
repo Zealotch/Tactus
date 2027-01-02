@@ -41,7 +41,6 @@ public sealed partial class MainViewModel
                 OnPropertyChanged(nameof(IsOverviewAnnualTab));
                 OnPropertyChanged(nameof(IsOverviewCalendarTab));
                 OnPropertyChanged(nameof(IsOverviewHallOfFameTab));
-                OnPropertyChanged(nameof(IsOverviewTierListTab));
                 if (value == OverviewSubTab.PeriodRecap)
                     _ = LoadRecapAsync();
                 else if (value == OverviewSubTab.AnnualRecap)
@@ -50,8 +49,6 @@ public sealed partial class MainViewModel
                     _ = LoadCalendarAsync();
                 else if (value == OverviewSubTab.HallOfFame)
                     _ = LoadHallOfFameAsync();
-                else if (value == OverviewSubTab.TierList)
-                    _ = LoadTierListsAsync();
             }
         }
     }
@@ -61,7 +58,23 @@ public sealed partial class MainViewModel
     public bool IsOverviewAnnualTab => _selectedOverviewTab == OverviewSubTab.AnnualRecap;
     public bool IsOverviewCalendarTab => _selectedOverviewTab == OverviewSubTab.Calendar;
     public bool IsOverviewHallOfFameTab => _selectedOverviewTab == OverviewSubTab.HallOfFame;
-    public bool IsOverviewTierListTab => _selectedOverviewTab == OverviewSubTab.TierList;
+
+    public HallOfFameSubView SelectedHallOfFameSubView
+    {
+        get => _selectedHallOfFameSubView;
+        set
+        {
+            if (SetProperty(ref _selectedHallOfFameSubView, value))
+            {
+                OnPropertyChanged(nameof(IsHofLeaderboardSubView));
+                OnPropertyChanged(nameof(IsHofRatingTiersSubView));
+            }
+        }
+    }
+
+    public bool IsHofLeaderboardSubView => _selectedHallOfFameSubView == HallOfFameSubView.Leaderboard;
+    public bool IsHofRatingTiersSubView => _selectedHallOfFameSubView == HallOfFameSubView.RatingTiers;
+    public bool HasHallOfFameRatingShelves => HallOfFameRatingShelves.Count > 0;
 
     public bool HasOnThisDayMemories => OnThisDayYears.Count > 0;
     public string OnThisDayHeaderDateText { get => _onThisDayHeaderDateText; private set => SetProperty(ref _onThisDayHeaderDateText, value); }
@@ -93,6 +106,8 @@ public sealed partial class MainViewModel
     }
 
     public string HallOfFameSummaryText { get => _hallOfFameSummaryText; private set => SetProperty(ref _hallOfFameSummaryText, value); }
+    public string HofGameCountText { get => _hofGameCountText; private set => SetProperty(ref _hofGameCountText, value); }
+    public string HofTotalPlaytimeText { get => _hofTotalPlaytimeText; private set => SetProperty(ref _hofTotalPlaytimeText, value); }
     public bool HasHallOfFameLeaderboard => HallOfFameLeaderboard.Count > 0;
     public bool HasHallOfFameClassics => HallOfFameClassics.Count > 0;
     public string HofLongestSessionDurationText { get => _hofLongestSessionDurationText; private set => SetProperty(ref _hofLongestSessionDurationText, value); }
@@ -108,6 +123,7 @@ public sealed partial class MainViewModel
     public bool HasHofMostActiveDay { get => _hasHofMostActiveDay; private set => SetProperty(ref _hasHofMostActiveDay, value); }
     public string HofLongestStreakDaysText { get => _hofLongestStreakDaysText; private set => SetProperty(ref _hofLongestStreakDaysText, value); }
     public string HofLongestStreakRangeText { get => _hofLongestStreakRangeText; private set => SetProperty(ref _hofLongestStreakRangeText, value); }
+    public string HofLongestStreakSubText { get => _hofLongestStreakSubText; private set => SetProperty(ref _hofLongestStreakSubText, value); }
     public bool HasHofLongestStreak { get => _hasHofLongestStreak; private set => SetProperty(ref _hasHofLongestStreak, value); }
 
     public PosterAspectOption SelectedPosterAspectOption
@@ -160,7 +176,9 @@ public sealed partial class MainViewModel
     public string AnnualLongestStreakText { get => _annualLongestStreakText; private set => SetProperty(ref _annualLongestStreakText, value); }
     public string AnnualPeakMonthText { get => _annualPeakMonthText; private set => SetProperty(ref _annualPeakMonthText, value); }
     public string AnnualPeakMonthSubText { get => _annualPeakMonthSubText; private set => SetProperty(ref _annualPeakMonthSubText, value); }
+    public string AnnualPeakMonthCalloutText { get => _annualPeakMonthCalloutText; private set => SetProperty(ref _annualPeakMonthCalloutText, value); }
     public string AnnualFavoriteDayText { get => _annualFavoriteDayText; private set => SetProperty(ref _annualFavoriteDayText, value); }
+    public string AnnualFavoriteDaySubText { get => _annualFavoriteDaySubText; private set => SetProperty(ref _annualFavoriteDaySubText, value); }
     public bool AnnualHasLongestSession { get => _annualHasLongestSession; private set => SetProperty(ref _annualHasLongestSession, value); }
     public long AnnualLongestSessionGameId { get => _annualLongestSessionGameId; private set => SetProperty(ref _annualLongestSessionGameId, value); }
     public string AnnualLongestSessionDurationText { get => _annualLongestSessionDurationText; private set => SetProperty(ref _annualLongestSessionDurationText, value); }
@@ -441,8 +459,6 @@ public sealed partial class MainViewModel
             _ = LoadCalendarAsync();
         else if (IsOverviewHallOfFameTab)
             _ = LoadHallOfFameAsync();
-        else if (IsOverviewTierListTab)
-            _ = LoadTierListsAsync();
     }
 
     public void OpenOverviewActivity()
@@ -489,7 +505,6 @@ public sealed partial class MainViewModel
         var tab = parameter switch
         {
             OverviewSubTab t => t,
-            string s when s.Equals("TierList", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.TierList,
             string s when s.Equals("HallOfFame", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.HallOfFame,
             string s when s.Equals("Calendar", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.Calendar,
             string s when s.Equals("Annual", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.AnnualRecap,
@@ -499,6 +514,82 @@ public sealed partial class MainViewModel
         };
 
         SelectedOverviewTab = tab;
+    }
+
+    private void SetHallOfFameSubView(object? parameter)
+    {
+        var sub = parameter switch
+        {
+            HallOfFameSubView s => s,
+            string str when str.Equals("RatingTiers", StringComparison.OrdinalIgnoreCase) => HallOfFameSubView.RatingTiers,
+            string str when str.Equals("Leaderboard", StringComparison.OrdinalIgnoreCase) => HallOfFameSubView.Leaderboard,
+            _ => SelectedHallOfFameSubView
+        };
+
+        SelectedHallOfFameSubView = sub;
+    }
+
+    public BitmapSource? RenderRatingTiersCardBitmap()
+    {
+        var shelves = BuildRatingTiersCardShelves();
+        if (shelves.Count == 0)
+            return null;
+
+        var exporter = new RatingTiersCardExporter();
+        return exporter.RenderBitmap(shelves, IconCacheService.TryLoadAppEmblem());
+    }
+
+    public void ExportRatingTiersPng(string targetPath)
+    {
+        var shelves = BuildRatingTiersCardShelves();
+        if (shelves.Count == 0)
+            return;
+
+        var exporter = new RatingTiersCardExporter();
+        exporter.ExportPng(shelves, IconCacheService.TryLoadAppEmblem(), targetPath);
+        StatusMessage = "Rating Tiers PNG exported.";
+    }
+
+    private List<RatingTiersCardShelf> BuildRatingTiersCardShelves()
+    {
+        var preloaded = _allGames.ToDictionary(static g => g.Id, static g => g.Icon);
+        var result = new List<RatingTiersCardShelf>(HallOfFameRatingShelves.Count);
+        foreach (var shelf in HallOfFameRatingShelves)
+        {
+            var tiles = new List<RatingTiersCardTile>(shelf.Games.Count);
+            foreach (var tile in shelf.Games)
+            {
+                var icon = tile.Icon;
+                if (icon is null)
+                {
+                    var game = _allGames.FirstOrDefault(g => g.Id == tile.GameId)?.Game;
+                    if (game is not null)
+                    {
+                        var rules = _db.GetRulesForGame(game.Id);
+                        var fallbackExe = RuleHealthChecker.ResolveLaunchExecutablePath(rules);
+                        icon = _iconCacheService.ResolveGameIconForDisplay(game.Id, game.IconCachePath, fallbackExe)
+                            ?? (preloaded.TryGetValue(game.Id, out var cached) ? cached : null);
+                    }
+                }
+
+                tiles.Add(new RatingTiersCardTile(
+                    tile.GameId,
+                    tile.DisplayName,
+                    tile.PlaytimeText,
+                    icon,
+                    tile.PrestigeStatusIcon));
+            }
+
+            result.Add(new RatingTiersCardShelf(
+                shelf.BadgeLabel,
+                shelf.AccentHex,
+                shelf.IsUnrated,
+                shelf.IsPinnacleTier,
+                shelf.ShowTelemetry ? shelf.TelemetryText : string.Empty,
+                tiles));
+        }
+
+        return result;
     }
 
     private void JumpToCalendarDateParameter(object? parameter)
@@ -616,12 +707,15 @@ public sealed partial class MainViewModel
 
         try
         {
-            var (resolvedIncludeHidden, report) = await Task.Run(() =>
+            var (resolvedIncludeHidden, report, ratingShelves) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
+                var nowUtc = DateTimeOffset.UtcNow;
                 var incHidden = overrideIncludeHidden ?? _db.GetHallOfFameIncludeHidden();
-                var hof = _db.GetHallOfFame(incHidden, leaderboardLimit: 12, classicsLimit: 10, utcNow: DateTimeOffset.UtcNow);
-                return (incHidden, hof);
+                var hof = _db.GetHallOfFame(incHidden, leaderboardLimit: 12, classicsLimit: 10, utcNow: nowUtc);
+                var summaries = _db.GetGameSummaries(includeHidden: incHidden, utcNow: nowUtc);
+                var shelves = RatingTiersBuilder.BuildShelves(summaries, incHidden);
+                return (incHidden, hof, shelves);
             }, token);
 
             if (token.IsCancellationRequested)
@@ -638,7 +732,9 @@ public sealed partial class MainViewModel
             }
 
             var gameWord = report.TotalGames == 1 ? "game" : "games";
-            HallOfFameSummaryText = $"{report.TotalGames} {gameWord} • {Formatters.FormatDuration(report.TotalPlaytimeSeconds)} lifetime";
+            HofGameCountText = $"{report.TotalGames} {gameWord}";
+            HofTotalPlaytimeText = Formatters.FormatDuration(report.TotalPlaytimeSeconds);
+            HallOfFameSummaryText = $"{HofGameCountText} • {HofTotalPlaytimeText} lifetime";
 
             var iconsById = _allGames.ToDictionary(static g => g.Id, static g => g.Icon);
             long topSeconds = report.Leaderboard.Count > 0 ? report.Leaderboard[0].TotalSeconds : 0;
@@ -647,7 +743,7 @@ public sealed partial class MainViewModel
             foreach (var entry in report.Leaderboard)
             {
                 var icon = ResolveOverviewIcon(iconsById, entry.GameId, entry.IconCachePath);
-                HallOfFameLeaderboard.Add(new HallOfFameLeaderboardItemViewModel(entry, icon, topSeconds));
+                HallOfFameLeaderboard.Add(new HallOfFameLeaderboardItemViewModel(entry, icon, topSeconds, report.TotalPlaytimeSeconds));
             }
 
             HallOfFameClassics.Clear();
@@ -655,6 +751,15 @@ public sealed partial class MainViewModel
             {
                 var icon = ResolveOverviewIcon(iconsById, classic.GameId, classic.IconCachePath);
                 HallOfFameClassics.Add(new HallOfFameClassicItemViewModel(classic, icon));
+            }
+
+            HallOfFameRatingShelves.Clear();
+            foreach (var shelf in ratingShelves)
+            {
+                var tiles = shelf.Games
+                    .Select(g => new RatingTierTileViewModel(g, ResolveOverviewIcon(iconsById, g.GameId, g.IconCachePath)))
+                    .ToList();
+                HallOfFameRatingShelves.Add(new RatingTierShelfViewModel(shelf, tiles));
             }
 
             if (report.LongestSession is { } ls)
@@ -705,16 +810,20 @@ public sealed partial class MainViewModel
                 HofLongestStreakRangeText = streak.StartDateLocal == streak.EndDateLocal
                     ? streak.StartDateLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)
                     : $"{streak.StartDateLocal:MMM d, yyyy} – {streak.EndDateLocal:MMM d, yyyy}";
+                var streakSessLabel = streak.TotalSessions == 1 ? "1 session" : $"{streak.TotalSessions} sessions";
+                HofLongestStreakSubText = $"{streakSessLabel} • {Formatters.FormatDuration(streak.TotalSeconds)}";
             }
             else
             {
                 HasHofLongestStreak = false;
                 HofLongestStreakDaysText = "—";
                 HofLongestStreakRangeText = "No streak yet";
+                HofLongestStreakSubText = string.Empty;
             }
 
             OnPropertyChanged(nameof(HasHallOfFameLeaderboard));
             OnPropertyChanged(nameof(HasHallOfFameClassics));
+            OnPropertyChanged(nameof(HasHallOfFameRatingShelves));
         }
         catch (OperationCanceledException)
         {
@@ -787,6 +896,8 @@ public sealed partial class MainViewModel
 
     private void ApplySelectedCalendarDay(CalendarDayCellViewModel? target)
     {
+        _dayChronicleCts?.Cancel();
+
         if (_selectedCalendarDay is not null)
             _selectedCalendarDay.IsSelected = false;
 
@@ -812,6 +923,82 @@ public sealed partial class MainViewModel
             SelectedCalendarDaySessions.Add(sess);
 
         OnPropertyChanged(nameof(HasSelectedCalendarDaySessions));
+
+        if (target.Sessions.Count > 0)
+            _ = LoadSelectedCalendarDayScreenshotsAsync(target);
+    }
+
+    private async Task LoadSelectedCalendarDayScreenshotsAsync(CalendarDayCellViewModel target)
+    {
+        _dayChronicleCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _dayChronicleCts = cts;
+        var token = cts.Token;
+
+        var sessionItems = target.Sessions.ToList();
+        var sessionIds = sessionItems.Select(static s => s.SessionId).Distinct().ToList();
+        if (sessionIds.Count == 0)
+            return;
+
+        try
+        {
+            var map = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                return _db.GetScreenshotsForSessions(sessionIds);
+            }, token);
+
+            if (token.IsCancellationRequested || !ReferenceEquals(_selectedCalendarDay, target))
+                return;
+
+            var decodeTargets = new List<(CalendarDaySessionViewModel Session, string Path)>();
+            foreach (var item in sessionItems)
+            {
+                if (!map.TryGetValue(item.SessionId, out var shots) || shots.Count == 0)
+                    continue;
+
+                var repIndex = CalendarChronicleHelper.SelectRepresentativeScreenshotIndex(shots);
+                item.SetMatchedScreenshots(shots, repIndex);
+                var repPath = shots[repIndex].FilePath;
+                if (_dayChronicleThumbCache.TryGetValue(repPath, out var cachedThumb))
+                    item.SetRepresentativeThumbnail(cachedThumb);
+                else
+                    decodeTargets.Add((item, repPath));
+            }
+
+            foreach (var (sessionVm, path) in decodeTargets)
+            {
+                if (token.IsCancellationRequested || !ReferenceEquals(_selectedCalendarDay, target))
+                    return;
+
+                var decoded = await Task.Run(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return SafeImageLoader.LoadBitmapFrozen(path, decodePixelWidth: 360);
+                }, token);
+
+                if (token.IsCancellationRequested || !ReferenceEquals(_selectedCalendarDay, target))
+                    return;
+
+                if (_dayChronicleThumbCache.Count >= 120)
+                    _dayChronicleThumbCache.Clear();
+
+                _dayChronicleThumbCache[path] = decoded;
+                sessionVm.SetRepresentativeThumbnail(decoded);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_dayChronicleCts, cts))
+                _dayChronicleCts = null;
+            cts.Dispose();
+        }
     }
 
     public async Task LoadCalendarAsync()
@@ -859,7 +1046,10 @@ public sealed partial class MainViewModel
                     }
                 }
 
-                var vm = new CalendarDayCellViewModel(cell, topIcon);
+                var vm = new CalendarDayCellViewModel(
+                    cell,
+                    topIcon,
+                    (id, path) => ResolveOverviewIcon(iconsById, id, path));
                 CalendarDays.Add(vm);
 
                 if (cell.Date == _selectedCalendarDate)
@@ -1103,9 +1293,7 @@ public sealed partial class MainViewModel
             RecapLongestSessionSubText = recap.SessionCount > 0 && !string.IsNullOrWhiteSpace(recap.LongestSessionGameName)
                 ? recap.LongestSessionGameName
                 : string.Empty;
-            RecapLongestStreakText = recap.LongestStreakDays > 0
-                ? $"{recap.LongestStreakDays}d"
-                : "—";
+            RecapLongestStreakText = RuleHealthChecker.FormatStreakDays(recap.LongestStreakDays);
             RecapPeakDayText = recap.PeakDayDateLocal.HasValue && recap.PeakDaySeconds > 0
                 ? recap.PeakDayDateLocal.Value.ToString("MMM d", CultureInfo.InvariantCulture)
                 : "—";
@@ -1216,6 +1404,7 @@ public sealed partial class MainViewModel
 
         var includeHidden = ShowHidden;
         var requestedYear = _selectedAnnualYear;
+        var useDefaultYear = !_hasInitializedAnnualYear || requestedYear <= 0;
 
         try
         {
@@ -1224,9 +1413,21 @@ public sealed partial class MainViewModel
                 token.ThrowIfCancellationRequested();
                 var nowUtc = DateTimeOffset.UtcNow;
                 var availableYears = _db.GetAvailableRecapYears(includeHidden, utcNow: nowUtc);
-                var resolvedYear = availableYears.Contains(requestedYear)
-                    ? requestedYear
-                    : availableYears.Count > 0 ? availableYears[0] : DateTime.Now.Year;
+                int resolvedYear;
+                if (useDefaultYear)
+                {
+                    var defaultYear = _db.GetDefaultAnnualRecapYear(includeHidden, utcNow: nowUtc);
+                    resolvedYear = availableYears.Contains(defaultYear)
+                        ? defaultYear
+                        : availableYears.Count > 0 ? availableYears[0] : DateTime.Now.Year;
+                }
+                else
+                {
+                    resolvedYear = availableYears.Contains(requestedYear)
+                        ? requestedYear
+                        : availableYears.Count > 0 ? availableYears[0] : DateTime.Now.Year;
+                }
+
                 var annualReport = _db.GetAnnualRecap(resolvedYear, includeHidden, utcNow: nowUtc);
                 var open = _db.GetOpenSessions().ToList();
                 return (availableYears, resolvedYear, annualReport, open, nowUtc);
@@ -1235,6 +1436,7 @@ public sealed partial class MainViewModel
             if (token.IsCancellationRequested)
                 return;
 
+            _hasInitializedAnnualYear = true;
             _suppressAnnualYearReload = true;
             try
             {
@@ -1245,8 +1447,12 @@ public sealed partial class MainViewModel
                         AnnualRecapYears.Add(y);
                 }
 
-                if (_selectedAnnualYear != targetYear)
-                    SelectedAnnualYear = targetYear;
+                _selectedAnnualYear = targetYear;
+                OnPropertyChanged(nameof(SelectedAnnualYear));
+                OnPropertyChanged(nameof(AnnualTopGamesHeaderText));
+                OnPropertyChanged(nameof(AnnualCompletedHeaderText));
+                OnPropertyChanged(nameof(AnnualEmptyYearText));
+                OnPropertyChanged(nameof(AnnualExportFileName));
             }
             finally
             {
@@ -1281,10 +1487,12 @@ public sealed partial class MainViewModel
             AnnualSessionsText = report.TotalSessions.ToString(CultureInfo.InvariantCulture);
             AnnualActiveDaysText = report.ActiveDays.ToString(CultureInfo.InvariantCulture);
             AnnualPlayedGamesText = report.PlayedGamesCount.ToString(CultureInfo.InvariantCulture);
-            AnnualLongestStreakText = report.LongestDailyStreakDays > 0 ? $"{report.LongestDailyStreakDays}d" : "—";
+            AnnualLongestStreakText = RuleHealthChecker.FormatStreakDays(report.LongestDailyStreakDays);
             AnnualPeakMonthText = report.PeakMonth?.MonthLabel ?? "—";
             AnnualPeakMonthSubText = report.PeakMonth is not null ? Formatters.FormatDuration(report.PeakMonth.TotalSeconds) : string.Empty;
+            AnnualPeakMonthCalloutText = report.PeakMonth is not null ? $"Peak: {report.PeakMonth.MonthLabel}" : "—";
             AnnualFavoriteDayText = report.FavoriteDayOfWeek ?? "—";
+            AnnualFavoriteDaySubText = report.FavoriteDaySeconds > 0 ? Formatters.FormatDuration(report.FavoriteDaySeconds) : string.Empty;
 
             var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
             AnnualHasLongestSession = report.LongestSession is not null;
@@ -1333,13 +1541,15 @@ public sealed partial class MainViewModel
                 AnnualHasYoY = true;
                 var rounded = (int)Math.Round(yoy.DeltaPercent);
                 var sign = rounded > 0 ? "+" : string.Empty;
-                AnnualYoYBadgeText = $"{sign}{rounded}% vs {yoy.PreviousYear}";
+                var suffix = yoy.IsYtdComparison ? " YTD" : string.Empty;
+                AnnualYoYBadgeText = $"{sign}{rounded}% vs {yoy.PreviousYear}{suffix}";
                 AnnualYoYIsPositive = yoy.DeltaSeconds > 0;
                 AnnualYoYIsNegative = yoy.DeltaSeconds < 0;
                 var prevTop = string.IsNullOrWhiteSpace(yoy.PreviousTopGameName)
                     ? string.Empty
                     : $" • #1 {yoy.PreviousTopGameName}";
-                AnnualYoYToolTip = $"{yoy.PreviousYear}: {Formatters.FormatDuration(yoy.PreviousTotalSeconds)} • {yoy.PreviousTotalSessions} {(yoy.PreviousTotalSessions == 1 ? "session" : "sessions")}{prevTop}";
+                var scopeWord = yoy.IsYtdComparison ? $"{yoy.PreviousYear} YTD" : yoy.PreviousYear.ToString(CultureInfo.InvariantCulture);
+                AnnualYoYToolTip = $"{scopeWord}: {Formatters.FormatDuration(yoy.PreviousTotalSeconds)} • {yoy.PreviousTotalSessions} {(yoy.PreviousTotalSessions == 1 ? "session" : "sessions")}{prevTop}";
             }
             else
             {
@@ -1613,15 +1823,19 @@ public sealed partial class MainViewModel
 
             var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
             OverviewTopGames.Clear();
-            foreach (var entry in topGames)
+            for (int i = 0; i < topGames.Count; i++)
             {
-                iconsById.TryGetValue(entry.GameId, out var icon);
-                OverviewTopGames.Add(new TopGameItemViewModel(entry, icon));
+                var entry = topGames[i];
+                var icon = ResolveOverviewIcon(iconsById, entry.GameId, entry.IconCachePath);
+                OverviewTopGames.Add(new TopGameItemViewModel(entry, icon, isFirst: i == 0));
             }
 
             OverviewRecentActivity.Clear();
             foreach (var entry in recent)
-                OverviewRecentActivity.Add(new RecentActivityItemViewModel(entry));
+            {
+                var icon = ResolveOverviewIcon(iconsById, entry.GameId, entry.IconCachePath);
+                OverviewRecentActivity.Add(new RecentActivityItemViewModel(entry, icon));
+            }
 
             OnPropertyChanged(nameof(HasOverviewTopGames));
             OnPropertyChanged(nameof(HasOverviewRecentActivity));

@@ -7,6 +7,13 @@ public enum RuleHealthStatus
     AllMissing
 }
 
+public enum MissingExecutableVisualState
+{
+    Healthy,
+    ArchivedStandby,
+    BrokenWarning
+}
+
 public sealed record RuleHealthReport(
     RuleHealthStatus Status,
     int CheckedPathCount,
@@ -19,6 +26,51 @@ public sealed record RuleHealthReport(
 
 public static class RuleHealthChecker
 {
+    public static MissingExecutableVisualState ResolveMissingExecutableVisualState(
+        GameStatus status,
+        bool isRulePathBroken,
+        bool isTrackingPaused)
+    {
+        if (!isRulePathBroken)
+            return MissingExecutableVisualState.Healthy;
+
+        if (status == GameStatus.Completed)
+            return MissingExecutableVisualState.ArchivedStandby;
+
+        return isTrackingPaused
+            ? MissingExecutableVisualState.Healthy
+            : MissingExecutableVisualState.BrokenWarning;
+    }
+
+    public static string FormatStreakDays(int days) => days switch
+    {
+        <= 0 => "—",
+        1 => "1 day",
+        _ => $"{days} days"
+    };
+
+    public static bool DoesInstallFolderExist(
+        string? exePath,
+        Func<string, bool>? directoryExists = null)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+            return false;
+
+        var checkDir = directoryExists ?? Directory.Exists;
+        try
+        {
+            var trimmed = exePath.Trim();
+            if (checkDir(trimmed))
+                return true;
+
+            var dir = Path.GetDirectoryName(trimmed);
+            return !string.IsNullOrWhiteSpace(dir) && checkDir(dir);
+        }
+        catch
+        {
+            return false;
+        }
+    }
     public static RuleHealthReport EvaluateGameRuleHealth(
         IEnumerable<GameRule> rules,
         Func<string, bool>? fileExists = null,

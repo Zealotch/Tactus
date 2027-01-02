@@ -84,13 +84,13 @@
                                 <Button.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="Export Complete Backup (.zip)..." Click="ExportCompleteBackup_Click" />
-                                        <MenuItem Header="Restore Backup..." Click="RestoreBackup_Click" />
+                                        <MenuItem Header="Restore from Backup..." Click="RestoreBackup_Click" />
                                         <Separator />
                                         <MenuItem Header="Export Backup JSON..." Click="ExportBackup_Click" />
                                         <MenuItem Header="Export Data">
-                                            <MenuItem Header="Sessions (.csv)..." Click="ExportOpenSessionsCsv_Click" />
-                                            <MenuItem Header="Full Data (.json)..." Click="ExportOpenArchiveJson_Click" />
-                                            <MenuItem Header="Play Log (.md)..." Click="ExportOpenPlayLogMarkdown_Click" />
+                                            <MenuItem Header="Export Sessions Ledger (.csv)..." Click="ExportOpenSessionsCsv_Click" />
+                                            <MenuItem Header="Export Full Archive (.json)..." Click="ExportOpenArchiveJson_Click" />
+                                            <MenuItem Header="Export Play Log (.md)..." Click="ExportOpenPlayLogMarkdown_Click" />
                                         </MenuItem>
                                     </ContextMenu>
                                 </Button.ContextMenu>
@@ -846,12 +846,64 @@
                                                         </Style>
                                                     </TextBlock.Style>
                                                 </TextBlock>
-                                                <TextBlock Text="{Binding LastPlayedText}"
-                                                           FontSize="11"
-                                                           Foreground="{StaticResource TextMutedBrush}"
-                                                           HorizontalAlignment="Right"
-                                                           Margin="0,2,0,0"
-                                                           Visibility="{Binding IsCurrentlyPlaying, Converter={StaticResource InverseBoolToVis}}" />
+                                                <StackPanel Orientation="Horizontal"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center"
+                                                            Margin="0,2,0,0"
+                                                            Visibility="{Binding IsCurrentlyPlaying, Converter={StaticResource InverseBoolToVis}}">
+                                                    <Grid Width="11"
+                                                          Height="11"
+                                                          Margin="0,0,5,0"
+                                                          VerticalAlignment="Center"
+                                                          ToolTip="{Binding PrestigeStatusToolTip}"
+                                                          Visibility="{Binding HasPrestigeStatusIcon, Converter={StaticResource BoolToVis}}">
+                                                        <!-- Playing: micro triangle ▸ -->
+                                                        <Path Data="M 2.5,1.8 L 9.5,6.0 L 2.5,10.2 Z"
+                                                              Fill="#4ADE80"
+                                                              Opacity="0.80"
+                                                              Stretch="Uniform"
+                                                              Width="8"
+                                                              Height="9"
+                                                              SnapsToDevicePixels="True"
+                                                              Visibility="{Binding IsPrestigePlaying, Converter={StaticResource BoolToVis}}" />
+                                                        <!-- Completed: 4-point star ✦ -->
+                                                        <Path Data="M 5.5,0.5 L 6.9,4.1 L 10.5,5.5 L 6.9,6.9 L 5.5,10.5 L 4.1,6.9 L 0.5,5.5 L 4.1,4.1 Z"
+                                                              Fill="#D4A048"
+                                                              Opacity="0.82"
+                                                              Stretch="Uniform"
+                                                              Width="10"
+                                                              Height="10"
+                                                              SnapsToDevicePixels="True"
+                                                              Visibility="{Binding IsPrestigeCompleted, Converter={StaticResource BoolToVis}}" />
+                                                        <!-- Endless: infinity ∞ -->
+                                                        <Path Data="M 3.2,5.5 C 1.8,5.5 0.8,4.5 0.8,3.2 C 0.8,1.9 1.8,0.9 3.2,0.9 C 4.8,0.9 6.0,5.5 7.6,5.5 C 9.0,5.5 10.0,4.5 10.0,3.2 C 10.0,1.9 9.0,0.9 7.6,0.9 C 6.0,0.9 4.8,5.5 3.2,5.5 Z"
+                                                              Stroke="#5FA696"
+                                                              StrokeThickness="1.25"
+                                                              StrokeLineJoin="Round"
+                                                              Opacity="0.82"
+                                                              Stretch="Uniform"
+                                                              Width="11"
+                                                              Height="7"
+                                                              SnapsToDevicePixels="True"
+                                                              Visibility="{Binding IsPrestigeEndless, Converter={StaticResource BoolToVis}}" />
+                                                        <!-- On Hold: dual pause bars || -->
+                                                        <Path Data="M 3.2,1.5 L 3.2,9.5 M 7.8,1.5 L 7.8,9.5"
+                                                              Stroke="#8A8A94"
+                                                              StrokeThickness="1.65"
+                                                              StrokeStartLineCap="Round"
+                                                              StrokeEndLineCap="Round"
+                                                              Opacity="0.78"
+                                                              Stretch="Uniform"
+                                                              Width="9"
+                                                              Height="9"
+                                                              SnapsToDevicePixels="True"
+                                                              Visibility="{Binding IsPrestigeOnHold, Converter={StaticResource BoolToVis}}" />
+                                                    </Grid>
+                                                    <TextBlock Text="{Binding LastPlayedText}"
+                                                               FontSize="11"
+                                                               Foreground="{StaticResource TextMutedBrush}"
+                                                               VerticalAlignment="Center" />
+                                                </StackPanel>
                                                 <Border Background="{StaticResource AccentSoftBgBrush}"
                                                         BorderBrush="#66E09F3E"
                                                         BorderThickness="1"
@@ -1000,9 +1052,9 @@
                                                OpenSeasonalReplayDeckRequested="OpenSeasonalReplayDeck_Click"
                                                CompareVsRequested="CompareVsFromHallOfFame_Click"
                                                OnThisDayScreenshotRequested="OnThisDayScreenshot_Requested"
-                                               CopyTierListImageRequested="CopyTierListImage_Click"
-                                               ExportTierListPngRequested="ExportTierListPng_Click"
-                                               DeleteTierListRequested="DeleteTierList_Click" />
+                                               CalendarSessionScreenshotRequested="CalendarSessionScreenshot_Requested"
+                                               CopyRatingTiersImageRequested="CopyRatingTiersImage_Click"
+                                               ExportRatingTiersPngRequested="ExportRatingTiersPng_Click" />
 
                         <controls:GameDossierView x:Name="GameDossierControl"
                                                   Visibility="{Binding IsDossierVisible, Converter={StaticResource BoolToVis}}"
@@ -1107,6 +1159,14 @@
                                VerticalAlignment="Center" />
                 </DockPanel>
             </Border>
+
+            <Border x:Name="ModalBackdropScrim"
+                    Grid.Row="0"
+                    Grid.RowSpan="3"
+                    Panel.ZIndex="90"
+                    Background="#B309090B"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="True" />
         </Grid>
     </Border>
 </Window>

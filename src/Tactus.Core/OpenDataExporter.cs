@@ -26,7 +26,7 @@ public static class OpenDataExporter
             .ToList();
 
         var sb = new StringBuilder();
-        sb.AppendLine("SessionId,GameId,GameName,Status,StartedAtLocal,EndedAtLocal,DurationSeconds,DurationFormatted,EndReason,Note");
+        sb.AppendLine("SessionId,GameName,StartedAtUtc,EndedAtUtc,StartedAtLocal,EndedAtLocal,DurationSeconds,DurationFormatted,Status,Note");
 
         foreach (var session in sessions)
         {
@@ -36,19 +36,21 @@ public static class OpenDataExporter
             if (!includeHidden && game.IsHidden)
                 continue;
 
-            var startedLocal = TimeZoneInfo.ConvertTime(session.StartedAtUtc, tz);
-            var endedLocal = TimeZoneInfo.ConvertTime(session.EndedAtUtc, tz);
-            var endReason = session.IsOpen
+            var startedUtc = session.StartedAtUtc.ToUniversalTime();
+            var endedUtc = session.EndedAtUtc.ToUniversalTime();
+            var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, tz);
+            var endedLocal = TimeZoneInfo.ConvertTime(endedUtc, tz);
+            var sessionStatus = session.IsOpen
                 ? "Open"
                 : session.EndReason?.ToDbString() ?? "Closed";
 
             sb.Append(session.Id.ToString(CultureInfo.InvariantCulture));
             sb.Append(',');
-            sb.Append(session.GameId.ToString(CultureInfo.InvariantCulture));
-            sb.Append(',');
             sb.Append(EscapeCsvField(game.DisplayName));
             sb.Append(',');
-            sb.Append(EscapeCsvField(game.Status.ToDbString()));
+            sb.Append(EscapeCsvField(startedUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)));
+            sb.Append(',');
+            sb.Append(EscapeCsvField(endedUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)));
             sb.Append(',');
             sb.Append(EscapeCsvField(startedLocal.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));
             sb.Append(',');
@@ -58,7 +60,7 @@ public static class OpenDataExporter
             sb.Append(',');
             sb.Append(EscapeCsvField(FormatDurationCompact(session.DurationSeconds)));
             sb.Append(',');
-            sb.Append(EscapeCsvField(endReason));
+            sb.Append(EscapeCsvField(sessionStatus));
             sb.Append(',');
             sb.AppendLine(EscapeCsvField(session.Note ?? string.Empty));
         }
@@ -136,17 +138,50 @@ public static class OpenDataExporter
             });
         }
 
+        var tierListRecords = db.GetAllTierLists();
+        var archiveTierLists = new List<OpenDataArchiveTierList>(tierListRecords.Count);
+        foreach (var record in tierListRecords)
+        {
+            var detail = db.GetTierListDetail(record.Id);
+            var entries = detail is not null
+                ? detail.Entries.Select(e => new OpenDataArchiveTierEntry
+                {
+                    GameId = e.GameId,
+                    GameName = gamesById.TryGetValue(e.GameId, out var g) ? g.DisplayName : $"Game #{e.GameId}",
+                    TierKey = e.TierKey,
+                    SortOrder = e.SortOrder
+                }).ToList()
+                : [];
+
+            archiveTierLists.Add(new OpenDataArchiveTierList
+            {
+                Id = record.Id,
+                Name = record.Name,
+                CreatedAtUtc = record.CreatedAtUtc,
+                UpdatedAtUtc = record.UpdatedAtUtc,
+                Tiers = record.Tiers.ToList(),
+                Entries = entries
+            });
+        }
+
         var payload = new OpenDataArchivePayload
         {
             ExportedAtUtc = (exportedAtUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
-            AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.8.0-dev" : appVersion.Trim(),
+            AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.9.0" : appVersion.Trim(),
             SchemaVersion = TactusDb.CurrentSchemaVersion,
             Games = archiveGames,
-            Sessions = archiveSessions
+            Sessions = archiveSessions,
+            TierLists = archiveTierLists
         };
 
         var json = JsonSerializer.Serialize(payload, TactusJsonContext.Default.OpenDataArchivePayload);
         WriteTextAtomically(outputPath, json, Utf8NoBom);
+    }
+
+    public static OpenDataArchivePayload? DeserializeArchiveJson(string json)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(json);
+        return JsonSerializer.Deserialize(json, TactusJsonContext.Default.OpenDataArchivePayload);
     }
 
     public static void ExportPlayLogMarkdown(
@@ -213,12 +248,12 @@ public static class OpenDataExporter
                 var metaParts = new List<string>();
                 if (game.CompletedAtUtc.HasValue)
                 {
-                    var compLocal = TimeZoneInfo.ConvertTime(game.CompletedAtUtc.Value, tz);
+                    var compLocal = DossierDisplayHelpers.ToLocalCompletedDateTime(game.CompletedAtUtc.Value, tz);
                     metaParts.Add($"**Completed:** {compLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
                 }
 
                 if (game.PersonalRating.HasValue)
-                    metaParts.Add($"**Rating:** {game.PersonalRating.Value}/10");
+                    metaParts.Add($"**Rating:** {DossierDisplayHelpers.FormatRatingOutOfTen(game.PersonalRating)}");
 
                 metaParts.Add($"**Playtime:** {FormatDurationSummary(item.TotalSeconds)}");
 
@@ -254,7 +289,7 @@ public static class OpenDataExporter
         {
             var g = item.Game;
             var statusLabel = g.Status == GameStatus.OnHold ? "On Hold" : g.Status.ToDbString();
-            var ratingLabel = g.PersonalRating.HasValue ? $"{g.PersonalRating.Value}/10" : "—";
+            var ratingLabel = g.PersonalRating.HasValue ? DossierDisplayHelpers.FormatRatingOutOfTen(g.PersonalRating) : "—";
             var playtimeLabel = FormatDurationSummary(item.TotalSeconds);
             var sessCount = sessionCountsByGame.TryGetValue(g.Id, out var sc) ? sc : 0;
             var tagsLabel = string.Join(", ", LibraryFilter.ParseTags(g.TagsCsv));

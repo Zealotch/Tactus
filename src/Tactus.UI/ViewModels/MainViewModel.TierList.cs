@@ -27,6 +27,17 @@ public sealed partial class MainViewModel
     public bool HasSelectedTierList => _selectedTierList is not null;
     public bool CanDeleteSelectedTierList => _selectedTierList is not null && TierLists.Count > 1;
     public bool HasUnrankedTierGames => UnrankedTierGames.Count > 0;
+    public string TierPoolEmptyMessage
+    {
+        get
+        {
+            if (_allGames.Count == 0)
+                return "Add games to your library to rank them in tiers.";
+            if (!string.IsNullOrWhiteSpace(_tierPoolSearchText) || _tierPoolFilterMode != TierPoolFilterMode.All)
+                return "No unranked games match this filter.";
+            return "All matching library games are ranked! Drag any tile back here to unrank it.";
+        }
+    }
     public string TierListSummaryText
     {
         get
@@ -236,6 +247,7 @@ public sealed partial class MainViewModel
             UnrankedTierGames.Add(new TierGameTileViewModel(game, tierKey: null));
 
         OnPropertyChanged(nameof(HasUnrankedTierGames));
+        OnPropertyChanged(nameof(TierPoolEmptyMessage));
     }
 
     public async Task CreateTierListAsync(string name)

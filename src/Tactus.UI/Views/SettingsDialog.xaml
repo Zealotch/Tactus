@@ -396,7 +396,7 @@
                     </StackPanel>
                 </Border>
 
-                <TextBlock Text="SYSTEM &amp; STARTUP" Style="{StaticResource MicroHeaderStyle}" Margin="0,0,0,7" />
+                <TextBlock Text="SYSTEM &amp; TRACKING" Style="{StaticResource MicroHeaderStyle}" Margin="0,0,0,7" />
                 <Border Background="#171716"
                         BorderBrush="{StaticResource BorderSubtleBrush}"
                         BorderThickness="1"
@@ -410,6 +410,19 @@
                                   FontSize="12.5"
                                   Foreground="{StaticResource TextPrimaryBrush}" />
                         <TextBlock Text="Runs Tactus.Daemon quietly in the system tray when you sign in to Windows."
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   TextWrapping="Wrap"
+                                   Margin="22,5,0,0" />
+
+                        <Border Height="1" Background="{StaticResource BorderSubtleBrush}" Margin="0,12,0,12" />
+
+                        <CheckBox Content="Drive-Letter Fallback"
+                                  IsChecked="{Binding IsDriveLetterFallbackEnabled, Mode=OneWay}"
+                                  Command="{Binding ToggleDriveLetterFallbackCommand}"
+                                  FontSize="12.5"
+                                  Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Text="Match games moved to another drive letter if the relative folder path is identical."
                                    FontSize="11.5"
                                    Foreground="{StaticResource TextMutedBrush}"
                                    TextWrapping="Wrap"
@@ -732,13 +745,22 @@
                         </Grid>
 
                         <DockPanel Margin="0,12,0,0">
-                            <Button x:Name="RunBackupNowButton"
-                                    DockPanel.Dock="Right"
-                                    Content="Run Backup Now"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    FontSize="11"
-                                    Padding="10,4"
-                                    Click="RunAutoBackupNow_Click" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="RestoreBackupButton"
+                                        Content="Restore from Backup..."
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Foreground="{StaticResource TextSecondaryBrush}"
+                                        FontSize="11"
+                                        Padding="9,4"
+                                        Margin="0,0,6,0"
+                                        Click="RestoreFromBackup_Click" />
+                                <Button x:Name="RunBackupNowButton"
+                                        Content="Run Backup Now"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        FontSize="11"
+                                        Padding="10,4"
+                                        Click="RunAutoBackupNow_Click" />
+                            </StackPanel>
                             <TextBlock Text="{Binding AutoBackupLastStatusText}"
                                        ToolTip="{Binding AutoBackupLastStatusText}"
                                        FontFamily="{StaticResource FontMono}"

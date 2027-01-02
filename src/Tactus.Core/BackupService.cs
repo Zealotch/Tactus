@@ -5,6 +5,13 @@ using Microsoft.Data.Sqlite;
 
 namespace Tactus.Core;
 
+public sealed record BackupValidationResult(
+    bool IsValid,
+    int SchemaVersion,
+    int GameCount,
+    int SessionCount,
+    string? ErrorMessage);
+
 public sealed class BackupService
 {
     private readonly TactusDb _db;
@@ -273,7 +280,11 @@ public sealed class BackupService
                 throw new InvalidDataException($"Game {game.Id} has negative ManualOffsetSeconds.");
             if (game.InstallSizeBytes is < 0)
                 throw new InvalidDataException($"Game {game.Id} has negative InstallSizeBytes.");
-            if (game.PersonalRating is < 1 or > 10)
+            if (game.PersonalRating.HasValue &&
+                (double.IsNaN(game.PersonalRating.Value) ||
+                 double.IsInfinity(game.PersonalRating.Value) ||
+                 game.PersonalRating.Value < DossierDisplayHelpers.MinRating ||
+                 game.PersonalRating.Value > DossierDisplayHelpers.MaxRating))
                 throw new InvalidDataException($"Game {game.Id} has invalid PersonalRating {game.PersonalRating}.");
 
             if (!string.IsNullOrWhiteSpace(game.TitleRegex))
@@ -541,6 +552,106 @@ public sealed class BackupService
         }
     }
 
+    public static BackupValidationResult ValidateBackupFile(string backupPath)
+    {
+        if (string.IsNullOrWhiteSpace(backupPath))
+            return new BackupValidationResult(false, 0, 0, 0, "Backup path cannot be empty.");
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(backupPath);
+        }
+        catch (Exception ex)
+        {
+            return new BackupValidationResult(false, 0, 0, 0, $"Invalid backup path: {ex.Message}");
+        }
+
+        if (!File.Exists(fullPath))
+            return new BackupValidationResult(false, 0, 0, 0, "Backup file does not exist.");
+
+        var connStr = new SqliteConnectionStringBuilder
+        {
+            DataSource = fullPath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false
+        }.ToString();
+
+        SqliteConnection? conn = null;
+        try
+        {
+            conn = new SqliteConnection(connStr);
+            conn.Open();
+
+            using (var checkCmd = conn.CreateCommand())
+            {
+                checkCmd.CommandText = "PRAGMA integrity_check;";
+                var result = Convert.ToString(checkCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+                if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                    return new BackupValidationResult(false, 0, 0, 0, $"SQLite integrity check failed: {result ?? "unknown"}");
+            }
+
+            int version;
+            using (var verCmd = conn.CreateCommand())
+            {
+                verCmd.CommandText = "PRAGMA user_version;";
+                version = Convert.ToInt32(verCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+                if (version < 1 || version > TactusDb.CurrentSchemaVersion)
+                    return new BackupValidationResult(false, version, 0, 0, $"Unsupported backup schema version {version} (expected 1..{TactusDb.CurrentSchemaVersion}).");
+            }
+
+            var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var tableCmd = conn.CreateCommand())
+            {
+                tableCmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table';";
+                using var reader = tableCmd.ExecuteReader();
+                while (reader.Read())
+                    tables.Add(reader.GetString(0));
+            }
+
+            if (!tables.Contains("Games") || !tables.Contains("Sessions"))
+                return new BackupValidationResult(false, version, 0, 0, "Backup database is missing required Tactus tables (Games, Sessions).");
+
+            if (version >= 7 && !tables.Contains("AppSettings"))
+                return new BackupValidationResult(false, version, 0, 0, "Backup database is missing required AppSettings table.");
+
+            int gameCount;
+            using (var gCmd = conn.CreateCommand())
+            {
+                gCmd.CommandText = "SELECT COUNT(*) FROM Games;";
+                gameCount = Convert.ToInt32(gCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+            }
+
+            int sessionCount;
+            using (var sCmd = conn.CreateCommand())
+            {
+                sCmd.CommandText = "SELECT COUNT(*) FROM Sessions;";
+                sessionCount = Convert.ToInt32(sCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+            }
+
+            return new BackupValidationResult(true, version, gameCount, sessionCount, null);
+        }
+        catch (Exception ex)
+        {
+            return new BackupValidationResult(false, 0, 0, 0, $"Invalid SQLite backup file: {ex.Message}");
+        }
+        finally
+        {
+            if (conn is not null)
+            {
+                try
+                {
+                    conn.Close();
+                    SqliteConnection.ClearPool(conn);
+                    conn.Dispose();
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
     public CompleteBackupRestoreResult RestoreRawDatabaseFile(string sourceDbPath, string dataDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceDbPath);
@@ -550,11 +661,13 @@ public sealed class BackupService
         if (!File.Exists(fullSourcePath))
             throw new FileNotFoundException("Database backup file not found.", fullSourcePath);
 
-        ValidateSqliteDatabaseFile(fullSourcePath);
+        var validation = ValidateBackupFile(fullSourcePath);
+        if (!validation.IsValid)
+            throw new InvalidDataException(validation.ErrorMessage ?? "Invalid SQLite database backup.");
 
         var fullDataDir = Path.GetFullPath(dataDirectory);
         var safetyBackupPath = CreatePreRestoreSafetyBackup(fullDataDir);
-        ReplaceLiveDatabaseFromFile(fullSourcePath);
+        ReplaceLiveDatabaseFromFileWithRollback(fullSourcePath, safetyBackupPath);
 
         var diag = _db.GetDatabaseDiagnostics();
         return new CompleteBackupRestoreResult
@@ -592,8 +705,13 @@ public sealed class BackupService
             var backupsDir = Path.Combine(fullDataDir, DataPaths.BackupsFolderName);
             Directory.CreateDirectory(backupsDir);
             var stamp = _systemClock.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            var safetyPath = Path.Combine(backupsDir, $"pre-restore-{stamp}.db");
-            CreateConsistentSqliteSnapshot(safetyPath);
+            var safetyPath = Path.Combine(backupsDir, $"tactus-pre-restore-{stamp}.db");
+            if (File.Exists(safetyPath))
+                safetyPath = Path.Combine(backupsDir, $"tactus-pre-restore-{stamp}-{Guid.NewGuid().ToString("N")[..6]}.db");
+
+            var tempSafety = $"{safetyPath}.{Guid.NewGuid():N}.tmp";
+            CreateConsistentSqliteSnapshot(tempSafety);
+            File.Move(tempSafety, safetyPath);
             return safetyPath;
         }
         catch
@@ -602,7 +720,10 @@ public sealed class BackupService
         }
     }
 
-    private void ReplaceLiveDatabaseFromFile(string sourceDbPath)
+    private void ReplaceLiveDatabaseFromFile(string sourceDbPath) =>
+        ReplaceLiveDatabaseFromFileWithRollback(sourceDbPath, safetyBackupPath: null);
+
+    private void ReplaceLiveDatabaseFromFileWithRollback(string sourceDbPath, string? safetyBackupPath)
     {
         SqliteConnection.ClearAllPools();
         TryDeleteTempFile($"{_db.DatabasePath}-wal");
@@ -612,8 +733,30 @@ public sealed class BackupService
         if (!string.IsNullOrEmpty(targetDir))
             Directory.CreateDirectory(targetDir);
 
-        File.Copy(sourceDbPath, _db.DatabasePath, overwrite: true);
-        _db.Initialize();
+        try
+        {
+            File.Copy(sourceDbPath, _db.DatabasePath, overwrite: true);
+            _db.Initialize();
+        }
+        catch
+        {
+            if (!string.IsNullOrWhiteSpace(safetyBackupPath) && File.Exists(safetyBackupPath))
+            {
+                try
+                {
+                    SqliteConnection.ClearAllPools();
+                    TryDeleteTempFile($"{_db.DatabasePath}-wal");
+                    TryDeleteTempFile($"{_db.DatabasePath}-shm");
+                    File.Copy(safetyBackupPath, _db.DatabasePath, overwrite: true);
+                    _db.Initialize();
+                }
+                catch
+                {
+                }
+            }
+
+            throw;
+        }
     }
 
     private static string ValidateZipEntryPath(string entryFullName, string normalizedRootWithSep)
@@ -643,50 +786,9 @@ public sealed class BackupService
 
     private static void ValidateSqliteDatabaseFile(string dbFilePath)
     {
-        try
-        {
-            var connStr = new SqliteConnectionStringBuilder
-            {
-                DataSource = dbFilePath,
-                Mode = SqliteOpenMode.ReadOnly,
-                Pooling = false
-            }.ToString();
-
-            using var conn = new SqliteConnection(connStr);
-            conn.Open();
-
-            using (var checkCmd = conn.CreateCommand())
-            {
-                checkCmd.CommandText = "PRAGMA quick_check;";
-                var result = Convert.ToString(checkCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
-                if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"SQLite integrity check failed: {result}");
-            }
-
-            using (var verCmd = conn.CreateCommand())
-            {
-                verCmd.CommandText = "PRAGMA user_version;";
-                var version = Convert.ToInt32(verCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
-                if (version < 1 || version > TactusDb.CurrentSchemaVersion)
-                    throw new InvalidDataException($"Unsupported backup database schema version {version}.");
-            }
-
-            using (var tableCmd = conn.CreateCommand())
-            {
-                tableCmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('Games', 'Sessions');";
-                var tableCount = Convert.ToInt32(tableCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
-                if (tableCount < 2)
-                    throw new InvalidDataException("Backup database is missing required Tactus tables.");
-            }
-        }
-        catch (InvalidDataException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidDataException($"Invalid SQLite database file: {ex.Message}", ex);
-        }
+        var validation = ValidateBackupFile(dbFilePath);
+        if (!validation.IsValid)
+            throw new InvalidDataException(validation.ErrorMessage ?? "Invalid SQLite database file.");
     }
 
     private static void TryDeleteTempFile(string tempFilePath)

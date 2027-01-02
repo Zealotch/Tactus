@@ -161,6 +161,15 @@ public sealed partial class TactusDb
         return list;
     }
 
+    public Dictionary<long, List<CachedScreenshot>> GetScreenshotsForSessions(IReadOnlyCollection<long> sessionIds)
+    {
+        if (sessionIds is null || sessionIds.Count == 0)
+            return [];
+
+        using var conn = OpenConnection();
+        return GetScreenshotsForSessions(conn, null, sessionIds);
+    }
+
     internal Dictionary<long, List<CachedScreenshot>> GetScreenshotsForSessions(
         SqliteConnection conn,
         SqliteTransaction? tx,

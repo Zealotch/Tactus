@@ -49,20 +49,33 @@ public sealed partial class MainViewModel
         get => _editDeveloper;
         set
         {
-            if (SetProperty(ref _editDeveloper, value) && !_isLoadingDetail)
-                ScheduleDebouncedTextSave();
+            if (SetProperty(ref _editDeveloper, value))
+            {
+                OnPropertyChanged(nameof(HasDeveloperText));
+                if (!_isLoadingDetail)
+                    ScheduleDebouncedTextSave();
+            }
         }
     }
+
+    public bool HasDeveloperText => !string.IsNullOrWhiteSpace(_editDeveloper);
 
     public GameStatus EditStatus
     {
         get => _editStatus;
         set
         {
-            if (SetProperty(ref _editStatus, value) && !_isLoadingDetail)
-                _ = SaveImmediatePropertyAsync();
+            if (SetProperty(ref _editStatus, value))
+            {
+                OnPropertyChanged(nameof(IsSelectedStatusCompleted));
+                NotifyMissingExecutableVisualStateChanged();
+                if (!_isLoadingDetail)
+                    _ = SaveImmediatePropertyAsync();
+            }
         }
     }
+
+    public bool IsSelectedStatusCompleted => _editStatus == GameStatus.Completed;
 
     public RatingOption EditPersonalRating
     {
@@ -70,9 +83,43 @@ public sealed partial class MainViewModel
         set
         {
             var next = value ?? RatingOptions[0];
-            if (SetProperty(ref _editPersonalRating, next) && !_isLoadingDetail)
-                _ = SaveImmediatePropertyAsync();
+            if (SetProperty(ref _editPersonalRating, next))
+            {
+                OnPropertyChanged(nameof(EditPersonalRatingValue));
+                if (!_isLoadingDetail)
+                    _ = SaveImmediatePropertyAsync();
+            }
         }
+    }
+
+    public double? EditPersonalRatingValue => _editPersonalRating.Value;
+
+    public async Task ToggleRatingTickAsync(double clickedScore)
+    {
+        if (!HasSelectedGame)
+            return;
+
+        var next = DossierDisplayHelpers.ToggleRating(_editPersonalRating.Value, clickedScore);
+        await SetPersonalRatingAsync(next);
+    }
+
+    public async Task SetPersonalRatingAsync(double? rating)
+    {
+        if (!HasSelectedGame)
+            return;
+
+        var normalized = DossierDisplayHelpers.NormalizeRating(rating);
+        var option = FindRatingOption(normalized);
+        if (ReferenceEquals(_editPersonalRating, option) ||
+            (!_editPersonalRating.Value.HasValue && !option.Value.HasValue) ||
+            (_editPersonalRating.Value.HasValue && option.Value.HasValue && Math.Abs(_editPersonalRating.Value.Value - option.Value.Value) < 0.001))
+            return;
+
+        _editPersonalRating = option;
+        OnPropertyChanged(nameof(EditPersonalRating));
+        OnPropertyChanged(nameof(EditPersonalRatingValue));
+        if (!_isLoadingDetail)
+            await SaveImmediatePropertyAsync();
     }
 
     public SessionYearFilterOption SelectedSessionYearFilter
@@ -99,7 +146,11 @@ public sealed partial class MainViewModel
     public bool HasSessionYearFilter
     {
         get => _hasSessionYearFilter;
-        private set => SetProperty(ref _hasSessionYearFilter, value);
+        private set
+        {
+            if (SetProperty(ref _hasSessionYearFilter, value))
+                OnPropertyChanged(nameof(ShowSessionFilterDivider));
+        }
     }
 
     public int NotedSessionCount
@@ -111,11 +162,13 @@ public sealed partial class MainViewModel
             {
                 OnPropertyChanged(nameof(ShowHasNotesFilterPill));
                 OnPropertyChanged(nameof(HasNotesFilterLabel));
+                OnPropertyChanged(nameof(ShowSessionFilterDivider));
             }
         }
     }
 
     public bool ShowHasNotesFilterPill => SessionLedgerFilter.ShouldShowHasNotesFilter(_notedSessionCount);
+    public bool ShowSessionFilterDivider => HasSessionYearFilter || ShowHasNotesFilterPill;
     public string HasNotesFilterLabel => SessionLedgerFilter.FormatNotesFilterLabel(_notedSessionCount);
 
     public bool IsSessionLedgerFilterActive => _selectedSessionYearFilter.Year.HasValue || _sessionFilterHasNotesOnly;
@@ -139,6 +192,29 @@ public sealed partial class MainViewModel
     }
 
     public bool HasSuggestedTags => SuggestedTags.Count > 0;
+    public bool IsTagSuggestionsOpen
+    {
+        get => _isTagSuggestionsOpen;
+        set
+        {
+            if (SetProperty(ref _isTagSuggestionsOpen, value))
+            {
+                OnPropertyChanged(nameof(ShowTagSuggestions));
+                OnPropertyChanged(nameof(TagSuggestToggleText));
+            }
+        }
+    }
+    public bool IsTagInputFocused
+    {
+        get => _isTagInputFocused;
+        set
+        {
+            if (SetProperty(ref _isTagInputFocused, value))
+                OnPropertyChanged(nameof(ShowTagSuggestions));
+        }
+    }
+    public bool ShowTagSuggestions => HasSuggestedTags && (_isTagSuggestionsOpen || _isTagInputFocused);
+    public string TagSuggestToggleText => _isTagSuggestionsOpen ? "Hide" : "+ Suggest";
 
     public string EditManualOffsetHours
     {
@@ -175,10 +251,16 @@ public sealed partial class MainViewModel
         get => _editNotes;
         set
         {
-            if (SetProperty(ref _editNotes, value) && !_isLoadingDetail)
-                ScheduleDebouncedTextSave();
+            if (SetProperty(ref _editNotes, value))
+            {
+                OnPropertyChanged(nameof(FieldNotesWordCountText));
+                if (!_isLoadingDetail)
+                    ScheduleDebouncedTextSave();
+            }
         }
     }
+
+    public string FieldNotesWordCountText => DossierDisplayHelpers.FormatWordCount(_editNotes);
 
     public bool HasUnsavedChanges
     {
@@ -204,6 +286,10 @@ public sealed partial class MainViewModel
     public bool IsFirstPlayedOverridden { get => _isFirstPlayedOverridden; private set => SetProperty(ref _isFirstPlayedOverridden, value); }
     public DateTimeOffset? SelectedFirstPlayedOverrideUtc => _selectedFirstPlayedOverrideUtc;
     public DateTimeOffset? SelectedEarliestSessionUtc => _selectedEarliestSessionUtc;
+    public bool HasEarliestRecordedSession => _selectedEarliestSessionUtc.HasValue;
+    public string FirstSessionDateToolTip => _selectedEarliestSessionUtc.HasValue
+        ? $"Set to earliest recorded session ({DossierDisplayHelpers.FormatCompletedDateIso(_selectedEarliestSessionUtc)})"
+        : "No recorded sessions for this game";
     public string FirstPlayedToolTip { get => _firstPlayedToolTip; private set => SetProperty(ref _firstPlayedToolTip, value); }
     public string LastPlayedText { get => _lastPlayedText; private set => SetProperty(ref _lastPlayedText, value); }
 
@@ -242,6 +328,9 @@ public sealed partial class MainViewModel
         : RecentSessions.Count < _totalSessionCount
             ? $"{RecentSessions.Count} / {_totalSessionCount}"
             : $"{_totalSessionCount} TOTAL";
+    public string SessionLedgerCountPillText => IsSessionLedgerFilterActive || RecentSessions.Count < _totalSessionCount
+        ? $"{RecentSessions.Count} / {_totalSessionCount}"
+        : _totalSessionCount.ToString(CultureInfo.InvariantCulture);
     public string AverageSessionText { get => _averageSessionText; private set => SetProperty(ref _averageSessionText, value); }
     public string LongestSessionText { get => _longestSessionText; private set => SetProperty(ref _longestSessionText, value); }
     public string Last7DaysText { get => _last7DaysText; private set => SetProperty(ref _last7DaysText, value); }
@@ -264,22 +353,70 @@ public sealed partial class MainViewModel
         {
             if (SetProperty(ref _isSelectedTrackingPaused, value))
             {
-                OnPropertyChanged(nameof(TrackingStateText));
                 OnPropertyChanged(nameof(ToggleTrackingButtonText));
-                OnPropertyChanged(nameof(IsSelectedRulePathBroken));
+                NotifyMissingExecutableVisualStateChanged();
             }
         }
     }
-    public string TrackingStateText => IsSelectedTrackingPaused ? "Tracking: Paused" : "Tracking: Active";
+    public MissingExecutableVisualState SelectedMissingExeVisualState =>
+        RuleHealthChecker.ResolveMissingExecutableVisualState(EditStatus, _selectedRuleHealth.IsBroken, IsSelectedTrackingPaused);
+    public bool IsSelectedRulePathBroken => SelectedMissingExeVisualState == MissingExecutableVisualState.BrokenWarning;
+    public bool IsSelectedRulePathArchived => SelectedMissingExeVisualState == MissingExecutableVisualState.ArchivedStandby;
+    public bool IsSelectedTrackingStandby => !IsSelectedTrackingPaused && IsSelectedRulePathArchived;
+    public bool IsSelectedTrackingMuted => IsSelectedTrackingPaused || IsSelectedTrackingStandby;
+    public bool CanToggleTrackingPaused => HasSelectedGame && !IsSelectedTrackingStandby;
+    public string ToggleTrackingToolTip => IsSelectedTrackingStandby
+        ? "Tracking is already in standby while uninstalled"
+        : IsSelectedTrackingPaused
+            ? "Resume passive tracking for this game"
+            : "Pause passive tracking for this game";
+    public string TrackingStateText => IsSelectedTrackingPaused
+        ? "Tracking: Paused"
+        : IsSelectedTrackingStandby
+            ? "Tracking: Standby (Uninstalled)"
+            : "Tracking: Active";
     public string ToggleTrackingButtonText => IsSelectedTrackingPaused ? "Resume Tracking" : "Pause Tracking";
+
+    private void NotifyMissingExecutableVisualStateChanged()
+    {
+        OnPropertyChanged(nameof(SelectedMissingExeVisualState));
+        OnPropertyChanged(nameof(IsSelectedRulePathBroken));
+        OnPropertyChanged(nameof(IsSelectedRulePathArchived));
+        OnPropertyChanged(nameof(IsSelectedTrackingStandby));
+        OnPropertyChanged(nameof(IsSelectedTrackingMuted));
+        OnPropertyChanged(nameof(CanToggleTrackingPaused));
+        OnPropertyChanged(nameof(ToggleTrackingToolTip));
+        OnPropertyChanged(nameof(TrackingStateText));
+        ToggleTrackingPausedCommand.RaiseCanExecuteChanged();
+    }
     public bool IsSelectedPossibleBootstrapper { get => _isSelectedPossibleBootstrapper; private set => SetProperty(ref _isSelectedPossibleBootstrapper, value); }
     public string CompletedAtBadgeText { get => _completedAtBadgeText; private set => SetProperty(ref _completedAtBadgeText, value); }
     public bool HasCompletedAt { get => _hasCompletedAt; private set => SetProperty(ref _hasCompletedAt, value); }
+    public DateTimeOffset? SelectedCompletedAtUtc => _selectedCompletedAtUtc;
+    public string SelectedCompletedAtDateText => DossierDisplayHelpers.FormatCompletedDateIso(_selectedCompletedAtUtc);
+    public DateTimeOffset? SelectedLatestSessionUtc => _selectedLatestSessionUtc;
+    public bool HasLatestRecordedSession => _selectedLatestSessionUtc.HasValue;
+    public string LastSessionCompletionDateToolTip => _selectedLatestSessionUtc.HasValue
+        ? $"Set to latest recorded session ({DossierDisplayHelpers.FormatCompletedDateIso(_selectedLatestSessionUtc)})"
+        : "No recorded sessions for this game";
     public string WeeklyActivityPeakText { get => _weeklyActivityPeakText; private set => SetProperty(ref _weeklyActivityPeakText, value); }
     public bool HasWeeklyActivity { get => _hasWeeklyActivity; private set => SetProperty(ref _hasWeeklyActivity, value); }
     public bool HasSelectedGameTags => SelectedGameTags.Count > 0;
 
-    public string RuleExePath { get => _ruleExePath; private set => SetProperty(ref _ruleExePath, value); }
+    public string RuleExePath
+    {
+        get => _ruleExePath;
+        private set
+        {
+            if (SetProperty(ref _ruleExePath, value))
+            {
+                OnPropertyChanged(nameof(RuleParentDirectoryDisplay));
+                OnPropertyChanged(nameof(RuleExecutableFileNameDisplay));
+            }
+        }
+    }
+    public string RuleParentDirectoryDisplay => DossierDisplayHelpers.FormatMiddleTruncatedPath(_ruleExePath, maxParentLength: 30).ParentPrefix;
+    public string RuleExecutableFileNameDisplay => DossierDisplayHelpers.FormatMiddleTruncatedPath(_ruleExePath, maxParentLength: 30).FileName;
     public string RuleExeName { get => _ruleExeName; private set => SetProperty(ref _ruleExeName, value); }
     public string RuleTitleRegex { get => _ruleTitleRegex; private set => SetProperty(ref _ruleTitleRegex, value); }
     public bool IsEmulatorRule
@@ -321,13 +458,36 @@ public sealed partial class MainViewModel
     public bool HasAdditionalRules => _selectedGameRules.Count > 1;
     public string AdditionalRulesBadgeText { get => _additionalRulesBadgeText; private set => SetProperty(ref _additionalRulesBadgeText, value); }
     public string? AllRulesTooltip { get => _allRulesTooltip; private set => SetProperty(ref _allRulesTooltip, value); }
-    public bool IsSelectedRulePathBroken => !IsSelectedTrackingPaused && _selectedRuleHealth.IsBroken;
     public string BrokenRuleWarningText { get => _brokenRuleWarningText; private set => SetProperty(ref _brokenRuleWarningText, value); }
     public string? BrokenRuleTooltip { get => _brokenRuleTooltip; private set => SetProperty(ref _brokenRuleTooltip, value); }
     public bool CanLaunchGame => HasSelectedGame && !string.IsNullOrWhiteSpace(_launchExecutablePath);
     public string LaunchGameToolTip => CanLaunchGame && SelectedGameItem is not null
         ? $"Launch {SelectedGameItem.DisplayName}"
         : "No valid executable path linked";
+    public bool CanOpenInstallFolder
+    {
+        get => _canOpenInstallFolder;
+        private set
+        {
+            if (SetProperty(ref _canOpenInstallFolder, value))
+            {
+                OnPropertyChanged(nameof(CanCalculateInstallSize));
+                OnPropertyChanged(nameof(OpenFolderToolTip));
+                OnPropertyChanged(nameof(CalculateFolderSizeToolTip));
+                OpenFolderCommand.RaiseCanExecuteChanged();
+                CalculateFolderSizeCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    private bool _canOpenInstallFolder;
+    public bool CanCalculateInstallSize => CanOpenInstallFolder && !IsCalculatingFolderSize;
+    public string OpenFolderToolTip => CanOpenInstallFolder
+        ? "Open game install folder in Explorer"
+        : "Install folder not found on disk";
+    public string CalculateFolderSizeToolTip => CanOpenInstallFolder
+        ? "Calculate total size of game install folder on disk"
+        : "Install folder not found on disk";
+
     public bool HasExePath
     {
         get => _hasExePath;
@@ -352,7 +512,10 @@ public sealed partial class MainViewModel
         private set
         {
             if (SetProperty(ref _isCalculatingFolderSize, value))
+            {
+                OnPropertyChanged(nameof(CanCalculateInstallSize));
                 CalculateFolderSizeCommand.RaiseCanExecuteChanged();
+            }
         }
     }
 
@@ -457,6 +620,8 @@ public sealed partial class MainViewModel
             EditPersonalRating = FindRatingOption(game.PersonalRating);
             EditTagsCsv = game.TagsCsv;
             NewTagInput = string.Empty;
+            IsTagSuggestionsOpen = false;
+            IsTagInputFocused = false;
             PopulateSelectedGameTags(game.TagsCsv);
             EditManualOffsetHours = (game.ManualOffsetSeconds / 3600).ToString();
             EditManualOffsetMinutes = ((game.ManualOffsetSeconds % 3600) / 60).ToString();
@@ -470,18 +635,10 @@ public sealed partial class MainViewModel
             IsFolderRule = game.MatchMode == RuleMatchMode.Folder;
             IsEmulatorRule = game.MatchMode == RuleMatchMode.TitleRegex || !string.IsNullOrWhiteSpace(game.TitleRegex);
             HasExePath = !string.IsNullOrWhiteSpace(game.ExePath);
+            CanOpenInstallFolder = HasExePath && RuleHealthChecker.DoesInstallFolderExist(game.ExePath);
             HasSelectedCustomIcon = _iconCacheService.HasCustomGameIcon(game.Id);
             IsSelectedTrackingPaused = game.IsTrackingPaused;
-            if (game.Status == GameStatus.Completed && game.CompletedAtUtc.HasValue)
-            {
-                CompletedAtBadgeText = $"Completed {game.CompletedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
-                HasCompletedAt = true;
-            }
-            else
-            {
-                CompletedAtBadgeText = string.Empty;
-                HasCompletedAt = false;
-            }
+            UpdateCompletedAtBadge(game);
             ApplyPersistedFolderSize(game);
             PopulateSelectedGameTags(game.TagsCsv);
         }
@@ -539,8 +696,18 @@ public sealed partial class MainViewModel
             HasManualOffset = game.ManualOffsetSeconds > 0;
             _selectedFirstPlayedOverrideUtc = game.FirstPlayedOverrideUtc;
             _selectedEarliestSessionUtc = stats.EarliestSessionUtc;
+            _selectedLatestSessionUtc = stats.LastPlayedUtc;
+            OnPropertyChanged(nameof(SelectedFirstPlayedOverrideUtc));
+            OnPropertyChanged(nameof(SelectedEarliestSessionUtc));
+            OnPropertyChanged(nameof(HasEarliestRecordedSession));
+            OnPropertyChanged(nameof(FirstSessionDateToolTip));
+            OnPropertyChanged(nameof(SelectedLatestSessionUtc));
+            OnPropertyChanged(nameof(HasLatestRecordedSession));
+            OnPropertyChanged(nameof(LastSessionCompletionDateToolTip));
             IsFirstPlayedOverridden = stats.IsFirstPlayedOverridden;
-            FirstPlayedText = Formatters.FormatLocalDateTime(stats.FirstPlayedUtc);
+            FirstPlayedText = stats.IsFirstPlayedOverridden
+                ? DossierDisplayHelpers.FormatCompletedDateIso(stats.FirstPlayedUtc)
+                : Formatters.FormatLocalDateTime(stats.FirstPlayedUtc);
             FirstPlayedToolTip = stats.IsFirstPlayedOverridden
                 ? stats.EarliestSessionUtc.HasValue
                     ? $"Custom First Played date (Auto: {Formatters.FormatLocalDateTime(stats.EarliestSessionUtc)}). Click to change or reset."
@@ -1107,14 +1274,15 @@ public sealed partial class MainViewModel
         NotifySessionPaginationChanged();
     }
 
-    private RatingOption FindRatingOption(int? rating)
+    private RatingOption FindRatingOption(double? rating)
     {
-        if (!rating.HasValue)
+        var normalized = DossierDisplayHelpers.NormalizeRating(rating);
+        if (!normalized.HasValue)
             return RatingOptions[0];
 
         foreach (var opt in RatingOptions)
         {
-            if (opt.Value == rating.Value)
+            if (opt.Value.HasValue && Math.Abs(opt.Value.Value - normalized.Value) < 0.001)
                 return opt;
         }
 
@@ -1144,6 +1312,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(HasMoreSessions));
         OnPropertyChanged(nameof(LoadMoreSessionsText));
         OnPropertyChanged(nameof(SessionLedgerCountText));
+        OnPropertyChanged(nameof(SessionLedgerCountPillText));
         OnPropertyChanged(nameof(IsSessionLedgerFilterActive));
         OnPropertyChanged(nameof(ShowEmptySessionsMessage));
         OnPropertyChanged(nameof(ShowFilteredEmptySessionsMessage));
@@ -1180,6 +1349,10 @@ public sealed partial class MainViewModel
             IsFirstPlayedOverridden = false;
             _selectedFirstPlayedOverrideUtc = null;
             _selectedEarliestSessionUtc = null;
+            OnPropertyChanged(nameof(SelectedFirstPlayedOverrideUtc));
+            OnPropertyChanged(nameof(SelectedEarliestSessionUtc));
+            OnPropertyChanged(nameof(HasEarliestRecordedSession));
+            OnPropertyChanged(nameof(FirstSessionDateToolTip));
             FirstPlayedToolTip = "Click to set a custom First Played date";
             LastPlayedText = "Never";
             SessionCountText = "0";
@@ -1191,8 +1364,17 @@ public sealed partial class MainViewModel
             SelectedLiveSessionDurationText = "LIVE 0s";
             IsSelectedTrackingPaused = false;
             IsSelectedPossibleBootstrapper = false;
+            _selectedCompletedAtUtc = null;
+            _selectedLatestSessionUtc = null;
+            OnPropertyChanged(nameof(SelectedCompletedAtUtc));
+            OnPropertyChanged(nameof(SelectedCompletedAtDateText));
+            OnPropertyChanged(nameof(SelectedLatestSessionUtc));
+            OnPropertyChanged(nameof(HasLatestRecordedSession));
+            OnPropertyChanged(nameof(LastSessionCompletionDateToolTip));
             CompletedAtBadgeText = string.Empty;
             HasCompletedAt = false;
+            IsTagSuggestionsOpen = false;
+            IsTagInputFocused = false;
             _baseDetailClosedRecordedSeconds = 0;
             _baseDetailManualOffsetSeconds = 0;
             _baseDetailClosedLast7DaysSeconds = 0;
@@ -1204,6 +1386,7 @@ public sealed partial class MainViewModel
             IsFolderRule = false;
             IsEmulatorRule = false;
             HasExePath = false;
+            CanOpenInstallFolder = false;
             HasSelectedCustomIcon = false;
             ApplySelectedGameRules([], RuleHealthReport.EmptyHealthy);
             FolderSizeText = "Not calculated";
@@ -1316,14 +1499,18 @@ public sealed partial class MainViewModel
 
     private Game BuildUpdatedGameFromDossierFields(Game current, string trimmedName)
     {
-        DateTimeOffset? completedAt = EditStatus == GameStatus.Completed
-            ? (current.CompletedAtUtc ?? DateTimeOffset.UtcNow)
-            : null;
+        DateTimeOffset? completedAt;
+        if (EditStatus != GameStatus.Completed)
+            completedAt = null;
+        else if (current.Status == GameStatus.Completed)
+            completedAt = current.CompletedAtUtc;
+        else
+            completedAt = current.CompletedAtUtc ?? DateTimeOffset.UtcNow;
 
         return current with
         {
             DisplayName = trimmedName,
-            Developer = string.IsNullOrWhiteSpace(EditDeveloper) ? null : EditDeveloper.Trim(),
+            Developer = string.IsNullOrWhiteSpace(EditDeveloper) ? null : DossierDisplayHelpers.SanitizeSingleLineText(EditDeveloper),
             Status = EditStatus,
             CompletedAtUtc = completedAt,
             PersonalRating = EditPersonalRating.Value,
@@ -1331,6 +1518,59 @@ public sealed partial class MainViewModel
             IsHidden = EditIsHidden,
             Notes = EditNotes
         };
+    }
+
+    public async Task CommitInlineTitleAsync(string? rawTitle)
+    {
+        if (SelectedGameItem is null || _isDisposed)
+            return;
+
+        var sanitized = DossierDisplayHelpers.SanitizeSingleLineText(rawTitle);
+        if (string.IsNullOrWhiteSpace(sanitized))
+        {
+            _isLoadingDetail = true;
+            try
+            {
+                EditDisplayName = SelectedGameItem.Game.DisplayName;
+            }
+            finally
+            {
+                _isLoadingDetail = false;
+            }
+
+            return;
+        }
+
+        _isLoadingDetail = true;
+        try
+        {
+            EditDisplayName = sanitized;
+        }
+        finally
+        {
+            _isLoadingDetail = false;
+        }
+
+        await SaveImmediatePropertyAsync();
+    }
+
+    public async Task CommitInlineDeveloperAsync(string? rawDeveloper)
+    {
+        if (SelectedGameItem is null || _isDisposed)
+            return;
+
+        var sanitized = DossierDisplayHelpers.SanitizeSingleLineText(rawDeveloper);
+        _isLoadingDetail = true;
+        try
+        {
+            EditDeveloper = sanitized;
+        }
+        finally
+        {
+            _isLoadingDetail = false;
+        }
+
+        await SaveImmediatePropertyAsync();
     }
 
     private async Task SaveImmediatePropertyAsync(bool refreshSidebarKeepingDossier = false)
@@ -1380,13 +1620,76 @@ public sealed partial class MainViewModel
     {
         if (game.Status == GameStatus.Completed && game.CompletedAtUtc.HasValue)
         {
-            CompletedAtBadgeText = $"Completed {game.CompletedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+            _selectedCompletedAtUtc = game.CompletedAtUtc.Value;
+            CompletedAtBadgeText = $"Completed {DossierDisplayHelpers.FormatCompletedDateIso(game.CompletedAtUtc)}";
             HasCompletedAt = true;
         }
         else
         {
+            _selectedCompletedAtUtc = null;
             CompletedAtBadgeText = string.Empty;
             HasCompletedAt = false;
+        }
+
+        OnPropertyChanged(nameof(IsSelectedStatusCompleted));
+        OnPropertyChanged(nameof(SelectedCompletedAtUtc));
+        OnPropertyChanged(nameof(SelectedCompletedAtDateText));
+    }
+
+    public async Task SetSelectedCompletedDateAsync(DateOnly chosenLocalDate)
+    {
+        var item = SelectedGameItem;
+        if (item is null || _isDisposed)
+            return;
+
+        var completedAtUtc = DossierDisplayHelpers.CreateCompletedAtUtcFromLocalDate(chosenLocalDate);
+        var current = item.Game;
+        var updated = current with
+        {
+            Status = GameStatus.Completed,
+            CompletedAtUtc = completedAtUtc
+        };
+
+        try
+        {
+            await Task.Run(() => _db.UpdateGame(updated));
+            if (_isDisposed)
+                return;
+
+            var refreshed = await Task.Run(() => _db.GetGameById(updated.Id)) ?? updated;
+            item.UpdateGame(refreshed);
+            UpdateCompletedAtBadge(refreshed);
+            _daemonBridge.SignalConfigReload();
+            NotifyDossierAutoSaved();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update completed date: {ex.Message}";
+        }
+    }
+
+    public async Task ClearSelectedCompletedDateAsync()
+    {
+        var item = SelectedGameItem;
+        if (item is null || _isDisposed)
+            return;
+
+        var gameId = item.Id;
+        try
+        {
+            await Task.Run(() => _db.SetGameCompletedAt(gameId, null));
+            if (_isDisposed)
+                return;
+
+            var refreshed = await Task.Run(() => _db.GetGameById(gameId)) ?? (item.Game with { CompletedAtUtc = null });
+            item.UpdateGame(refreshed);
+            UpdateCompletedAtBadge(refreshed);
+            _daemonBridge.SignalConfigReload();
+            NotifyDossierAutoSaved();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not clear completed date: {ex.Message}";
         }
     }
 
@@ -1454,7 +1757,9 @@ public sealed partial class MainViewModel
             IsFirstPlayedOverridden = normalizedUtc.HasValue;
 
             var effectiveFirst = normalizedUtc ?? _selectedEarliestSessionUtc;
-            FirstPlayedText = Formatters.FormatLocalDateTime(effectiveFirst);
+            FirstPlayedText = normalizedUtc.HasValue
+                ? DossierDisplayHelpers.FormatCompletedDateIso(normalizedUtc)
+                : Formatters.FormatLocalDateTime(effectiveFirst);
             FirstPlayedToolTip = normalizedUtc.HasValue
                 ? _selectedEarliestSessionUtc.HasValue
                     ? $"Custom First Played date (Auto: {Formatters.FormatLocalDateTime(_selectedEarliestSessionUtc)}). Click to change or reset."
@@ -1596,21 +1901,29 @@ public sealed partial class MainViewModel
             {
                 try
                 {
-                    var newIconFile = await _iconCacheService.ImportCustomIconAsync(result.NewPrimaryPath);
-                    if (newIconFile is not null)
+                    var latest = await Task.Run(() => _db.GetGameById(current.Id));
+                    var oldIconFile = latest?.IconCachePath;
+                    if (!string.IsNullOrWhiteSpace(oldIconFile))
+                        await Task.Run(() => _iconCacheService.TryDeleteIcon(oldIconFile));
+
+                    var newIconFile = await _iconCacheService.ExtractAndCacheIconAsync(result.NewPrimaryPath);
+                    if (latest is not null && newIconFile is not null)
                     {
-                        var latest = await Task.Run(() => _db.GetGameById(current.Id));
-                        if (latest is not null)
-                        {
-                            var oldIconFile = latest.IconCachePath;
-                            await Task.Run(() =>
-                            {
-                                _db.UpdateGame(latest with { IconCachePath = newIconFile });
-                                if (!string.Equals(oldIconFile, newIconFile, StringComparison.OrdinalIgnoreCase))
-                                    _iconCacheService.TryDeleteIcon(oldIconFile);
-                            });
-                        }
+                        await Task.Run(() => _db.UpdateGame(latest with { IconCachePath = newIconFile }));
                     }
+                }
+                catch
+                {
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.NewPrimaryPath) && RuleHealthChecker.DoesInstallFolderExist(result.NewPrimaryPath))
+            {
+                try
+                {
+                    var sizeResult = await _folderScanService.CalculateDirectorySizeAsync(result.NewPrimaryPath);
+                    if (sizeResult.TotalBytes > 0)
+                        await Task.Run(() => _db.UpdateGameInstallSize(current.Id, sizeResult.TotalBytes, DateTimeOffset.UtcNow));
                 }
                 catch
                 {
@@ -1690,7 +2003,9 @@ public sealed partial class MainViewModel
         }
 
         _launchExecutablePath = RuleHealthChecker.ResolveLaunchExecutablePath(rules);
-        OnPropertyChanged(nameof(IsSelectedRulePathBroken));
+        CanOpenInstallFolder = HasExePath && RuleHealthChecker.DoesInstallFolderExist(RuleExePath);
+        ApplyPersistedFolderSize(SelectedGameItem?.Game);
+        NotifyMissingExecutableVisualStateChanged();
         OnPropertyChanged(nameof(CanLaunchGame));
         OnPropertyChanged(nameof(LaunchGameToolTip));
     }
@@ -1942,6 +2257,8 @@ public sealed partial class MainViewModel
 
         OnPropertyChanged(nameof(HasSelectedGameTags));
         OnPropertyChanged(nameof(HasSuggestedTags));
+        OnPropertyChanged(nameof(ShowTagSuggestions));
+        ToggleTagSuggestionsCommand.RaiseCanExecuteChanged();
     }
 
     public void CommitNewTagInput()
@@ -2041,7 +2358,7 @@ public sealed partial class MainViewModel
     {
         if (game?.InstallSizeBytes is long sizeBytes)
         {
-            FolderSizeText = Formatters.FormatBytes(sizeBytes);
+            FolderSizeText = DossierDisplayHelpers.FormatInstallSize(sizeBytes, CanOpenInstallFolder);
             FolderSizeTooltip = game.InstallSizeUpdatedAtUtc.HasValue
                 ? $"Last calculated: {Formatters.FormatLocalDateTime(game.InstallSizeUpdatedAtUtc)}"
                 : null;

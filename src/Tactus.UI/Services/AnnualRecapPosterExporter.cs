@@ -1463,7 +1463,7 @@ public sealed class AnnualRecapPosterExporter
                 });
                 titleDate.Children.Add(new TextBlock
                 {
-                    Text = item.CompletedAtLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
+                    Text = item.CompletedAtLocal.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
                     FontFamily = MonoFont,
                     FontSize = 11,
                     Foreground = TextMutedBrush,
@@ -1951,7 +1951,7 @@ public sealed class AnnualRecapPosterExporter
         return track;
     }
 
-    private static Border BuildRatingPill(int rating)
+    private static Border BuildRatingPill(double rating)
     {
         return new Border
         {
@@ -1964,7 +1964,7 @@ public sealed class AnnualRecapPosterExporter
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
-                Text = $"{rating}/10",
+                Text = DossierDisplayHelpers.FormatRatingOutOfTen(rating),
                 FontFamily = MonoFont,
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,

@@ -29,6 +29,7 @@ public sealed partial class DaemonBridge
     public const string StartupRegistryValueName = "TactusDaemon";
 
     private const string StartupRunRegistrySubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const uint WM_CLOSE = 0x0010;
     private const uint WM_TACTUS_TEST_OVERLAY = 0x8002;
     private const uint WM_TACTUS_DISCARD_ACTIVE_SESSION = 0x8003;
     private const int SW_RESTORE = 9;
@@ -346,6 +347,57 @@ public sealed partial class DaemonBridge
         catch (IOException)
         {
         }
+    }
+
+    public async Task<bool> StopDaemonGracefullyAsync(TimeSpan? timeout = null)
+    {
+        if (!IsDaemonRunning())
+            return false;
+
+        try
+        {
+            var hwnd = FindWindowW(DaemonWindowClassName, null);
+            if (hwnd != 0)
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+        catch
+        {
+        }
+
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(4));
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!IsDaemonRunning())
+                return true;
+            await Task.Delay(120);
+        }
+
+        // Fallback: terminate any remaining Tactus.Daemon process if WM_CLOSE timed out
+        try
+        {
+            foreach (var proc in Process.GetProcessesByName("Tactus.Daemon"))
+            {
+                using (proc)
+                {
+                    try
+                    {
+                        if (!proc.HasExited)
+                        {
+                            proc.Kill(entireProcessTree: false);
+                            proc.WaitForExit(1500);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return true;
     }
 
     public static unsafe void FocusExistingUiWindow()

@@ -54,7 +54,7 @@ public sealed record OpenDataArchiveGame
     public required string DisplayName { get; init; }
     public string? Developer { get; init; }
     public GameStatus Status { get; init; }
-    public int? PersonalRating { get; init; }
+    public double? PersonalRating { get; init; }
     public DateTimeOffset? CompletedAtUtc { get; init; }
     public long ManualOffsetSeconds { get; init; }
     public List<string> Tags { get; init; } = [];
@@ -78,6 +78,24 @@ public sealed record OpenDataArchiveSession
     public string? Note { get; init; }
 }
 
+public sealed record OpenDataArchiveTierEntry
+{
+    public long GameId { get; init; }
+    public required string GameName { get; init; }
+    public required string TierKey { get; init; }
+    public int SortOrder { get; init; }
+}
+
+public sealed record OpenDataArchiveTierList
+{
+    public long Id { get; init; }
+    public required string Name { get; init; }
+    public DateTimeOffset CreatedAtUtc { get; init; }
+    public DateTimeOffset UpdatedAtUtc { get; init; }
+    public List<TierDefinition> Tiers { get; init; } = [];
+    public List<OpenDataArchiveTierEntry> Entries { get; init; } = [];
+}
+
 public sealed record OpenDataArchivePayload
 {
     public DateTimeOffset ExportedAtUtc { get; init; }
@@ -85,6 +103,7 @@ public sealed record OpenDataArchivePayload
     public int SchemaVersion { get; init; }
     public List<OpenDataArchiveGame> Games { get; init; } = [];
     public List<OpenDataArchiveSession> Sessions { get; init; } = [];
+    public List<OpenDataArchiveTierList> TierLists { get; init; } = [];
 }
 
 [JsonSourceGenerationOptions(

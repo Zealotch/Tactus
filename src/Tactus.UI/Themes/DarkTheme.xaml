@@ -397,7 +397,8 @@
         <Setter Property="Background" Value="{StaticResource BgElevatedBrush}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="CaretBrush" Value="{StaticResource AccentPrimaryBrush}" />
-        <Setter Property="SelectionBrush" Value="{StaticResource AccentSoftBgBrush}" />
+        <Setter Property="SelectionBrush" Value="#E0A84B" />
+        <Setter Property="SelectionOpacity" Value="0.45" />
         <Setter Property="SelectionTextBrush" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -1134,7 +1135,126 @@
         </Style.Triggers>
     </Style>
 
+    <Style x:Key="CompactChronographComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <ToggleButton x:Name="ToggleButton"
+                                      Focusable="False"
+                                      Cursor="Hand"
+                                      ClickMode="Press"
+                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border x:Name="Bd"
+                                            Background="#141417"
+                                            BorderBrush="#2A2A30"
+                                            BorderThickness="1"
+                                            CornerRadius="5">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="20" />
+                                            </Grid.ColumnDefinitions>
+                                            <Path Grid.Column="1"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Data="M 0,0 L 3.5,3.5 L 7,0"
+                                                  Stroke="{StaticResource TextSecondaryBrush}"
+                                                  StrokeThickness="1.3"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round" />
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="#1B1B20" />
+                                            <Setter TargetName="Bd" Property="BorderBrush" Value="#42424A" />
+                                        </Trigger>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderFocusBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+
+                        <ContentPresenter x:Name="ContentSite"
+                                          IsHitTestVisible="False"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          Margin="8,0,20,0"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Left" />
+
+                        <Popup x:Name="Popup"
+                               Placement="Bottom"
+                               IsOpen="{TemplateBinding IsDropDownOpen}"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               PopupAnimation="Fade">
+                            <Border MinWidth="{TemplateBinding ActualWidth}"
+                                    MaxHeight="220"
+                                    Background="#151517"
+                                    BorderBrush="#2E2E35"
+                                    BorderThickness="1"
+                                    CornerRadius="5"
+                                    Margin="0,3,0,4"
+                                    Padding="0,3">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.55" Color="#000000" />
+                                </Border.Effect>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" SnapsToDevicePixels="True">
+                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Matte Chronograph Calendar & DatePicker -->
+    <Style TargetType="DatePickerTextBox">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        <Setter Property="CaretBrush" Value="{StaticResource AccentPrimaryBrush}" />
+        <Setter Property="SelectionBrush" Value="#E0A84B" />
+        <Setter Property="SelectionOpacity" Value="0.45" />
+        <Setter Property="SelectionTextBrush" Value="{StaticResource TextPrimaryBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="2,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DatePickerTextBox">
+                    <Grid Background="Transparent">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Margin="0"
+                                      Background="Transparent"
+                                      VerticalAlignment="Center"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden" />
+                        <ContentControl x:Name="PART_Watermark"
+                                        Content="{TemplateBinding Text}"
+                                        Foreground="{StaticResource TextMutedBrush}"
+                                        IsHitTestVisible="False"
+                                        Focusable="False"
+                                        VerticalAlignment="Center"
+                                        Margin="2,0,0,0"
+                                        Visibility="Collapsed" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="DarkCalendarDayButtonStyle" TargetType="CalendarDayButton">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
@@ -1144,6 +1264,7 @@
         <Setter Property="MinHeight" Value="26" />
         <Setter Property="Margin" Value="1" />
         <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CalendarDayButton">
@@ -1151,19 +1272,19 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="Transparent"
                             BorderThickness="1"
-                            CornerRadius="3">
+                            CornerRadius="4">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsInactive" Value="True">
-                            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                            <Setter Property="Foreground" Value="#4D4C47" />
                         </Trigger>
                         <Trigger Property="IsToday" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="#66E09F3E" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#77E09F3E" />
                             <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgHoverBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="#242429" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentPrimaryBrush}" />
@@ -1181,29 +1302,43 @@
     </Style>
 
     <Style x:Key="DarkCalendarButtonStyle" TargetType="CalendarButton">
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="#18181B" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
         <Setter Property="FontSize" Value="11" />
-        <Setter Property="MinWidth" Value="48" />
-        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="MinWidth" Value="50" />
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="Margin" Value="2" />
         <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CalendarButton">
                     <Border x:Name="Bd"
                             Background="{TemplateBinding Background}"
-                            CornerRadius="3"
+                            BorderBrush="Transparent"
+                            BorderThickness="1"
+                            CornerRadius="4"
                             Padding="6,4">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsInactive" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="Transparent" />
+                            <Setter Property="Foreground" Value="#54534E" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgHoverBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="#242429" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#3A3A44" />
                         </Trigger>
                         <Trigger Property="HasSelectedDays" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#77E09F3E" />
                             <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                        <Trigger Property="IsFocused" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -1212,10 +1347,12 @@
     </Style>
 
     <Style x:Key="DarkCalendarStyle" TargetType="Calendar">
-        <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+        <Setter Property="Background" Value="#141417" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="#2E2E34" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="UseLayoutRounding" Value="True" />
         <Setter Property="CalendarDayButtonStyle" Value="{StaticResource DarkCalendarDayButtonStyle}" />
         <Setter Property="CalendarButtonStyle" Value="{StaticResource DarkCalendarButtonStyle}" />
         <Setter Property="CalendarItemStyle">
@@ -1224,19 +1361,36 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="CalendarItem">
-                                <Border Background="{StaticResource BgSurfaceBrush}"
-                                        BorderBrush="{StaticResource BorderDefaultBrush}"
+                                <ControlTemplate.Resources>
+                                    <DataTemplate x:Key="{x:Static CalendarItem.DayTitleTemplateResourceKey}">
+                                        <TextBlock Text="{Binding}"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="10"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#7E7D77"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,2,0,5" />
+                                    </DataTemplate>
+                                </ControlTemplate.Resources>
+                                <Border Background="#141417"
+                                        BorderBrush="#2E2E34"
                                         BorderThickness="1"
                                         CornerRadius="6"
-                                        Padding="8">
-                                    <Grid x:Name="PART_Root">
+                                        Padding="9"
+                                        Margin="0,3,0,4">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.6" Color="#000000" />
+                                    </Border.Effect>
+                                    <Grid x:Name="PART_Root" MinWidth="216">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,6">
                                             <Button x:Name="PART_PreviousButton"
                                                     DockPanel.Dock="Left"
+                                                    Focusable="False"
                                                     Content="‹"
                                                     Style="{StaticResource GhostButtonStyle}"
                                                     FontFamily="{StaticResource FontMono}"
@@ -1244,12 +1398,14 @@
                                                     Padding="8,2" />
                                             <Button x:Name="PART_NextButton"
                                                     DockPanel.Dock="Right"
+                                                    Focusable="False"
                                                     Content="›"
                                                     Style="{StaticResource GhostButtonStyle}"
                                                     FontFamily="{StaticResource FontMono}"
                                                     FontSize="14"
                                                     Padding="8,2" />
                                             <Button x:Name="PART_HeaderButton"
+                                                    Focusable="False"
                                                     Style="{StaticResource GhostButtonStyle}"
                                                     Foreground="{StaticResource TextPrimaryBrush}"
                                                     FontWeight="SemiBold"
@@ -1257,41 +1413,59 @@
                                                     Padding="6,2"
                                                     HorizontalAlignment="Center" />
                                         </DockPanel>
-                                        <Grid x:Name="PART_MonthView" Grid.Row="1" Visibility="Visible">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                            </Grid.RowDefinitions>
+                                        <Grid x:Name="MonthViewHost" Grid.Row="1">
+                                            <Grid x:Name="PART_MonthView">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                            </Grid>
                                         </Grid>
-                                        <Grid x:Name="PART_YearView" Grid.Row="1" Visibility="Hidden">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="*" />
-                                                <RowDefinition Height="*" />
-                                                <RowDefinition Height="*" />
-                                            </Grid.RowDefinitions>
+                                        <Grid x:Name="YearViewHost" Grid.Row="1" Visibility="Collapsed" MinHeight="144">
+                                            <Grid x:Name="PART_YearView">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="*" />
+                                                    <RowDefinition Height="*" />
+                                                    <RowDefinition Height="*" />
+                                                </Grid.RowDefinitions>
+                                            </Grid>
                                         </Grid>
                                     </Grid>
                                 </Border>
+                                <ControlTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding DisplayMode, RelativeSource={RelativeSource AncestorType=Calendar}}" Value="Month">
+                                        <Setter TargetName="MonthViewHost" Property="Visibility" Value="Visible" />
+                                        <Setter TargetName="YearViewHost" Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding DisplayMode, RelativeSource={RelativeSource AncestorType=Calendar}}" Value="Year">
+                                        <Setter TargetName="MonthViewHost" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="YearViewHost" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding DisplayMode, RelativeSource={RelativeSource AncestorType=Calendar}}" Value="Decade">
+                                        <Setter TargetName="MonthViewHost" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="YearViewHost" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </Setter.Value>
                     </Setter>
@@ -1301,13 +1475,15 @@
     </Style>
 
     <Style TargetType="DatePicker">
-        <Setter Property="Background" Value="{StaticResource BgElevatedBrush}" />
+        <Setter Property="Background" Value="#141417" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="#2A2A30" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Height" Value="28" />
         <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="CalendarStyle" Value="{StaticResource DarkCalendarStyle}" />
+        <Setter Property="helpers:IsoDatePickerBehavior.IsEnabled" Value="True" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
@@ -1316,8 +1492,8 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="4"
-                            Padding="6,3,4,3">
+                            CornerRadius="5"
+                            Padding="7,0,4,0">
                         <Grid x:Name="PART_Root">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -1329,7 +1505,8 @@
                                                Foreground="{TemplateBinding Foreground}"
                                                CaretBrush="{StaticResource AccentPrimaryBrush}"
                                                BorderThickness="0"
-                                               Padding="2,1"
+                                               Padding="0"
+                                               VerticalAlignment="Center"
                                                VerticalContentAlignment="Center"
                                                FontFamily="{TemplateBinding FontFamily}"
                                                FontSize="{TemplateBinding FontSize}" />
@@ -1353,7 +1530,7 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="BtnBd" Property="Background" Value="{StaticResource BgHoverBrush}" />
+                                                <Setter TargetName="BtnBd" Property="Background" Value="#242429" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -1368,7 +1545,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="#46453E" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#42424A" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderFocusBrush}" />

@@ -30,6 +30,7 @@ public sealed class RuleMatcher
     public IReadOnlySet<string> TitleRegexExeNames => _snapshot.TitleRegexExeNames;
     public bool HasFolderRules => _snapshot.FolderRules.Count > 0;
     public bool HasPreservedPausedRules => _snapshot.HasPreservedPausedRules;
+    public bool IsDriveLetterFallbackEnabled => _snapshot.DriveLetterFallbackEnabled;
     public int TrackedGameCount => _snapshot.TrackedGameCount;
 
     public string? GetGameDisplayName(long gameId) =>
@@ -91,10 +92,17 @@ public sealed class RuleMatcher
         if (_db is null)
             throw new InvalidOperationException("No database attached to RuleMatcher.");
 
-        LoadRules(_db.GetAllGames(includeHidden: true), _db.GetAllRules(), preserveActiveGameIds);
+        LoadRules(
+            _db.GetAllGames(includeHidden: true),
+            _db.GetAllRules(),
+            preserveActiveGameIds,
+            driveLetterFallbackEnabled: _db.IsDriveLetterFallbackEnabled());
     }
 
-    public void LoadRules(IEnumerable<Game> games, IReadOnlySet<long>? preserveActiveGameIds = null)
+    public void LoadRules(
+        IEnumerable<Game> games,
+        IReadOnlySet<long>? preserveActiveGameIds = null,
+        bool driveLetterFallbackEnabled = false)
     {
         ArgumentNullException.ThrowIfNull(games);
         var gameList = games as IReadOnlyList<Game> ?? games.ToList();
@@ -112,13 +120,14 @@ public sealed class RuleMatcher
             });
         }
 
-        LoadRules(gameList, synthesizedRules, preserveActiveGameIds);
+        LoadRules(gameList, synthesizedRules, preserveActiveGameIds, driveLetterFallbackEnabled);
     }
 
     public void LoadRules(
         IEnumerable<Game> games,
         IEnumerable<GameRule> rules,
-        IReadOnlySet<long>? preserveActiveGameIds = null)
+        IReadOnlySet<long>? preserveActiveGameIds = null,
+        bool driveLetterFallbackEnabled = false)
     {
         ArgumentNullException.ThrowIfNull(games);
         ArgumentNullException.ThrowIfNull(rules);
@@ -145,6 +154,7 @@ public sealed class RuleMatcher
         var regexExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var regexRulesByExe = new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase);
         var directRulesByPath = new Dictionary<string, DirectRule>(StringComparer.Ordinal);
+        var directRulesByRelativePath = new Dictionary<string, DirectRule>(StringComparer.Ordinal);
         var folderRules = new List<FolderRule>();
         var activeMatchedGameIds = new HashSet<long>();
 
@@ -161,7 +171,10 @@ public sealed class RuleMatcher
                 try
                 {
                     var prefix = PathNormalizer.NormalizeFolderPrefix(rule.ExePath);
-                    folderRules.Add(new FolderRule(rule.GameId, prefix));
+                    var relativePrefix = PathNormalizer.StripDriveLetter(prefix);
+                    if (relativePrefix is not null && !relativePrefix.EndsWith('\\'))
+                        relativePrefix += '\\';
+                    folderRules.Add(new FolderRule(rule.GameId, prefix, relativePrefix));
                     activeMatchedGameIds.Add(rule.GameId);
                 }
                 catch (ArgumentException)
@@ -205,7 +218,13 @@ public sealed class RuleMatcher
             else if (!string.IsNullOrWhiteSpace(rule.ExePath))
             {
                 var normalizedPath = PathNormalizer.NormalizeExePath(rule.ExePath)!;
-                directRulesByPath[normalizedPath] = new DirectRule(rule.GameId, exeName);
+                var directRule = new DirectRule(rule.GameId, exeName);
+                directRulesByPath[normalizedPath] = directRule;
+
+                var relPath = PathNormalizer.StripDriveLetter(normalizedPath);
+                if (relPath is not null)
+                    directRulesByRelativePath.TryAdd(relPath, directRule);
+
                 trackedExes.Add(exeName);
                 activeMatchedGameIds.Add(rule.GameId);
             }
@@ -222,8 +241,10 @@ public sealed class RuleMatcher
             regexExes,
             regexRulesByExe,
             directRulesByPath,
+            directRulesByRelativePath,
             folderRules,
             hasPreservedPaused,
+            driveLetterFallbackEnabled,
             activeMatchedGameIds.Count,
             gameNamesById);
     }
@@ -268,11 +289,24 @@ public sealed class RuleMatcher
         {
             var normalizedPath = PathNormalizer.NormalizeExePath(exePath)!;
 
+            // Step 1 (Always First): exact normalized full-path match.
             if (hasTrackedExe &&
                 snapshot.DirectRulesByPath.TryGetValue(normalizedPath, out var directRule) &&
                 string.Equals(directRule.ExeName, normalizedExeName, StringComparison.OrdinalIgnoreCase))
             {
                 return directRule.GameId;
+            }
+
+            // Step 2 (Opt-In Only): deterministic relative-path match stripping ONLY the drive letter.
+            if (snapshot.DriveLetterFallbackEnabled && hasTrackedExe)
+            {
+                var relativePath = PathNormalizer.StripDriveLetter(normalizedPath);
+                if (relativePath is not null &&
+                    snapshot.DirectRulesByRelativePath.TryGetValue(relativePath, out var fallbackRule) &&
+                    string.Equals(fallbackRule.ExeName, normalizedExeName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return fallbackRule.GameId;
+                }
             }
 
             if (hasFolderRules && !IsIgnoredFolderHelper(normalizedExeName))
@@ -282,6 +316,22 @@ public sealed class RuleMatcher
                     if (normalizedPath.StartsWith(folderRule.NormalizedFolderPrefix, StringComparison.Ordinal))
                         return folderRule.GameId;
                 }
+
+                if (snapshot.DriveLetterFallbackEnabled)
+                {
+                    var relativePath = PathNormalizer.StripDriveLetter(normalizedPath);
+                    if (relativePath is not null)
+                    {
+                        foreach (var folderRule in snapshot.FolderRules)
+                        {
+                            if (folderRule.RelativeFolderPrefix is not null &&
+                                relativePath.StartsWith(folderRule.RelativeFolderPrefix, StringComparison.Ordinal))
+                            {
+                                return folderRule.GameId;
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -290,15 +340,17 @@ public sealed class RuleMatcher
 
     private readonly record struct CompiledRegexRule(long GameId, Regex Pattern);
     private readonly record struct DirectRule(long GameId, string ExeName);
-    private readonly record struct FolderRule(long GameId, string NormalizedFolderPrefix);
+    private readonly record struct FolderRule(long GameId, string NormalizedFolderPrefix, string? RelativeFolderPrefix);
 
     private sealed class RuleSnapshot(
         HashSet<string> trackedExeNames,
         HashSet<string> titleRegexExeNames,
         Dictionary<string, List<CompiledRegexRule>> regexRulesByExe,
         Dictionary<string, DirectRule> directRulesByPath,
+        Dictionary<string, DirectRule> directRulesByRelativePath,
         List<FolderRule> folderRules,
         bool hasPreservedPausedRules,
+        bool driveLetterFallbackEnabled,
         int trackedGameCount,
         Dictionary<long, string> gameNamesById)
     {
@@ -307,7 +359,9 @@ public sealed class RuleMatcher
             new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, List<CompiledRegexRule>>(StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, DirectRule>(StringComparer.Ordinal),
+            new Dictionary<string, DirectRule>(StringComparer.Ordinal),
             [],
+            false,
             false,
             0,
             []);
@@ -316,8 +370,10 @@ public sealed class RuleMatcher
         public HashSet<string> TitleRegexExeNames { get; } = titleRegexExeNames;
         public Dictionary<string, List<CompiledRegexRule>> RegexRulesByExe { get; } = regexRulesByExe;
         public Dictionary<string, DirectRule> DirectRulesByPath { get; } = directRulesByPath;
+        public Dictionary<string, DirectRule> DirectRulesByRelativePath { get; } = directRulesByRelativePath;
         public List<FolderRule> FolderRules { get; } = folderRules;
         public bool HasPreservedPausedRules { get; } = hasPreservedPausedRules;
+        public bool DriveLetterFallbackEnabled { get; } = driveLetterFallbackEnabled;
         public int TrackedGameCount { get; } = trackedGameCount;
         public Dictionary<long, string> GameNamesById { get; } = gameNamesById;
     }

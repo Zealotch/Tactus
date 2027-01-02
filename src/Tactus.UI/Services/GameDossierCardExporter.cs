@@ -263,7 +263,7 @@ public sealed class GameDossierCardExporter
 
         if (game.Status == GameStatus.Completed && game.CompletedAtUtc.HasValue)
         {
-            var dateStr = game.CompletedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var dateStr = DossierDisplayHelpers.FormatCompletedDateIso(game.CompletedAtUtc);
             badgeRow.Children.Add(MakePill(
                 $"COMPLETED {dateStr}",
                 BgBadgeBrush,
@@ -274,7 +274,7 @@ public sealed class GameDossierCardExporter
         if (game.PersonalRating.HasValue)
         {
             badgeRow.Children.Add(MakePill(
-                $"{game.PersonalRating.Value}/10",
+                DossierDisplayHelpers.FormatRatingOutOfTen(game.PersonalRating),
                 AccentSoftBgBrush,
                 AccentSoftBorderBrush,
                 AccentAmberBrush));

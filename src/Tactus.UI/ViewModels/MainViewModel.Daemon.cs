@@ -63,6 +63,14 @@ public sealed partial class MainViewModel
         private set => SetProperty(ref _isStartupEnabled, value);
     }
 
+    public bool IsDriveLetterFallbackEnabled
+    {
+        get => _isDriveLetterFallbackEnabled;
+        private set => SetProperty(ref _isDriveLetterFallbackEnabled, value);
+    }
+
+    public string BackupsDirectoryPath => Path.Combine(_dataDirectory, DataPaths.BackupsFolderName);
+
     public bool IsTrackingOverlayEnabled
     {
         get => _isTrackingOverlayEnabled;
@@ -196,8 +204,8 @@ public sealed partial class MainViewModel
         IsRescanningWatchedFolders = true;
         try
         {
-            var existingRules = await Task.Run(() => _db.GetAllRules());
-            return await _folderScanService.ScanWatchedFoldersAsync(folders, existingRules);
+            var (existingRules, driveFallback) = await Task.Run(() => (_db.GetAllRules(), _db.IsDriveLetterFallbackEnabled()));
+            return await _folderScanService.ScanWatchedFoldersAsync(folders, existingRules, driveLetterFallback: driveFallback);
         }
         finally
         {
@@ -675,12 +683,29 @@ public sealed partial class MainViewModel
             IsSessionEndOverlayEnabled = _db.IsSessionEndOverlayEnabled();
             OverlayCorner = _db.GetOverlayCorner();
             OverlayDurationSeconds = _db.GetOverlayDurationSeconds();
+            IsDriveLetterFallbackEnabled = _db.IsDriveLetterFallbackEnabled();
             RefreshWatchedFolders();
             RefreshScreenshotFolders();
             RefreshAutoBackupConfig();
         }
         catch
         {
+        }
+    }
+
+    private async Task ToggleDriveLetterFallbackAsync()
+    {
+        var nextEnabled = !IsDriveLetterFallbackEnabled;
+        try
+        {
+            await Task.Run(() => _db.SetDriveLetterFallbackEnabled(nextEnabled));
+            IsDriveLetterFallbackEnabled = nextEnabled;
+            _daemonBridge.SignalConfigReload();
+            NotifySettingsAutoSaved();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update Drive-Letter Fallback setting: {ex.Message}";
         }
     }
 
@@ -1015,15 +1040,33 @@ public sealed partial class MainViewModel
     public async Task<CompleteBackupRestoreResult> RestoreCompleteBackupZipAsync(string sourcePath)
     {
         IsBusy = true;
+        var daemonWasRunning = false;
         try
         {
+            daemonWasRunning = await _daemonBridge.StopDaemonGracefullyAsync();
             var result = await Task.Run(() => _backupService.RestoreCompleteBackupZip(sourcePath, _dataDirectory));
-            _daemonBridge.SignalConfigReload();
+            if (daemonWasRunning)
+            {
+                _daemonBridge.TryStartDaemon();
+                await Task.Delay(350);
+            }
+            else
+            {
+                _daemonBridge.SignalConfigReload();
+            }
+
+            await RefreshAsync();
+            RefreshDaemonMenuState();
             var msg = $"Restored {result.GamesCount} games & {result.RestoredIconCount} icons from {Path.GetFileName(sourcePath)}.";
             StatusMessage = msg;
             ShowToast(msg);
-            await RefreshAsync();
             return result;
+        }
+        catch
+        {
+            if (daemonWasRunning && !_daemonBridge.IsDaemonRunning())
+                _daemonBridge.TryStartDaemon();
+            throw;
         }
         finally
         {
@@ -1034,15 +1077,33 @@ public sealed partial class MainViewModel
     public async Task<CompleteBackupRestoreResult> RestoreRawDatabaseAsync(string sourcePath)
     {
         IsBusy = true;
+        var daemonWasRunning = false;
         try
         {
+            daemonWasRunning = await _daemonBridge.StopDaemonGracefullyAsync();
             var result = await Task.Run(() => _backupService.RestoreRawDatabaseFile(sourcePath, _dataDirectory));
-            _daemonBridge.SignalConfigReload();
-            var msg = $"Restored database ({result.GamesCount} games) from {Path.GetFileName(sourcePath)}.";
+            if (daemonWasRunning)
+            {
+                _daemonBridge.TryStartDaemon();
+                await Task.Delay(350);
+            }
+            else
+            {
+                _daemonBridge.SignalConfigReload();
+            }
+
+            await RefreshAsync();
+            RefreshDaemonMenuState();
+            var msg = $"Restored database ({result.GamesCount} games • {result.SessionsCount} sessions) from {Path.GetFileName(sourcePath)}.";
             StatusMessage = msg;
             ShowToast(msg);
-            await RefreshAsync();
             return result;
+        }
+        catch
+        {
+            if (daemonWasRunning && !_daemonBridge.IsDaemonRunning())
+                _daemonBridge.TryStartDaemon();
+            throw;
         }
         finally
         {

@@ -7,10 +7,12 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using Microsoft.Win32;
 using Tactus.Core;
 using Tactus.UI.Helpers;
 using Tactus.UI.Services;
+using Path = System.IO.Path;
 
 namespace Tactus.UI.Views;
 
@@ -20,20 +22,24 @@ public partial class ReplayDeckDialog : Window
     private static readonly CubicEase SlideEase = new() { EasingMode = EasingMode.EaseOut };
 
     private static readonly SolidColorBrush BgCardBrush = FreezeBrush(0x16, 0x16, 0x19);
-    private static readonly SolidColorBrush BgElevatedBrush = FreezeBrush(0x1D, 0x1D, 0x21);
-    private static readonly SolidColorBrush BgTrackBrush = FreezeBrush(0x24, 0x24, 0x28);
+    private static readonly SolidColorBrush BgElevatedBrush = FreezeBrush(0x1B, 0x1B, 0x1F);
+    private static readonly SolidColorBrush BgQuoteBrush = FreezeBrush(0x12, 0x12, 0x15);
+    private static readonly SolidColorBrush BgTrackBrush = FreezeBrush(0x1D, 0x1D, 0x22);
     private static readonly SolidColorBrush BgIconWellBrush = FreezeBrush(0x11, 0x11, 0x13);
     private static readonly SolidColorBrush BorderCardBrush = FreezeBrush(0x27, 0x27, 0x2C);
+    private static readonly SolidColorBrush BorderFrameBrush = FreezeBrush(0x2A, 0x2A, 0x30);
     private static readonly SolidColorBrush BorderDividerBrush = FreezeBrush(0x22, 0x22, 0x26);
     private static readonly SolidColorBrush BorderAccentSoftBrush = FreezeBrush(0x55, 0xE0, 0x9F, 0x3E);
     private static readonly SolidColorBrush AccentAmberBrush = FreezeBrush(0xE0, 0x9F, 0x3E);
-    private static readonly SolidColorBrush AccentMutedAmberBrush = FreezeBrush(0x9E, 0x71, 0x2C);
+    private static readonly SolidColorBrush AccentMutedAmberBrush = FreezeBrush(0xB8, 0x82, 0x32);
     private static readonly SolidColorBrush AccentVisitedBrush = FreezeBrush(0x6E, 0x50, 0x21);
     private static readonly SolidColorBrush AccentSoftBgBrush = FreezeBrush(0x1D, 0xE0, 0x9F, 0x3E);
     private static readonly SolidColorBrush TextPrimaryBrush = FreezeBrush(0xF4, 0xF4, 0xF2);
     private static readonly SolidColorBrush TextSecondaryBrush = FreezeBrush(0xA0, 0xA0, 0xA6);
     private static readonly SolidColorBrush TextMutedBrush = FreezeBrush(0x70, 0x70, 0x76);
-    private static readonly SolidColorBrush ScrimBgBrush = FreezeBrush(0xCC, 0x0D, 0x0D, 0x0E);
+
+    private static readonly RadialGradientBrush HeroAmberGlowBrush = CreateHeroGlowBrush();
+    private static readonly LinearGradientBrush MemoryScrimBrush = CreateMemoryScrimBrush();
 
     private readonly ReplayDeckReport _report;
     private readonly IReadOnlyDictionary<long, BitmapSource?> _iconsByGameId;
@@ -56,7 +62,6 @@ public partial class ReplayDeckDialog : Window
         _iconsByGameId = iconsByGameId ?? new Dictionary<long, BitmapSource?>();
         _appEmblem = appEmblem;
 
-        // Preload matched moment bitmaps strictly via SafeImageLoader (no file locks)
         var validMoments = new List<ReplayDeckMoment>(report.CapturedMoments.Count);
         foreach (var moment in report.CapturedMoments)
         {
@@ -198,11 +203,28 @@ public partial class ReplayDeckDialog : Window
         SlideTranslate.BeginAnimation(TranslateTransform.XProperty, translateAnim);
     }
 
+    // Slide 1: CHRONICLE
     private UIElement BuildCoverSlide()
     {
         var grid = new Grid();
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var heroHost = new Grid
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+
+        heroHost.Children.Add(new Ellipse
+        {
+            Width = 420,
+            Height = 190,
+            Fill = HeroAmberGlowBrush,
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        });
 
         var center = new StackPanel
         {
@@ -214,7 +236,7 @@ public partial class ReplayDeckDialog : Window
         {
             Text = "TOTAL RECORDED PLAYTIME",
             FontFamily = (FontFamily)FindResource("FontMono"),
-            FontSize = 11,
+            FontSize = 10.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = TextMutedBrush,
             HorizontalAlignment = HorizontalAlignment.Center
@@ -223,47 +245,66 @@ public partial class ReplayDeckDialog : Window
         {
             Text = Formatters.FormatDuration(_report.TotalSeconds),
             FontFamily = (FontFamily)FindResource("FontMono"),
-            FontSize = 68,
+            FontSize = 66,
             FontWeight = FontWeights.Bold,
             Foreground = AccentAmberBrush,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 6, 0, 8)
+            Margin = new Thickness(0, 4, 0, 8)
         });
         center.Children.Add(new TextBlock
         {
-            Text = _report.DateSpanLabel,
+            Text = BuildCoverContextSummary(_report),
             FontFamily = (FontFamily)FindResource("FontMono"),
-            FontSize = 12.5,
+            FontSize = 12,
             Foreground = TextSecondaryBrush,
             HorizontalAlignment = HorizontalAlignment.Center
         });
 
-        Grid.SetRow(center, 0);
-        grid.Children.Add(center);
+        heroHost.Children.Add(center);
+        Grid.SetRow(heroHost, 0);
+        grid.Children.Add(heroHost);
 
-        var kpis = new UniformGrid { Rows = 1, Columns = 3 };
-        kpis.Children.Add(BuildKpiTile("ACTIVE DAYS", _report.ActiveDays.ToString(CultureInfo.InvariantCulture), margin: new Thickness(0, 0, 10, 0)));
-        kpis.Children.Add(BuildKpiTile("SESSIONS", _report.TotalSessions.ToString(CultureInfo.InvariantCulture), margin: new Thickness(5, 0, 5, 0)));
-        kpis.Children.Add(BuildKpiTile("GAMES PLAYED", _report.PlayedGamesCount.ToString(CultureInfo.InvariantCulture), margin: new Thickness(10, 0, 0, 0)));
+        var totalPeriodDays = Math.Max(1, _report.EndDateLocal.DayNumber - _report.StartDateLocal.DayNumber + 1);
+        var activePct = _report.ActiveDays > 0
+            ? Math.Max(1, (int)Math.Round(_report.ActiveDays * 100.0 / totalPeriodDays))
+            : 0;
+        var activeSub = _report.ActiveDays > 0
+            ? $"{activePct}% of period ({totalPeriodDays}d)"
+            : "No active days";
+
+        var avgPerDaySec = _report.ActiveDays > 0 ? _report.TotalSeconds / _report.ActiveDays : 0;
+        var sessionsSub = _report.ActiveDays > 0
+            ? $"{Formatters.FormatDuration(avgPerDaySec)} / active day"
+            : "No recorded sessions";
+
+        var topGameSub = _report.TopGames.Count > 0
+            ? $"Top: {_report.TopGames[0].DisplayName}"
+            : "No games recorded";
+
+        var kpis = new UniformGrid { Rows = 1, Columns = 3, Margin = new Thickness(0, 6, 0, 0) };
+        kpis.Children.Add(BuildKpiTile("ACTIVE DAYS", _report.ActiveDays.ToString(CultureInfo.InvariantCulture), activeSub, margin: new Thickness(0, 0, 8, 0)));
+        kpis.Children.Add(BuildKpiTile("SESSIONS", _report.TotalSessions.ToString(CultureInfo.InvariantCulture), sessionsSub, margin: new Thickness(4, 0, 4, 0)));
+        kpis.Children.Add(BuildKpiTile("GAMES PLAYED", _report.PlayedGamesCount.ToString(CultureInfo.InvariantCulture), topGameSub, margin: new Thickness(8, 0, 0, 0)));
 
         Grid.SetRow(kpis, 1);
         grid.Children.Add(kpis);
         return grid;
     }
 
+    // Slide 2: MOST PLAYED
     private UIElement BuildHeadlinerSlide()
     {
         if (_report.TopGames.Count == 0)
             return BuildCenteredMuted("No recorded playtime in this period.");
 
-        var grid = new Grid();
         var hasRunnerUps = _report.TopGames.Count > 1;
-        grid.RowDefinitions.Add(new RowDefinition { Height = hasRunnerUps ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
-        if (hasRunnerUps)
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
         var hero = _report.TopGames[0];
         _iconsByGameId.TryGetValue(hero.GameId, out var heroIcon);
+
+        var outerStack = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center
+        };
 
         var heroCard = new Border
         {
@@ -271,9 +312,18 @@ public partial class ReplayDeckDialog : Window
             BorderBrush = BorderAccentSoftBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(20, 16, 20, 16),
-            VerticalAlignment = hasRunnerUps ? VerticalAlignment.Top : VerticalAlignment.Center
+            ClipToBounds = true
         };
+
+        var heroStripeGrid = new Grid();
+        heroStripeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+        heroStripeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var stripe = new Border { Background = AccentAmberBrush };
+        Grid.SetColumn(stripe, 0);
+        heroStripeGrid.Children.Add(stripe);
+
+        var heroInner = new StackPanel { Margin = new Thickness(18, 15, 20, 15) };
 
         var heroDock = new DockPanel();
         var heroRight = new StackPanel
@@ -304,17 +354,30 @@ public partial class ReplayDeckDialog : Window
         heroDock.Children.Add(heroRight);
 
         var heroLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        heroLeft.Children.Add(BuildIconBox(heroIcon, hero.DisplayName, size: 64, cornerRadius: 9, margin: new Thickness(0, 0, 16, 0)));
+        heroLeft.Children.Add(BuildIconBox(heroIcon, hero.DisplayName, size: 72, cornerRadius: 10, margin: new Thickness(0, 0, 16, 0)));
 
         var heroMeta = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        heroMeta.Children.Add(new TextBlock
+        var kickerRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        kickerRow.Children.Add(new TextBlock
         {
             Text = "#1 HEADLINER",
             FontFamily = (FontFamily)FindResource("FontMono"),
             FontSize = 9.5,
             FontWeight = FontWeights.Bold,
-            Foreground = AccentAmberBrush
+            Foreground = AccentAmberBrush,
+            VerticalAlignment = VerticalAlignment.Center
         });
+        if (hero.PersonalRating.HasValue)
+        {
+            kickerRow.Children.Add(BuildMiniPill(DossierDisplayHelpers.FormatRatingOutOfTen(hero.PersonalRating), isAccent: true, margin: new Thickness(8, 0, 0, 0)));
+        }
+        if (hero.Status != GameStatus.None)
+        {
+            var statusLabel = hero.Status == GameStatus.OnHold ? "ON HOLD" : hero.Status.ToDbString().ToUpperInvariant();
+            kickerRow.Children.Add(BuildMiniPill(statusLabel, isAccent: false, margin: new Thickness(6, 0, 0, 0)));
+        }
+        heroMeta.Children.Add(kickerRow);
+
         heroMeta.Children.Add(new TextBlock
         {
             Text = hero.DisplayName,
@@ -322,8 +385,8 @@ public partial class ReplayDeckDialog : Window
             FontWeight = FontWeights.SemiBold,
             Foreground = TextPrimaryBrush,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 440,
-            Margin = new Thickness(0, 2, 0, 0)
+            MaxWidth = 415,
+            Margin = new Thickness(0, 3, 0, 0)
         });
         if (!string.IsNullOrWhiteSpace(hero.Developer))
         {
@@ -333,25 +396,30 @@ public partial class ReplayDeckDialog : Window
                 FontSize = 11.5,
                 Foreground = TextMutedBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 440,
+                MaxWidth = 415,
                 Margin = new Thickness(0, 2, 0, 0)
             });
         }
         heroLeft.Children.Add(heroMeta);
         heroDock.Children.Add(heroLeft);
-        heroCard.Child = heroDock;
+        heroInner.Children.Add(heroDock);
 
-        Grid.SetRow(heroCard, 0);
-        grid.Children.Add(heroCard);
+        // Full-width proportional share bar for #1
+        heroInner.Children.Add(BuildProportionalBar(Math.Clamp(hero.SharePercent / 100.0, 0.04, 1.0), AccentAmberBrush, height: 5, margin: new Thickness(0, 12, 0, 0)));
+
+        Grid.SetColumn(heroInner, 1);
+        heroStripeGrid.Children.Add(heroInner);
+        heroCard.Child = heroStripeGrid;
+        outerStack.Children.Add(heroCard);
 
         if (hasRunnerUps)
         {
-            var listWrap = new StackPanel { Margin = new Thickness(0, 16, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var listWrap = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
             listWrap.Children.Add(new TextBlock
             {
                 Text = "IN YOUR ROTATION",
                 Style = (Style)FindResource("MicroHeaderStyle"),
-                Margin = new Thickness(0, 0, 0, 8)
+                Margin = new Thickness(0, 0, 0, 7)
             });
 
             var card = new Border
@@ -360,7 +428,7 @@ public partial class ReplayDeckDialog : Window
                 BorderBrush = BorderCardBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(14, 6, 14, 6)
+                Padding = new Thickness(14, 4, 14, 4)
             };
 
             var rows = new StackPanel();
@@ -372,12 +440,10 @@ public partial class ReplayDeckDialog : Window
             }
             card.Child = rows;
             listWrap.Children.Add(card);
-
-            Grid.SetRow(listWrap, 1);
-            grid.Children.Add(listWrap);
+            outerStack.Children.Add(listWrap);
         }
 
-        return grid;
+        return outerStack;
     }
 
     private UIElement BuildPodiumRow(ReplayDeckTopGame entry, BitmapSource? icon, bool isLast)
@@ -386,21 +452,21 @@ public partial class ReplayDeckDialog : Window
         {
             BorderBrush = BorderDividerBrush,
             BorderThickness = isLast ? new Thickness(0) : new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(2, 8, 2, 8)
+            Padding = new Thickness(2, 7, 2, 7)
         };
 
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(95) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
 
         var rank = new TextBlock
         {
             Text = $"#{entry.Rank}",
             FontFamily = (FontFamily)FindResource("FontMono"),
-            FontSize = 12,
+            FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = TextMutedBrush,
             VerticalAlignment = VerticalAlignment.Center
@@ -432,23 +498,10 @@ public partial class ReplayDeckDialog : Window
         Grid.SetColumn(titleStack, 2);
         grid.Children.Add(titleStack);
 
-        var barTrack = new Border
-        {
-            Height = 4,
-            Background = BgTrackBrush,
-            CornerRadius = new CornerRadius(2),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 0)
-        };
-        barTrack.Child = new Border
-        {
-            Width = Math.Max(6, Math.Round(148 * Math.Clamp(entry.BarRatio, 0.04, 1.0))),
-            Background = AccentMutedAmberBrush,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            CornerRadius = new CornerRadius(2)
-        };
-        Grid.SetColumn(barTrack, 3);
-        grid.Children.Add(barTrack);
+        var bar = BuildProportionalBar(Math.Clamp(entry.BarRatio, 0.04, 1.0), AccentMutedAmberBrush, height: 5, margin: new Thickness(0, 0, 12, 0));
+        bar.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(bar, 3);
+        grid.Children.Add(bar);
 
         var dur = new TextBlock
         {
@@ -467,6 +520,7 @@ public partial class ReplayDeckDialog : Window
         return border;
     }
 
+    // Slide 3: TEMPO & HABITS
     private UIElement BuildRhythmSlide()
     {
         var grid = new Grid();
@@ -479,19 +533,20 @@ public partial class ReplayDeckDialog : Window
             BorderBrush = BorderCardBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(18, 16, 18, 16),
-            Margin = new Thickness(0, 0, 0, 14)
+            Padding = new Thickness(16, 14, 16, 14),
+            Margin = new Thickness(0, 0, 0, 12),
+            VerticalAlignment = VerticalAlignment.Center
         };
 
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var headerDock = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+        var stack = new StackPanel();
+        var headerDock = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         var peakText = new TextBlock
         {
             Text = !string.IsNullOrWhiteSpace(_report.TimeOfDay.PeakBucketLabel)
                 ? $"PEAK: {_report.TimeOfDay.PeakBucketLabel.ToUpperInvariant()}"
                 : "—",
             FontFamily = (FontFamily)FindResource("FontMono"),
-            FontSize = 11,
+            FontSize = 10.5,
             FontWeight = FontWeights.Bold,
             Foreground = AccentAmberBrush,
             VerticalAlignment = VerticalAlignment.Center
@@ -506,75 +561,80 @@ public partial class ReplayDeckDialog : Window
         });
         stack.Children.Add(headerDock);
 
-        var bucketsGrid = new UniformGrid { Rows = 1, Columns = 4 };
-        foreach (var bucket in _report.TimeOfDay.Buckets)
+        var bucketsGrid = new UniformGrid { Rows = 2, Columns = 2 };
+        for (int i = 0; i < _report.TimeOfDay.Buckets.Count; i++)
         {
+            var bucket = _report.TimeOfDay.Buckets[i];
             var isPeak = !string.IsNullOrWhiteSpace(_report.TimeOfDay.PeakBucketLabel) &&
                          string.Equals(bucket.Label, _report.TimeOfDay.PeakBucketLabel, StringComparison.OrdinalIgnoreCase);
 
+            var col = i % 2;
+            var row = i / 2;
             var tile = new Border
             {
                 Background = isPeak ? AccentSoftBgBrush : BgElevatedBrush,
                 BorderBrush = isPeak ? BorderAccentSoftBrush : BorderCardBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(12, 12, 12, 12),
-                Margin = new Thickness(4, 0, 4, 0)
+                Padding = new Thickness(13, 11, 13, 11),
+                Margin = new Thickness(col == 0 ? 0 : 5, row == 0 ? 0 : 5, col == 0 ? 5 : 0, row == 0 ? 5 : 0)
             };
 
             var bStack = new StackPanel();
-            bStack.Children.Add(new TextBlock
-            {
-                Text = bucket.Label,
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = isPeak ? AccentAmberBrush : TextPrimaryBrush
-            });
-            bStack.Children.Add(new TextBlock
+
+            var topRow = new DockPanel();
+            var rightMeta = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(rightMeta, Dock.Right);
+            if (isPeak)
+                rightMeta.Children.Add(BuildMiniPill("PEAK", isAccent: true, margin: new Thickness(0, 0, 7, 0)));
+            rightMeta.Children.Add(new TextBlock
             {
                 Text = bucket.RangeText,
                 FontFamily = (FontFamily)FindResource("FontMono"),
                 FontSize = 9.5,
                 Foreground = TextMutedBrush,
-                Margin = new Thickness(0, 2, 0, 10)
+                VerticalAlignment = VerticalAlignment.Center
             });
-
-            var barHost = new Grid { Height = 56, Margin = new Thickness(0, 0, 0, 10) };
-            barHost.Children.Add(new Border
+            topRow.Children.Add(rightMeta);
+            topRow.Children.Add(new TextBlock
             {
-                Height = 2,
-                Background = BgTrackBrush,
-                VerticalAlignment = VerticalAlignment.Bottom
+                Text = bucket.Label,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = isPeak ? AccentAmberBrush : TextPrimaryBrush,
+                VerticalAlignment = VerticalAlignment.Center
             });
-            if (bucket.TotalSeconds > 0)
-            {
-                barHost.Children.Add(new Border
-                {
-                    Height = Math.Max(6, Math.Round(52 * Math.Clamp(bucket.BarRatio, 0.08, 1.0))),
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    CornerRadius = new CornerRadius(3, 3, 0, 0),
-                    Background = isPeak ? AccentAmberBrush : AccentMutedAmberBrush
-                });
-            }
-            bStack.Children.Add(barHost);
+            bStack.Children.Add(topRow);
 
+            var barRatio = bucket.TotalSeconds > 0 ? Math.Clamp(bucket.BarRatio, 0.04, 1.0) : 0.0;
+            bStack.Children.Add(BuildProportionalBar(
+                barRatio,
+                isPeak ? AccentAmberBrush : AccentMutedAmberBrush,
+                height: 6,
+                margin: new Thickness(0, 9, 0, 8)));
+
+            var bottomRow = new DockPanel();
             var shareStr = bucket.SharePercent <= 0 ? "0%" : (bucket.SharePercent < 0.5 ? "<1%" : $"{Math.Round(bucket.SharePercent):0}%");
-            bStack.Children.Add(new TextBlock
+            var statsRight = new TextBlock
             {
-                Text = Formatters.FormatDuration(bucket.TotalSeconds),
-                FontFamily = (FontFamily)FindResource("FontMono"),
-                FontSize = 14,
-                FontWeight = FontWeights.Bold,
-                Foreground = TextPrimaryBrush
-            });
-            bStack.Children.Add(new TextBlock
-            {
-                Text = $"{shareStr} • {bucket.SessionCount} {(bucket.SessionCount == 1 ? "session" : "sessions")}",
+                Text = $"{shareStr}  •  {bucket.SessionCount} {(bucket.SessionCount == 1 ? "session" : "sessions")}",
                 FontFamily = (FontFamily)FindResource("FontMono"),
                 FontSize = 9.5,
                 Foreground = TextSecondaryBrush,
-                Margin = new Thickness(0, 2, 0, 0)
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(statsRight, Dock.Right);
+            bottomRow.Children.Add(statsRight);
+            bottomRow.Children.Add(new TextBlock
+            {
+                Text = Formatters.FormatDuration(bucket.TotalSeconds),
+                FontFamily = (FontFamily)FindResource("FontMono"),
+                FontSize = 13.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = bucket.TotalSeconds > 0 ? TextPrimaryBrush : TextMutedBrush,
+                VerticalAlignment = VerticalAlignment.Center
             });
+            bStack.Children.Add(bottomRow);
 
             tile.Child = bStack;
             bucketsGrid.Children.Add(tile);
@@ -586,33 +646,42 @@ public partial class ReplayDeckDialog : Window
         grid.Children.Add(card);
 
         var statsGrid = new UniformGrid { Rows = 1, Columns = 3 };
-        var streakText = _report.LongestStreakDays > 0
-            ? (_report.LongestStreakDays == 1 ? "1 day" : $"{_report.LongestStreakDays} days")
-            : "—";
+        var streakText = RuleHealthChecker.FormatStreakDays(_report.LongestStreakDays);
+        var streakSub = _report.LongestStreakDays > 1
+            ? "Consecutive active days"
+            : _report.LongestStreakDays == 1
+                ? "Single active day"
+                : "No streak recorded";
+
         var activeDayVal = _report.MostActiveDayDateLocal.HasValue
             ? Formatters.FormatDuration(_report.MostActiveDaySeconds)
             : "—";
         var activeDaySub = _report.MostActiveDayDateLocal.HasValue
             ? _report.MostActiveDayDateLocal.Value.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture)
-            : null;
+            : "No activity recorded";
+
         var avgText = _report.TotalSessions > 0
             ? Formatters.FormatSessionDuration(_report.AverageSessionSeconds)
             : "—";
+        var avgSub = _report.TotalSessions > 0
+            ? $"Across {_report.TotalSessions} {(_report.TotalSessions == 1 ? "session" : "sessions")}"
+            : "No sessions recorded";
 
-        statsGrid.Children.Add(BuildKpiTile("LONGEST STREAK", streakText, margin: new Thickness(0, 0, 10, 0)));
-        statsGrid.Children.Add(BuildKpiTile("MOST ACTIVE DAY", activeDayVal, activeDaySub, margin: new Thickness(5, 0, 5, 0)));
-        statsGrid.Children.Add(BuildKpiTile("AVERAGE SESSION", avgText, margin: new Thickness(10, 0, 0, 0)));
+        statsGrid.Children.Add(BuildKpiTile("LONGEST STREAK", streakText, streakSub, margin: new Thickness(0, 0, 8, 0)));
+        statsGrid.Children.Add(BuildKpiTile("MOST ACTIVE DAY", activeDayVal, activeDaySub, margin: new Thickness(4, 0, 4, 0)));
+        statsGrid.Children.Add(BuildKpiTile("AVERAGE SESSION", avgText, avgSub, margin: new Thickness(8, 0, 0, 0)));
 
         Grid.SetRow(statsGrid, 1);
         grid.Children.Add(statsGrid);
         return grid;
     }
 
+    // Slide 4: HIGHLIGHTS
     private UIElement BuildHighlightsSlide()
     {
-        var grid = new Grid();
+        var grid = new Grid { VerticalAlignment = VerticalAlignment.Top };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
 
         var leftCard = new Border
@@ -621,31 +690,38 @@ public partial class ReplayDeckDialog : Window
             BorderBrush = BorderCardBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(20, 18, 20, 18)
+            Padding = new Thickness(18, 16, 18, 18),
+            MinHeight = 230
         };
 
-        var leftStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        leftStack.Children.Add(new TextBlock
+        var leftGrid = new Grid();
+        leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var leftHeader = new TextBlock
         {
             Text = "LONGEST SINGLE SESSION",
             Style = (Style)FindResource("MicroHeaderStyle"),
             Margin = new Thickness(0, 0, 0, 14)
-        });
+        };
+        Grid.SetRow(leftHeader, 0);
+        leftGrid.Children.Add(leftHeader);
 
+        var leftBody = new StackPanel();
         if (_report.LongestSession is { } ls)
         {
             _iconsByGameId.TryGetValue(ls.GameId, out var lsIcon);
-            leftStack.Children.Add(new TextBlock
+            leftBody.Children.Add(new TextBlock
             {
                 Text = Formatters.FormatSessionDuration(ls.DurationSeconds),
                 FontFamily = (FontFamily)FindResource("FontMono"),
-                FontSize = 38,
+                FontSize = 36,
                 FontWeight = FontWeights.Bold,
                 Foreground = AccentAmberBrush
             });
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
-            row.Children.Add(BuildIconBox(lsIcon, ls.GameDisplayName, size: 42, cornerRadius: 7, margin: new Thickness(0, 0, 12, 0)));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
+            row.Children.Add(BuildIconBox(lsIcon, ls.GameDisplayName, size: 52, cornerRadius: 8, margin: new Thickness(0, 0, 12, 0)));
 
             var meta = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             meta.Children.Add(new TextBlock
@@ -655,7 +731,7 @@ public partial class ReplayDeckDialog : Window
                 FontWeight = FontWeights.SemiBold,
                 Foreground = TextPrimaryBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 240
+                MaxWidth = 230
             });
             meta.Children.Add(new TextBlock
             {
@@ -666,11 +742,36 @@ public partial class ReplayDeckDialog : Window
                 Margin = new Thickness(0, 3, 0, 0)
             });
             row.Children.Add(meta);
-            leftStack.Children.Add(row);
+            leftBody.Children.Add(row);
+
+            if (!string.IsNullOrWhiteSpace(ls.Note))
+            {
+                var quote = new Border
+                {
+                    Background = BgQuoteBrush,
+                    BorderBrush = BorderAccentSoftBrush,
+                    BorderThickness = new Thickness(2, 0, 0, 0),
+                    CornerRadius = new CornerRadius(0, 4, 4, 0),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 14, 0, 0)
+                };
+                quote.Child = new TextBlock
+                {
+                    Text = $"“{ls.Note.Trim()}”",
+                    FontSize = 11.5,
+                    FontStyle = FontStyles.Italic,
+                    LineHeight = 16,
+                    MaxHeight = 34,
+                    Foreground = TextSecondaryBrush,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                leftBody.Children.Add(quote);
+            }
         }
         else
         {
-            leftStack.Children.Add(new TextBlock
+            leftBody.Children.Add(new TextBlock
             {
                 Text = "No recorded sessions.",
                 FontSize = 12.5,
@@ -678,7 +779,9 @@ public partial class ReplayDeckDialog : Window
             });
         }
 
-        leftCard.Child = leftStack;
+        Grid.SetRow(leftBody, 1);
+        leftGrid.Children.Add(leftBody);
+        leftCard.Child = leftGrid;
         Grid.SetColumn(leftCard, 0);
         grid.Children.Add(leftCard);
 
@@ -688,7 +791,8 @@ public partial class ReplayDeckDialog : Window
             BorderBrush = BorderCardBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(20, 18, 20, 18)
+            Padding = new Thickness(18, 16, 18, 18),
+            MinHeight = 230
         };
 
         var rightGrid = new Grid();
@@ -721,7 +825,7 @@ public partial class ReplayDeckDialog : Window
 
         if (_report.CompletedGames.Count > 0)
         {
-            var stack = new StackPanel();
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
             for (int i = 0; i < _report.CompletedGames.Count; i++)
             {
                 var comp = _report.CompletedGames[i];
@@ -737,30 +841,13 @@ public partial class ReplayDeckDialog : Window
                 var dock = new DockPanel();
                 if (comp.PersonalRating.HasValue)
                 {
-                    var pill = new Border
-                    {
-                        Background = AccentSoftBgBrush,
-                        BorderBrush = BorderAccentSoftBrush,
-                        BorderThickness = new Thickness(1),
-                        CornerRadius = new CornerRadius(3),
-                        Padding = new Thickness(6, 1.5, 6, 1.5),
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(8, 0, 0, 0)
-                    };
+                    var pill = BuildMiniPill(DossierDisplayHelpers.FormatRatingOutOfTen(comp.PersonalRating), isAccent: true, margin: new Thickness(8, 0, 0, 0));
                     DockPanel.SetDock(pill, Dock.Right);
-                    pill.Child = new TextBlock
-                    {
-                        Text = $"{comp.PersonalRating.Value}/10",
-                        FontFamily = (FontFamily)FindResource("FontMono"),
-                        FontSize = 10.5,
-                        FontWeight = FontWeights.Bold,
-                        Foreground = AccentAmberBrush
-                    };
                     dock.Children.Add(pill);
                 }
 
                 var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                left.Children.Add(BuildIconBox(icon, comp.DisplayName, size: 28, cornerRadius: 5, margin: new Thickness(0, 0, 10, 0)));
+                left.Children.Add(BuildIconBox(icon, comp.DisplayName, size: 32, cornerRadius: 6, margin: new Thickness(0, 0, 10, 0)));
 
                 var cMeta = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 cMeta.Children.Add(new TextBlock
@@ -770,9 +857,9 @@ public partial class ReplayDeckDialog : Window
                     FontWeight = FontWeights.SemiBold,
                     Foreground = TextPrimaryBrush,
                     TextTrimming = TextTrimming.CharacterEllipsis,
-                    MaxWidth = 250
+                    MaxWidth = 245
                 });
-                var sub = comp.CompletedAtLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
+                var sub = comp.CompletedAtLocal.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
                 if (comp.YearPlaytimeSeconds > 0)
                     sub += $"  •  {Formatters.FormatDuration(comp.YearPlaytimeSeconds)}";
                 cMeta.Children.Add(new TextBlock
@@ -780,7 +867,8 @@ public partial class ReplayDeckDialog : Window
                     Text = sub,
                     FontFamily = (FontFamily)FindResource("FontMono"),
                     FontSize = 9.5,
-                    Foreground = TextMutedBrush
+                    Foreground = TextMutedBrush,
+                    Margin = new Thickness(0, 1, 0, 0)
                 });
                 left.Children.Add(cMeta);
                 dock.Children.Add(left);
@@ -814,6 +902,7 @@ public partial class ReplayDeckDialog : Window
         return grid;
     }
 
+    // Slide 5: MEMORIES
     private UIElement BuildMemoriesSlide()
     {
         var moments = _report.CapturedMoments;
@@ -834,7 +923,7 @@ public partial class ReplayDeckDialog : Window
             var frame = new Border
             {
                 Background = BgCardBrush,
-                BorderBrush = BorderCardBrush,
+                BorderBrush = BorderFrameBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
                 ClipToBounds = true
@@ -852,9 +941,9 @@ public partial class ReplayDeckDialog : Window
 
             var caption = new Border
             {
-                Background = ScrimBgBrush,
+                Background = MemoryScrimBrush,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Padding = new Thickness(10, 6, 10, 6)
+                Padding = new Thickness(12, 22, 12, 8)
             };
             var capDock = new DockPanel();
             var dateTxt = new TextBlock
@@ -894,7 +983,7 @@ public partial class ReplayDeckDialog : Window
             tpl.VisualTree = cp;
             btn.Template = tpl;
             btn.MouseEnter += (_, _) => frame.BorderBrush = AccentAmberBrush;
-            btn.MouseLeave += (_, _) => frame.BorderBrush = BorderCardBrush;
+            btn.MouseLeave += (_, _) => frame.BorderBrush = BorderFrameBrush;
             btn.Click += (_, _) => OpenMomentLightbox(moment, allShots, momentIndex);
 
             grid.Children.Add(btn);
@@ -919,16 +1008,19 @@ public partial class ReplayDeckDialog : Window
         dialog.ShowDialog();
     }
 
+    // Slide 6: SUMMARY (Zero #1 duplication — Left: Composition Breakdown, Right: Ranked Top Games)
     private UIElement BuildSummarySlide()
     {
         var grid = new Grid();
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var cols = new Grid { Margin = new Thickness(0, 0, 0, 14) };
-        cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
-        cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
-        cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var cols = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+        cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+        cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
+
+        var segments = ReplayDeckCompositionHelper.BuildSegments(_report);
 
         var leftCard = new Border
         {
@@ -936,7 +1028,7 @@ public partial class ReplayDeckDialog : Window
             BorderBrush = BorderAccentSoftBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(20, 18, 20, 18)
+            Padding = new Thickness(20, 16, 20, 16)
         };
 
         var leftStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -944,7 +1036,7 @@ public partial class ReplayDeckDialog : Window
         {
             Text = _report.PeriodTitle.ToUpperInvariant(),
             FontFamily = (FontFamily)FindResource("FontMono"),
-            FontSize = 11,
+            FontSize = 10.5,
             FontWeight = FontWeights.Bold,
             Foreground = TextSecondaryBrush
         });
@@ -958,49 +1050,64 @@ public partial class ReplayDeckDialog : Window
             Margin = new Thickness(0, 2, 0, 14)
         });
 
-        if (_report.TopGames.Count > 0)
+        if (segments.Count > 0)
         {
-            var top1 = _report.TopGames[0];
-            _iconsByGameId.TryGetValue(top1.GameId, out var top1Icon);
-
             leftStack.Children.Add(new Border
             {
                 Height = 1,
                 Background = BorderDividerBrush,
-                Margin = new Thickness(0, 0, 0, 14)
+                Margin = new Thickness(0, 0, 0, 12)
             });
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(BuildIconBox(top1Icon, top1.DisplayName, size: 48, cornerRadius: 7, margin: new Thickness(0, 0, 12, 0)));
+            leftStack.Children.Add(new TextBlock
+            {
+                Text = "PLAYTIME COMPOSITION",
+                Style = (Style)FindResource("MicroHeaderStyle"),
+                Margin = new Thickness(0, 0, 0, 8)
+            });
 
-            var meta = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            meta.Children.Add(new TextBlock
+            leftStack.Children.Add(BuildCompositionBar(segments, height: 8));
+
+            var legend = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            foreach (var seg in segments)
             {
-                Text = "#1 MOST PLAYED",
-                FontFamily = (FontFamily)FindResource("FontMono"),
-                FontSize = 9,
-                FontWeight = FontWeights.Bold,
-                Foreground = AccentAmberBrush
-            });
-            meta.Children.Add(new TextBlock
-            {
-                Text = top1.DisplayName,
-                FontSize = 16,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = TextPrimaryBrush,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 270,
-                Margin = new Thickness(0, 2, 0, 0)
-            });
-            meta.Children.Add(new TextBlock
-            {
-                Text = $"{Formatters.FormatDuration(top1.TotalSeconds)}  •  {Math.Round(top1.SharePercent):0}% share",
-                FontFamily = (FontFamily)FindResource("FontMono"),
-                FontSize = 10.5,
-                Foreground = TextSecondaryBrush
-            });
-            row.Children.Add(meta);
-            leftStack.Children.Add(row);
+                var row = new DockPanel { Margin = new Thickness(0, 2.5, 0, 2.5) };
+                var pctText = new TextBlock
+                {
+                    Text = $"{Math.Round(seg.SharePercent):0}%",
+                    FontFamily = (FontFamily)FindResource("FontMono"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = TextSecondaryBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0)
+                };
+                DockPanel.SetDock(pctText, Dock.Right);
+                row.Children.Add(pctText);
+
+                var leftLegend = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                leftLegend.Children.Add(new Border
+                {
+                    Width = 8,
+                    Height = 8,
+                    CornerRadius = new CornerRadius(2),
+                    Background = BrushFromHex(seg.HexColor),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 8, 0)
+                });
+                leftLegend.Children.Add(new TextBlock
+                {
+                    Text = seg.Label,
+                    FontSize = 11.5,
+                    Foreground = seg.IsOthers ? TextMutedBrush : TextPrimaryBrush,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxWidth = 225,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                row.Children.Add(leftLegend);
+                legend.Children.Add(row);
+            }
+            leftStack.Children.Add(legend);
         }
 
         leftCard.Child = leftStack;
@@ -1013,36 +1120,51 @@ public partial class ReplayDeckDialog : Window
             BorderBrush = BorderCardBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(18, 16, 18, 16)
+            Padding = new Thickness(18, 15, 18, 15)
         };
 
-        var rightStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        rightStack.Children.Add(new TextBlock
+        var rightGrid = new Grid();
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var rightHeader = new TextBlock
         {
             Text = "TOP GAMES",
             Style = (Style)FindResource("MicroHeaderStyle"),
-            Margin = new Thickness(0, 0, 0, 10)
-        });
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        Grid.SetRow(rightHeader, 0);
+        rightGrid.Children.Add(rightHeader);
 
-        var topCount = Math.Min(3, _report.TopGames.Count);
+        var rightStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var topCount = Math.Min(4, _report.TopGames.Count);
         for (int i = 0; i < topCount; i++)
         {
             var g = _report.TopGames[i];
             _iconsByGameId.TryGetValue(g.GameId, out var icon);
+            var barHex = i switch
+            {
+                0 => ReplayDeckCompositionHelper.Top1ColorHex,
+                1 => ReplayDeckCompositionHelper.Top2ColorHex,
+                2 => ReplayDeckCompositionHelper.Top3ColorHex,
+                _ => ReplayDeckCompositionHelper.OthersColorHex
+            };
+            var barBrush = BrushFromHex(barHex);
 
             var row = new Border
             {
                 BorderBrush = BorderDividerBrush,
                 BorderThickness = i == topCount - 1 ? new Thickness(0) : new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(0, 10, 0, 10)
+                Padding = new Thickness(0, 7, 0, 7)
             };
 
+            var rowStack = new StackPanel();
             var dock = new DockPanel();
             var dur = new TextBlock
             {
                 Text = Formatters.FormatDuration(g.TotalSeconds),
                 FontFamily = (FontFamily)FindResource("FontMono"),
-                FontSize = 12.5,
+                FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = i == 0 ? AccentAmberBrush : TextPrimaryBrush,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -1056,23 +1178,23 @@ public partial class ReplayDeckDialog : Window
             {
                 Text = $"#{g.Rank}",
                 FontFamily = (FontFamily)FindResource("FontMono"),
-                FontSize = 11.5,
+                FontSize = 11,
                 FontWeight = FontWeights.Bold,
                 Foreground = i == 0 ? AccentAmberBrush : TextMutedBrush,
-                Width = 24,
+                Width = 22,
                 VerticalAlignment = VerticalAlignment.Center
             });
-            left.Children.Add(BuildIconBox(icon, g.DisplayName, size: 30, cornerRadius: 5, margin: new Thickness(0, 0, 9, 0)));
+            left.Children.Add(BuildIconBox(icon, g.DisplayName, size: 28, cornerRadius: 5, margin: new Thickness(0, 0, 9, 0)));
 
             var gMeta = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             gMeta.Children.Add(new TextBlock
             {
                 Text = g.DisplayName,
-                FontSize = 12.5,
+                FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = TextPrimaryBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 185
+                MaxWidth = 205
             });
             gMeta.Children.Add(new TextBlock
             {
@@ -1084,11 +1206,16 @@ public partial class ReplayDeckDialog : Window
             left.Children.Add(gMeta);
             dock.Children.Add(left);
 
-            row.Child = dock;
+            rowStack.Children.Add(dock);
+            rowStack.Children.Add(BuildProportionalBar(Math.Clamp(g.BarRatio, 0.04, 1.0), barBrush, height: 3, margin: new Thickness(22, 5, 0, 0)));
+
+            row.Child = rowStack;
             rightStack.Children.Add(row);
         }
 
-        rightCard.Child = rightStack;
+        Grid.SetRow(rightStack, 1);
+        rightGrid.Children.Add(rightStack);
+        rightCard.Child = rightGrid;
         Grid.SetColumn(rightCard, 2);
         cols.Children.Add(rightCard);
 
@@ -1106,6 +1233,98 @@ public partial class ReplayDeckDialog : Window
         return grid;
     }
 
+    private static string BuildCoverContextSummary(ReplayDeckReport report)
+    {
+        var parts = new List<string>(2);
+        if (report.TotalSessions > 0 && report.AverageSessionSeconds > 0)
+            parts.Add($"{Formatters.FormatSessionDuration(report.AverageSessionSeconds)} avg session");
+        if (!string.IsNullOrWhiteSpace(report.TimeOfDay.PeakBucketLabel))
+            parts.Add($"Peak: {report.TimeOfDay.PeakBucketLabel}");
+        if (parts.Count == 0)
+            parts.Add(report.DateSpanLabel);
+        return string.Join("  •  ", parts);
+    }
+
+    private Border BuildMiniPill(string text, bool isAccent, Thickness margin) => new()
+    {
+        Background = isAccent ? AccentSoftBgBrush : BgElevatedBrush,
+        BorderBrush = isAccent ? BorderAccentSoftBrush : BorderCardBrush,
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(3),
+        Padding = new Thickness(6, 1.5, 6, 1.5),
+        Margin = margin,
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock
+        {
+            Text = text,
+            FontFamily = (FontFamily)FindResource("FontMono"),
+            FontSize = 9.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = isAccent ? AccentAmberBrush : TextSecondaryBrush
+        }
+    };
+
+    private static Border BuildProportionalBar(double ratio, Brush fillBrush, double height, Thickness margin)
+    {
+        var clamped = Math.Clamp(ratio, 0.0, 1.0);
+        var track = new Border
+        {
+            Height = height,
+            Background = BgTrackBrush,
+            CornerRadius = new CornerRadius(height / 2.0),
+            Margin = margin,
+            ClipToBounds = true
+        };
+
+        if (clamped > 0)
+        {
+            var barGrid = new Grid();
+            barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(clamped, GridUnitType.Star) });
+            barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.0, 1.0 - clamped), GridUnitType.Star) });
+
+            var fill = new Border
+            {
+                Background = fillBrush,
+                CornerRadius = new CornerRadius(height / 2.0)
+            };
+            Grid.SetColumn(fill, 0);
+            barGrid.Children.Add(fill);
+            track.Child = barGrid;
+        }
+
+        return track;
+    }
+
+    private static Border BuildCompositionBar(IReadOnlyList<ReplayDeckCompositionSegment> segments, double height)
+    {
+        var track = new Border
+        {
+            Height = height,
+            Background = BgTrackBrush,
+            CornerRadius = new CornerRadius(height / 2.0),
+            ClipToBounds = true
+        };
+
+        var grid = new Grid();
+        for (int i = 0; i < segments.Count; i++)
+        {
+            var seg = segments[i];
+            var weight = Math.Max(0.02, seg.ShareRatio);
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
+
+            var piece = new Border
+            {
+                Background = BrushFromHex(seg.HexColor),
+                Margin = new Thickness(i == 0 ? 0 : 1, 0, 0, 0)
+            };
+            Grid.SetColumn(piece, i);
+            grid.Children.Add(piece);
+        }
+
+        track.Child = grid;
+        return track;
+    }
+
     private Border BuildKpiTile(string label, string value, string? subtitle = null, Thickness margin = default)
     {
         var border = new Border
@@ -1114,7 +1333,7 @@ public partial class ReplayDeckDialog : Window
             BorderBrush = BorderCardBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(14, 11, 14, 11),
+            Padding = new Thickness(13, 10, 13, 10),
             Margin = margin
         };
 
@@ -1131,7 +1350,7 @@ public partial class ReplayDeckDialog : Window
         {
             Text = value,
             FontFamily = (FontFamily)FindResource("FontMono"),
-            FontSize = 19,
+            FontSize = 18.5,
             FontWeight = FontWeights.Bold,
             Foreground = TextPrimaryBrush,
             Margin = new Thickness(0, 3, 0, 0),
@@ -1305,6 +1524,44 @@ public partial class ReplayDeckDialog : Window
             if (_currentIndex < _slides.Count - 1)
                 ShowSlide(_currentIndex + 1, direction: 1);
         }
+    }
+
+    private static RadialGradientBrush CreateHeroGlowBrush()
+    {
+        var brush = new RadialGradientBrush
+        {
+            GradientOrigin = new Point(0.5, 0.5),
+            Center = new Point(0.5, 0.5),
+            RadiusX = 0.5,
+            RadiusY = 0.5
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x16, 0xE0, 0x9F, 0x3E), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x09, 0xE0, 0x9F, 0x3E), 0.48));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xE0, 0x9F, 0x3E), 1.0));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static LinearGradientBrush CreateMemoryScrimBrush()
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1)
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x0B, 0x0B, 0x0D), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x66, 0x0B, 0x0B, 0x0D), 0.48));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xD9, 0x0B, 0x0B, 0x0D), 1.0));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static SolidColorBrush BrushFromHex(string hex)
+    {
+        var color = (Color)ColorConverter.ConvertFromString(hex);
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     private static SolidColorBrush FreezeBrush(byte r, byte g, byte b) =>

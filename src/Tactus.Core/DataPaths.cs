@@ -73,6 +73,36 @@ public static class PathNormalizer
         return Path.GetFullPath(exePath.Trim()).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// Strips ONLY a leading Windows drive letter (e.g. <c>c:\games\title\game.exe</c> -> <c>\games\title\game.exe</c>).
+    /// Returns <see langword="null"/> for UNC, relative, or malformed paths.
+    /// </summary>
+    public static string? StripDriveLetter(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+
+        string normalized;
+        try
+        {
+            normalized = Path.GetFullPath(path.Trim()).ToLowerInvariant();
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (normalized.Length >= 3 &&
+            char.IsAsciiLetter(normalized[0]) &&
+            normalized[1] == ':' &&
+            normalized[2] == '\\')
+        {
+            return normalized[2..];
+        }
+
+        return null;
+    }
+
     public static string? NormalizeFolderPath(string? folderPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath))
