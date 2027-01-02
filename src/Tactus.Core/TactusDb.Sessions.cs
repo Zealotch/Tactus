@@ -267,6 +267,41 @@ public sealed partial class TactusDb
         return updated > 0;
     }
 
+    public bool UpdateClosedSessionNote(long sessionId, string? note)
+    {
+        var normalizedNote = NormalizeSessionNote(note);
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            UPDATE Sessions
+            SET Note = @note
+            WHERE Id = @id AND IsOpen = 0;
+            """;
+        cmd.Parameters.AddWithValue("@id", sessionId);
+        cmd.Parameters.AddWithValue("@note", (object?)normalizedNote ?? DBNull.Value);
+
+        var updated = cmd.ExecuteNonQuery();
+        tx.Commit();
+        return updated > 0;
+    }
+
+    public int CountSessionsWithNotesForGame(long gameId)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT COUNT(*)
+            FROM Sessions
+            WHERE GameId = @gameId AND Note IS NOT NULL AND TRIM(Note) != '';
+            """;
+        cmd.Parameters.AddWithValue("@gameId", gameId);
+        return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
     public Session TrimSessionEnd(long sessionId, int trimSeconds)
     {
         if (trimSeconds <= 0)
@@ -462,7 +497,7 @@ public sealed partial class TactusDb
         return sessionId;
     }
 
-    internal static string? NormalizeSessionNote(string? note)
+    public static string? NormalizeSessionNote(string? note)
     {
         if (string.IsNullOrWhiteSpace(note))
             return null;

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using Tactus.UI.Services;
 using Tactus.UI.ViewModels;
@@ -9,6 +10,7 @@ public partial class SettingsDialog : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly Func<IReadOnlyList<ScannedExeCandidate>, string, Task>? _openScannedCandidatesAsync;
+    private Storyboard? _savedFadeStoryboard;
 
     public SettingsDialog(
         MainViewModel viewModel,
@@ -19,6 +21,44 @@ public partial class SettingsDialog : Window
         _openScannedCandidatesAsync = openScannedCandidatesAsync;
         _viewModel.RefreshDaemonMenuState();
         DataContext = _viewModel;
+        _viewModel.SettingsAutoSaved += ViewModel_SettingsAutoSaved;
+        Closed += SettingsDialog_Closed;
+    }
+
+    private void SettingsDialog_Closed(object? sender, EventArgs e)
+    {
+        _viewModel.SettingsAutoSaved -= ViewModel_SettingsAutoSaved;
+        Closed -= SettingsDialog_Closed;
+        _savedFadeStoryboard?.Stop(SavedIndicator);
+    }
+
+    private void ViewModel_SettingsAutoSaved(object? sender, EventArgs e)
+    {
+        if (!IsLoaded)
+            return;
+
+        Dispatcher.BeginInvoke(FlashSavedIndicator);
+    }
+
+    private void FlashSavedIndicator()
+    {
+        if (!IsLoaded)
+            return;
+
+        _savedFadeStoryboard?.Stop(SavedIndicator);
+
+        var anim = new DoubleAnimationUsingKeyFrames();
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(0.88, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(90))));
+        anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.88, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1250))));
+        anim.KeyFrames.Add(new SplineDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1600)), new KeySpline(0.2, 0.0, 0.4, 1.0)));
+
+        Storyboard.SetTarget(anim, SavedIndicator);
+        Storyboard.SetTargetProperty(anim, new PropertyPath(OpacityProperty));
+
+        var sb = new Storyboard();
+        sb.Children.Add(anim);
+        _savedFadeStoryboard = sb;
+        sb.Begin(SavedIndicator, isControllable: true);
     }
 
     private async void AddWatchedFolder_Click(object sender, RoutedEventArgs e)

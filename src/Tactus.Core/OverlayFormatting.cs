@@ -4,14 +4,18 @@ namespace Tactus.Core;
 
 public enum OverlayCorner
 {
-    TopRight,
     TopLeft,
-    BottomRight,
-    BottomLeft
+    TopCenter,
+    TopRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight
 }
 
 public static class OverlayCornerHelper
 {
+    public const int DefaultDurationSeconds = 5;
+
     public static OverlayCorner ParseOverlayCorner(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -19,31 +23,54 @@ public static class OverlayCornerHelper
 
         return raw.Trim().ToLowerInvariant() switch
         {
-            "topright" or "top-right" => OverlayCorner.TopRight,
             "topleft" or "top-left" => OverlayCorner.TopLeft,
-            "bottomright" or "bottom-right" => OverlayCorner.BottomRight,
+            "topcenter" or "top-center" => OverlayCorner.TopCenter,
+            "topright" or "top-right" => OverlayCorner.TopRight,
             "bottomleft" or "bottom-left" => OverlayCorner.BottomLeft,
+            "bottomcenter" or "bottom-center" => OverlayCorner.BottomCenter,
+            "bottomright" or "bottom-right" => OverlayCorner.BottomRight,
             _ => OverlayCorner.TopRight
         };
     }
 
     public static string ToStorageString(OverlayCorner corner) => corner switch
     {
-        OverlayCorner.TopRight => "TopRight",
         OverlayCorner.TopLeft => "TopLeft",
-        OverlayCorner.BottomRight => "BottomRight",
+        OverlayCorner.TopCenter => "TopCenter",
+        OverlayCorner.TopRight => "TopRight",
         OverlayCorner.BottomLeft => "BottomLeft",
+        OverlayCorner.BottomCenter => "BottomCenter",
+        OverlayCorner.BottomRight => "BottomRight",
         _ => "TopRight"
     };
 
     public static string ToDisplayLabel(OverlayCorner corner) => corner switch
     {
-        OverlayCorner.TopRight => "Top-Right",
         OverlayCorner.TopLeft => "Top-Left",
-        OverlayCorner.BottomRight => "Bottom-Right",
+        OverlayCorner.TopCenter => "Top-Center",
+        OverlayCorner.TopRight => "Top-Right",
         OverlayCorner.BottomLeft => "Bottom-Left",
+        OverlayCorner.BottomCenter => "Bottom-Center",
+        OverlayCorner.BottomRight => "Bottom-Right",
         _ => "Top-Right"
     };
+
+    public static int NormalizeDurationSeconds(int seconds) => seconds switch
+    {
+        <= 3 => 3,
+        >= 8 => 8,
+        _ => 5
+    };
+
+    public static int ParseDurationSeconds(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return DefaultDurationSeconds;
+
+        return int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? NormalizeDurationSeconds(parsed)
+            : DefaultDurationSeconds;
+    }
 }
 
 public static class OverlayPositionCalculator
@@ -61,12 +88,16 @@ public static class OverlayPositionCalculator
         var safeMargin = Math.Max(0, margin);
         var safeWidth = Math.Max(1, pillWidth);
         var safeHeight = Math.Max(1, pillHeight);
+        var workWidth = Math.Max(0, workRight - workLeft);
 
-        int rawX = corner is OverlayCorner.TopLeft or OverlayCorner.BottomLeft
-            ? workLeft + safeMargin
-            : workRight - safeWidth - safeMargin;
+        int rawX = corner switch
+        {
+            OverlayCorner.TopLeft or OverlayCorner.BottomLeft => workLeft + safeMargin,
+            OverlayCorner.TopCenter or OverlayCorner.BottomCenter => workLeft + ((workWidth - safeWidth) / 2),
+            _ => workRight - safeWidth - safeMargin
+        };
 
-        int rawY = corner is OverlayCorner.TopLeft or OverlayCorner.TopRight
+        int rawY = corner is OverlayCorner.TopLeft or OverlayCorner.TopCenter or OverlayCorner.TopRight
             ? workTop + safeMargin
             : workBottom - safeHeight - safeMargin;
 
@@ -138,7 +169,7 @@ public static class OverlayTextFormatter
     public static string FormatPreviewText(OverlayCorner corner) =>
         $"Tracking Overlay Preview \u2014 {OverlayCornerHelper.ToDisplayLabel(corner)}";
 
-    public static string FormatDiagnosticsSummary(bool startEnabled, bool endEnabled, OverlayCorner corner)
+    public static string FormatDiagnosticsSummary(bool startEnabled, bool endEnabled, OverlayCorner corner, int? durationSeconds = null)
     {
         if (!startEnabled && !endEnabled)
             return "Disabled";
@@ -149,6 +180,9 @@ public static class OverlayTextFormatter
                 ? "Start Only"
                 : "End Only";
 
-        return $"{mode} \u2022 {OverlayCornerHelper.ToDisplayLabel(corner)}";
+        var cornerLabel = OverlayCornerHelper.ToDisplayLabel(corner);
+        return durationSeconds.HasValue
+            ? $"{mode} \u2022 {cornerLabel} \u2022 {OverlayCornerHelper.NormalizeDurationSeconds(durationSeconds.Value)}s"
+            : $"{mode} \u2022 {cornerLabel}";
     }
 }

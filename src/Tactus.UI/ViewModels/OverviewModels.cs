@@ -408,10 +408,11 @@ public sealed class AnnualTopGameItemViewModel
 
 public sealed class AnnualCompletedGameItemViewModel
 {
-    public AnnualCompletedGameItemViewModel(AnnualCompletedGame entry)
+    public AnnualCompletedGameItemViewModel(AnnualCompletedGame entry, BitmapSource? icon = null)
     {
         GameId = entry.GameId;
         DisplayName = entry.DisplayName;
+        Icon = icon;
         CompletedDateText = entry.CompletedAtLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
         HasRating = entry.PersonalRating.HasValue;
         RatingText = entry.PersonalRating.HasValue ? $"{entry.PersonalRating.Value}/10" : string.Empty;
@@ -422,6 +423,7 @@ public sealed class AnnualCompletedGameItemViewModel
     public string GameIdText => GameId.ToString(CultureInfo.InvariantCulture);
     public long GameId { get; }
     public string DisplayName { get; }
+    public BitmapSource? Icon { get; }
     public string CompletedDateText { get; }
     public bool HasRating { get; }
     public string RatingText { get; }
@@ -429,15 +431,50 @@ public sealed class AnnualCompletedGameItemViewModel
     public string YearPlaytimeText { get; }
 }
 
-public sealed class TimeOfDayBucketViewModel
+public sealed class TimeOfDayBucketGameViewModel
 {
-    public TimeOfDayBucketViewModel(TimeOfDayBucket bucket, bool isPeak)
+    public TimeOfDayBucketGameViewModel(TimeOfDayBucketGame entry, BitmapSource? icon)
+    {
+        GameId = entry.GameId;
+        DisplayName = entry.DisplayName;
+        Icon = icon;
+        DurationText = Formatters.FormatDuration(entry.DurationSeconds);
+        SessionCountText = entry.SessionCount == 1 ? "1 session" : $"{entry.SessionCount} sessions";
+        SharePercentText = entry.SharePercent <= 0
+            ? "0%"
+            : entry.SharePercent < 0.5
+                ? "<1%"
+                : $"{Math.Round(entry.SharePercent):0}%";
+        BarRatio = entry.BarRatio > 0 ? Math.Clamp(entry.BarRatio, 0.05, 1.0) : 0.0;
+    }
+
+    public long GameId { get; }
+    public string DisplayName { get; }
+    public BitmapSource? Icon { get; }
+    public string DurationText { get; }
+    public string SessionCountText { get; }
+    public string SharePercentText { get; }
+    public double BarRatio { get; }
+}
+
+public sealed class TimeOfDayBucketViewModel : ObservableObject
+{
+    private bool _isSelected;
+
+    public TimeOfDayBucketViewModel(
+        TimeOfDayBucket bucket,
+        bool isPeak,
+        Func<long, string?, BitmapSource?>? resolveIcon = null)
     {
         Label = bucket.Label;
         RangeText = bucket.RangeText;
         TotalSeconds = bucket.TotalSeconds;
         SessionCount = bucket.SessionCount;
         DurationText = Formatters.FormatDuration(bucket.TotalSeconds);
+        SessionCountText = bucket.SessionCount == 1 ? "1 session" : $"{bucket.SessionCount} sessions";
+        AverageSessionText = bucket.SessionCount > 0 ? Formatters.FormatSessionDuration(bucket.AverageSessionSeconds) : "—";
+        SummaryHeaderText = $"{bucket.Label}  •  {bucket.RangeText}";
+        SummaryMetaText = $"{DurationText}  •  {SessionCountText}  •  Avg {AverageSessionText}";
         SharePercentText = bucket.SharePercent <= 0
             ? "0%"
             : bucket.SharePercent < 0.5
@@ -446,9 +483,13 @@ public sealed class TimeOfDayBucketViewModel
         BarRatio = bucket.BarRatio > 0 ? Math.Clamp(bucket.BarRatio, 0.04, 1.0) : 0.0;
         IsPeak = isPeak;
         HasActivity = bucket.TotalSeconds > 0;
+        TopGames = bucket.TopGames
+            .Select(g => new TimeOfDayBucketGameViewModel(g, resolveIcon?.Invoke(g.GameId, g.IconCachePath)))
+            .ToList();
+        HasTopGames = TopGames.Count > 0;
         ToolTipText = bucket.SessionCount == 0
             ? $"{bucket.Label} ({bucket.RangeText}) • No activity"
-            : $"{bucket.Label} ({bucket.RangeText}) • {DurationText} ({SharePercentText}) • {bucket.SessionCount} {(bucket.SessionCount == 1 ? "session" : "sessions")}";
+            : $"{bucket.Label} ({bucket.RangeText}) • {DurationText} ({SharePercentText}) • {SessionCountText} — Click to inspect games";
     }
 
     public string Label { get; }
@@ -456,11 +497,23 @@ public sealed class TimeOfDayBucketViewModel
     public long TotalSeconds { get; }
     public int SessionCount { get; }
     public string DurationText { get; }
+    public string SessionCountText { get; }
+    public string AverageSessionText { get; }
+    public string SummaryHeaderText { get; }
+    public string SummaryMetaText { get; }
     public string SharePercentText { get; }
     public double BarRatio { get; }
     public bool IsPeak { get; }
     public bool HasActivity { get; }
+    public IReadOnlyList<TimeOfDayBucketGameViewModel> TopGames { get; }
+    public bool HasTopGames { get; }
     public string ToolTipText { get; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
 }
 
 public sealed class PlaystyleArchetypeViewModel
@@ -535,7 +588,7 @@ public sealed class CalendarDayCellViewModel : ObservableObject
 {
     private bool _isSelected;
 
-    public CalendarDayCellViewModel(CalendarDayCell cell)
+    public CalendarDayCellViewModel(CalendarDayCell cell, BitmapSource? topGameIcon = null)
     {
         Date = cell.Date;
         DayNumberText = cell.Date.Day.ToString(CultureInfo.InvariantCulture);
@@ -546,10 +599,28 @@ public sealed class CalendarDayCellViewModel : ObservableObject
         IntensityLevel = cell.IntensityLevel;
         HasActivity = cell.TotalSeconds > 0 || cell.SessionCount > 0;
         DurationShortText = cell.TotalSeconds > 0 ? Formatters.FormatDuration(cell.TotalSeconds) : string.Empty;
+        TopGameId = cell.TopGameId;
+        TopGameName = cell.TopGameName;
+        TopGameIcon = topGameIcon;
+        HasTopGameIcon = topGameIcon is not null && HasActivity;
+        ExtraGamesCount = Math.Max(0, cell.DistinctGameCount - 1);
+        HasExtraGames = ExtraGamesCount > 0 && HasActivity;
+        ExtraGamesBadgeText = $"+{ExtraGamesCount}";
         Sessions = cell.Sessions.Select(static s => new CalendarDaySessionViewModel(s)).ToList();
-        ToolTipText = cell.SessionCount == 0
-            ? $"{cell.Date.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture)} • No activity"
-            : $"{cell.Date.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture)} • {Formatters.FormatSessionDuration(cell.TotalSeconds)} • {cell.SessionCount} {(cell.SessionCount == 1 ? "session" : "sessions")}";
+
+        if (cell.SessionCount == 0)
+        {
+            ToolTipText = $"{cell.Date.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture)} • No activity";
+        }
+        else
+        {
+            var topPart = !string.IsNullOrWhiteSpace(cell.TopGameName)
+                ? ExtraGamesCount > 0
+                    ? $" • Top: {cell.TopGameName} (+{ExtraGamesCount} more)"
+                    : $" • {cell.TopGameName}"
+                : string.Empty;
+            ToolTipText = $"{cell.Date.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture)} • {Formatters.FormatSessionDuration(cell.TotalSeconds)} • {cell.SessionCount} {(cell.SessionCount == 1 ? "session" : "sessions")}{topPart}";
+        }
     }
 
     public DateOnly Date { get; }
@@ -561,6 +632,13 @@ public sealed class CalendarDayCellViewModel : ObservableObject
     public int IntensityLevel { get; }
     public bool HasActivity { get; }
     public string DurationShortText { get; }
+    public long? TopGameId { get; }
+    public string? TopGameName { get; }
+    public BitmapSource? TopGameIcon { get; }
+    public bool HasTopGameIcon { get; }
+    public int ExtraGamesCount { get; }
+    public bool HasExtraGames { get; }
+    public string ExtraGamesBadgeText { get; }
     public string ToolTipText { get; }
     public IReadOnlyList<CalendarDaySessionViewModel> Sessions { get; }
 
@@ -569,6 +647,94 @@ public sealed class CalendarDayCellViewModel : ObservableObject
         get => _isSelected;
         set => SetProperty(ref _isSelected, value);
     }
+}
+
+public sealed class HallOfFameLeaderboardItemViewModel
+{
+    public HallOfFameLeaderboardItemViewModel(HallOfFameLeaderboardEntry entry, BitmapSource? icon, long topSeconds)
+    {
+        Rank = entry.Rank;
+        RankText = $"#{entry.Rank}";
+        IsFirst = entry.Rank == 1;
+        IsPodium = entry.Rank <= 3;
+        GameId = entry.GameId;
+        DisplayName = entry.DisplayName;
+        Developer = entry.Developer ?? string.Empty;
+        HasDeveloper = !string.IsNullOrWhiteSpace(entry.Developer);
+        Icon = icon;
+        TotalPlaytimeText = Formatters.FormatDuration(entry.TotalSeconds);
+        SubPlaytimeText = entry.ManualOffsetSeconds > 0
+            ? $"REC {Formatters.FormatDuration(entry.RecordedSeconds)} • PRIOR {Formatters.FormatDuration(entry.ManualOffsetSeconds)}"
+            : $"REC {Formatters.FormatDuration(entry.RecordedSeconds)}";
+        StatusBadgeText = entry.Status switch
+        {
+            GameStatus.None => string.Empty,
+            GameStatus.OnHold => "ON HOLD",
+            _ => entry.Status.ToDbString().ToUpperInvariant()
+        };
+        HasStatusBadge = !string.IsNullOrEmpty(StatusBadgeText);
+        HasRating = entry.PersonalRating.HasValue;
+        RatingText = entry.PersonalRating.HasValue ? $"{entry.PersonalRating.Value}/10" : string.Empty;
+        ShareBarRatio = topSeconds > 0 && entry.TotalSeconds > 0
+            ? Math.Clamp((double)entry.TotalSeconds / topSeconds, 0.04, 1.0)
+            : 0.0;
+    }
+
+    public int Rank { get; }
+    public string RankText { get; }
+    public bool IsFirst { get; }
+    public bool IsPodium { get; }
+    public long GameId { get; }
+    public string DisplayName { get; }
+    public string Developer { get; }
+    public bool HasDeveloper { get; }
+    public BitmapSource? Icon { get; }
+    public string TotalPlaytimeText { get; }
+    public string SubPlaytimeText { get; }
+    public string StatusBadgeText { get; }
+    public bool HasStatusBadge { get; }
+    public bool HasRating { get; }
+    public string RatingText { get; }
+    public double ShareBarRatio { get; }
+}
+
+public sealed class HallOfFameClassicItemViewModel
+{
+    public HallOfFameClassicItemViewModel(HallOfFameClassicEntry entry, BitmapSource? icon)
+    {
+        GameId = entry.GameId;
+        DisplayName = entry.DisplayName;
+        Developer = entry.Developer ?? string.Empty;
+        Icon = icon;
+        HasRating = entry.PersonalRating.HasValue;
+        RatingText = entry.PersonalRating.HasValue ? $"{entry.PersonalRating.Value}/10" : string.Empty;
+        IsCompleted = entry.Status == GameStatus.Completed;
+        StatusBadgeText = entry.Status switch
+        {
+            GameStatus.None => string.Empty,
+            GameStatus.OnHold => "ON HOLD",
+            _ => entry.Status.ToDbString().ToUpperInvariant()
+        };
+        HasStatusBadge = !string.IsNullOrEmpty(StatusBadgeText);
+        TotalPlaytimeText = Formatters.FormatDuration(entry.TotalSeconds);
+        HasCompletedDate = entry.CompletedAtLocal.HasValue;
+        CompletedDateText = entry.CompletedAtLocal.HasValue
+            ? $"Completed {entry.CompletedAtLocal.Value.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}"
+            : string.Empty;
+    }
+
+    public long GameId { get; }
+    public string DisplayName { get; }
+    public string Developer { get; }
+    public BitmapSource? Icon { get; }
+    public bool HasRating { get; }
+    public string RatingText { get; }
+    public bool IsCompleted { get; }
+    public string StatusBadgeText { get; }
+    public bool HasStatusBadge { get; }
+    public string TotalPlaytimeText { get; }
+    public bool HasCompletedDate { get; }
+    public string CompletedDateText { get; }
 }
 
 public sealed record PosterAspectOption(PosterAspectPreset Preset, string Label, string FileSuffix)

@@ -72,6 +72,7 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+        _viewModel.FlushPendingDossierSavesSync();
         _windowPlacementService.Save(this);
     }
 
@@ -113,6 +114,99 @@ public partial class MainWindow : Window
 
         var selected = LibraryListBox.SelectedItems.OfType<GameListItemViewModel>().ToList();
         _viewModel.UpdateSelectedGames(selected);
+    }
+
+    private void LibraryListBoxItem_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not ListBoxItem { DataContext: GameListItemViewModel item } container)
+            return;
+
+        // Prevent ListBox from changing active navigation/selection on right-click.
+        e.Handled = true;
+        if (LibraryListBox.TryFindResource("SidebarGameContextMenu") is ContextMenu menu)
+        {
+            menu.DataContext = item;
+            menu.PlacementTarget = container;
+            menu.Placement = PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+    }
+
+    private async void SidebarSetStatus_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { DataContext: GameListItemViewModel item, Tag: string rawStatus })
+            return;
+
+        if (Enum.TryParse<Tactus.Core.GameStatus>(rawStatus, ignoreCase: true, out var status))
+            await _viewModel.SetGameStatusFromContextMenuAsync(item.Id, status);
+    }
+
+    private async void SidebarToggleTracking_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: GameListItemViewModel item })
+            await _viewModel.ToggleGameTrackingPausedFromContextMenuAsync(item.Id);
+    }
+
+    private async void SidebarToggleHidden_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: GameListItemViewModel item })
+            await _viewModel.ToggleGameHiddenFromContextMenuAsync(item.Id);
+    }
+
+    private async void SidebarAdjustPlaytime_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { DataContext: GameListItemViewModel item })
+            return;
+
+        var recordedSeconds = Math.Max(0L, item.TotalSeconds - item.Game.ManualOffsetSeconds);
+        var dialog = new AdjustPlaytimeDialog(item.DisplayName, recordedSeconds, item.Game.ManualOffsetSeconds)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() == true)
+            await _viewModel.AdjustGamePlaytimeAsync(item.Id, dialog.ResultManualOffsetSeconds);
+    }
+
+    private void SidebarOpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: GameListItemViewModel item })
+            _viewModel.OpenInstallFolderForGame(item.Id);
+    }
+
+    private void SidebarExportGameCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: GameListItemViewModel item })
+            ExportGameCardFor(item.Id, item.DisplayName);
+    }
+
+    private void SidebarCopyGameCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: GameListItemViewModel item })
+            CopyGameCardFor(item.Id);
+    }
+
+    private void SidebarCompareVs_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: GameListItemViewModel item })
+            OpenCompareVsDialog(item.Id);
+    }
+
+    private async void SidebarDeleteGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { DataContext: GameListItemViewModel item })
+            return;
+
+        var confirmed = TactusMessageDialog.ShowConfirm(
+            this,
+            "Confirm Delete",
+            $"Delete '{item.DisplayName}'?\n\nAll recorded playtime sessions for this game will also be permanently deleted.",
+            confirmText: "Delete Game",
+            cancelText: "Cancel",
+            isDestructive: true);
+
+        if (confirmed)
+            await _viewModel.DeleteGameByIdAsync(item.Id);
     }
 
     private void BulkStatusButton_Click(object sender, RoutedEventArgs e)
@@ -164,7 +258,12 @@ public partial class MainWindow : Window
 
         if (_viewModel.IsOverviewSelected)
         {
-            if (_viewModel.IsOverviewCalendarTab)
+            if (_viewModel.IsOverviewHallOfFameTab)
+            {
+                target = OverviewControl.HallOfFamePanel;
+                key = "overview:halloffame";
+            }
+            else if (_viewModel.IsOverviewCalendarTab)
             {
                 target = OverviewControl.CalendarPanel;
                 key = "overview:calendar";
@@ -234,6 +333,9 @@ public partial class MainWindow : Window
 
         if (modifiers == ModifierKeys.None && e.Key == Key.Escape)
         {
+            if (Keyboard.FocusedElement is TextBox focusedTextBox && !ReferenceEquals(focusedTextBox, SearchBox))
+                return;
+
             if (_viewModel.HasBulkSelection)
             {
                 ClearLibraryMultiSelection();
@@ -603,12 +705,52 @@ public partial class MainWindow : Window
             await _viewModel.RelocateSelectedGameFolderAsync(dialog.FolderName);
     }
 
+    private void CopyGameCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedGameItem is null)
+            return;
+
+        CopyGameCardFor(_viewModel.SelectedGameItem.Id);
+    }
+
     private void ExportGameCard_Click(object sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedGameItem is null)
             return;
 
-        var safeName = SanitizeFileName(_viewModel.SelectedGameItem.DisplayName);
+        ExportGameCardFor(_viewModel.SelectedGameItem.Id, _viewModel.SelectedGameItem.DisplayName);
+    }
+
+    private void CompareVs_Click(object sender, RoutedEventArgs e)
+    {
+        OpenCompareVsDialog(_viewModel.SelectedGameItem?.Id);
+    }
+
+    private void CompareVsFromHallOfFame_Click(object sender, RoutedEventArgs e)
+    {
+        OpenCompareVsDialog(null);
+    }
+
+    private void CopyGameCardFor(long gameId)
+    {
+        try
+        {
+            var bitmap = _viewModel.RenderGameCardBitmap(gameId);
+            if (bitmap is null)
+                return;
+
+            Clipboard.SetImage(bitmap);
+            _viewModel.ShowToast("Game card copied to clipboard.");
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Copy Game Card", $"Could not copy card image:\n{ex.Message}");
+        }
+    }
+
+    private void ExportGameCardFor(long gameId, string displayName)
+    {
+        var safeName = SanitizeFileName(displayName);
         var dialog = new SaveFileDialog
         {
             Title = "Export Game Dossier Card (PNG)",
@@ -620,13 +762,29 @@ public partial class MainWindow : Window
         {
             try
             {
-                _viewModel.ExportSelectedGameCard(dialog.FileName);
+                _viewModel.ExportGameCard(gameId, dialog.FileName);
             }
             catch (Exception ex)
             {
                 TactusMessageDialog.ShowError(this, "Export Game Card", $"Card export failed:\n{ex.Message}");
             }
         }
+    }
+
+    private void OpenCompareVsDialog(long? initialGameAId)
+    {
+        var allGames = _viewModel.GetAllGameItemsOrderedByName();
+        if (allGames.Count < 2)
+        {
+            TactusMessageDialog.ShowInfo(this, "Head-to-Head (VS)", "Add at least 2 games to compare them head-to-head.");
+            return;
+        }
+
+        var dialog = new CompareGamesDialog(_viewModel.Database, allGames, initialGameAId)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
     }
 
     private static string SanitizeFileName(string name)

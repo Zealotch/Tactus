@@ -79,7 +79,7 @@ public sealed class V07AnalyticsAndLogTests
             db.Initialize();
 
             Assert.Equal(TactusDb.CurrentSchemaVersion, db.GetSchemaVersion());
-            Assert.Equal(8, db.GetSchemaVersion());
+            Assert.True(db.GetSchemaVersion() >= 8);
 
             var migrated = db.GetGameById(1)!;
             Assert.Equal("Legacy V7 Game", migrated.DisplayName);

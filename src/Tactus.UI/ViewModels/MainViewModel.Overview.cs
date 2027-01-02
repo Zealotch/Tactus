@@ -40,12 +40,15 @@ public sealed partial class MainViewModel
                 OnPropertyChanged(nameof(IsOverviewRecapTab));
                 OnPropertyChanged(nameof(IsOverviewAnnualTab));
                 OnPropertyChanged(nameof(IsOverviewCalendarTab));
+                OnPropertyChanged(nameof(IsOverviewHallOfFameTab));
                 if (value == OverviewSubTab.PeriodRecap)
                     _ = LoadRecapAsync();
                 else if (value == OverviewSubTab.AnnualRecap)
                     _ = LoadAnnualRecapAsync();
                 else if (value == OverviewSubTab.Calendar)
                     _ = LoadCalendarAsync();
+                else if (value == OverviewSubTab.HallOfFame)
+                    _ = LoadHallOfFameAsync();
             }
         }
     }
@@ -54,6 +57,51 @@ public sealed partial class MainViewModel
     public bool IsOverviewRecapTab => _selectedOverviewTab == OverviewSubTab.PeriodRecap;
     public bool IsOverviewAnnualTab => _selectedOverviewTab == OverviewSubTab.AnnualRecap;
     public bool IsOverviewCalendarTab => _selectedOverviewTab == OverviewSubTab.Calendar;
+    public bool IsOverviewHallOfFameTab => _selectedOverviewTab == OverviewSubTab.HallOfFame;
+
+    public bool HallOfFameIncludeHidden
+    {
+        get => _hallOfFameIncludeHidden;
+        set
+        {
+            if (SetProperty(ref _hallOfFameIncludeHidden, value))
+            {
+                if (!_suppressHallOfFameSave)
+                    _ = ToggleHallOfFameIncludeHiddenAsync(value);
+            }
+        }
+    }
+
+    private async Task ToggleHallOfFameIncludeHiddenAsync(bool includeHidden)
+    {
+        try
+        {
+            await Task.Run(() => _db.SetHallOfFameIncludeHidden(includeHidden));
+        }
+        catch
+        {
+        }
+
+        await LoadHallOfFameCoreAsync(includeHidden);
+    }
+
+    public string HallOfFameSummaryText { get => _hallOfFameSummaryText; private set => SetProperty(ref _hallOfFameSummaryText, value); }
+    public bool HasHallOfFameLeaderboard => HallOfFameLeaderboard.Count > 0;
+    public bool HasHallOfFameClassics => HallOfFameClassics.Count > 0;
+    public string HofLongestSessionDurationText { get => _hofLongestSessionDurationText; private set => SetProperty(ref _hofLongestSessionDurationText, value); }
+    public string HofLongestSessionGameText { get => _hofLongestSessionGameText; private set => SetProperty(ref _hofLongestSessionGameText, value); }
+    public string HofLongestSessionDateText { get => _hofLongestSessionDateText; private set => SetProperty(ref _hofLongestSessionDateText, value); }
+    public long HofLongestSessionGameId { get => _hofLongestSessionGameId; private set => SetProperty(ref _hofLongestSessionGameId, value); }
+    public BitmapSource? HofLongestSessionIcon { get => _hofLongestSessionIcon; private set => SetProperty(ref _hofLongestSessionIcon, value); }
+    public bool HasHofLongestSession { get => _hasHofLongestSession; private set => SetProperty(ref _hasHofLongestSession, value); }
+    public string HofMostActiveDayDurationText { get => _hofMostActiveDayDurationText; private set => SetProperty(ref _hofMostActiveDayDurationText, value); }
+    public string HofMostActiveDayDateText { get => _hofMostActiveDayDateText; private set => SetProperty(ref _hofMostActiveDayDateText, value); }
+    public string HofMostActiveDaySubText { get => _hofMostActiveDaySubText; private set => SetProperty(ref _hofMostActiveDaySubText, value); }
+    public BitmapSource? HofMostActiveDayIcon { get => _hofMostActiveDayIcon; private set => SetProperty(ref _hofMostActiveDayIcon, value); }
+    public bool HasHofMostActiveDay { get => _hasHofMostActiveDay; private set => SetProperty(ref _hasHofMostActiveDay, value); }
+    public string HofLongestStreakDaysText { get => _hofLongestStreakDaysText; private set => SetProperty(ref _hofLongestStreakDaysText, value); }
+    public string HofLongestStreakRangeText { get => _hofLongestStreakRangeText; private set => SetProperty(ref _hofLongestStreakRangeText, value); }
+    public bool HasHofLongestStreak { get => _hasHofLongestStreak; private set => SetProperty(ref _hasHofLongestStreak, value); }
 
     public PosterAspectOption SelectedPosterAspectOption
     {
@@ -111,7 +159,28 @@ public sealed partial class MainViewModel
     public string AnnualLongestSessionDurationText { get => _annualLongestSessionDurationText; private set => SetProperty(ref _annualLongestSessionDurationText, value); }
     public string AnnualLongestSessionGameText { get => _annualLongestSessionGameText; private set => SetProperty(ref _annualLongestSessionGameText, value); }
     public string AnnualLongestSessionDateText { get => _annualLongestSessionDateText; private set => SetProperty(ref _annualLongestSessionDateText, value); }
+    public BitmapSource? AnnualLongestSessionIcon { get => _annualLongestSessionIcon; private set => SetProperty(ref _annualLongestSessionIcon, value); }
     public string AnnualPeakTimeOfDayText { get => _annualPeakTimeOfDayText; private set => SetProperty(ref _annualPeakTimeOfDayText, value); }
+    public TimeOfDayBucketViewModel? SelectedAnnualTimeOfDayBucket
+    {
+        get => _selectedAnnualTimeOfDayBucket;
+        private set
+        {
+            if (ReferenceEquals(_selectedAnnualTimeOfDayBucket, value))
+                return;
+
+            if (_selectedAnnualTimeOfDayBucket is not null)
+                _selectedAnnualTimeOfDayBucket.IsSelected = false;
+
+            _selectedAnnualTimeOfDayBucket = value;
+            if (_selectedAnnualTimeOfDayBucket is not null)
+                _selectedAnnualTimeOfDayBucket.IsSelected = true;
+
+            OnPropertyChanged(nameof(SelectedAnnualTimeOfDayBucket));
+            OnPropertyChanged(nameof(HasSelectedAnnualTimeOfDayBucket));
+        }
+    }
+    public bool HasSelectedAnnualTimeOfDayBucket => _selectedAnnualTimeOfDayBucket is not null;
     public bool HasAnnualArchetypes => AnnualArchetypes.Count > 0;
     public bool AnnualHasYoY { get => _annualHasYoY; private set => SetProperty(ref _annualHasYoY, value); }
     public string AnnualYoYBadgeText { get => _annualYoYBadgeText; private set => SetProperty(ref _annualYoYBadgeText, value); }
@@ -141,19 +210,72 @@ public sealed partial class MainViewModel
 
     public bool IsRecapMonthMode => _recapMode == RecapPeriodMode.Month;
     public bool IsRecapYearMode => _recapMode == RecapPeriodMode.Year;
+    public bool IsRecapCustomMode => _recapMode == RecapPeriodMode.Custom;
+    public bool IsRecapSteppableMode => _recapMode != RecapPeriodMode.Custom;
 
-    public string RecapPeriodLabel => _recapMode == RecapPeriodMode.Month
-        ? $"{_recapYear:D4}-{_recapMonth:D2} • {new DateOnly(_recapYear, _recapMonth, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)}"
-        : _recapYear.ToString(CultureInfo.InvariantCulture);
+    public DateTime RecapCustomStartDate
+    {
+        get => _recapCustomStartDate;
+        set
+        {
+            var clamped = value.Date;
+            if (SetProperty(ref _recapCustomStartDate, clamped))
+            {
+                if (_recapCustomStartDate > _recapCustomEndDate)
+                {
+                    _recapCustomEndDate = _recapCustomStartDate;
+                    OnPropertyChanged(nameof(RecapCustomEndDate));
+                }
 
-    public string RecapExportFileName => _recapMode == RecapPeriodMode.Month
-        ? $"tactus-recap-{_recapYear:D4}-{_recapMonth:D2}.md"
-        : $"tactus-recap-{_recapYear:D4}.md";
+                NotifyRecapPeriodChanged();
+                if (IsRecapCustomMode)
+                    _ = LoadRecapAsync();
+            }
+        }
+    }
+
+    public DateTime RecapCustomEndDate
+    {
+        get => _recapCustomEndDate;
+        set
+        {
+            var clamped = value.Date;
+            if (SetProperty(ref _recapCustomEndDate, clamped))
+            {
+                if (_recapCustomEndDate < _recapCustomStartDate)
+                {
+                    _recapCustomStartDate = _recapCustomEndDate;
+                    OnPropertyChanged(nameof(RecapCustomStartDate));
+                }
+
+                NotifyRecapPeriodChanged();
+                if (IsRecapCustomMode)
+                    _ = LoadRecapAsync();
+            }
+        }
+    }
+
+    public string RecapPeriodLabel => _recapMode switch
+    {
+        RecapPeriodMode.Month => $"{_recapYear:D4}-{_recapMonth:D2} • {new DateOnly(_recapYear, _recapMonth, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)}",
+        RecapPeriodMode.Year => _recapYear.ToString(CultureInfo.InvariantCulture),
+        _ => $"{DateOnly.FromDateTime(_recapCustomStartDate):yyyy-MM-dd} → {DateOnly.FromDateTime(_recapCustomEndDate):yyyy-MM-dd}"
+    };
+
+    public string RecapExportFileName => _recapMode switch
+    {
+        RecapPeriodMode.Month => $"tactus-recap-{_recapYear:D4}-{_recapMonth:D2}.md",
+        RecapPeriodMode.Year => $"tactus-recap-{_recapYear:D4}.md",
+        _ => $"tactus-recap-{DateOnly.FromDateTime(_recapCustomStartDate):yyyyMMdd}-{DateOnly.FromDateTime(_recapCustomEndDate):yyyyMMdd}.md"
+    };
 
     public bool CanStepRecapNext
     {
         get
         {
+            if (_recapMode == RecapPeriodMode.Custom)
+                return false;
+
             var now = DateTime.Now;
             return _recapMode == RecapPeriodMode.Month
                 ? _recapYear < now.Year || (_recapYear == now.Year && _recapMonth < now.Month)
@@ -174,6 +296,26 @@ public sealed partial class MainViewModel
     public string RecapPeakDaySubText { get => _recapPeakDaySubText; private set => SetProperty(ref _recapPeakDaySubText, value); }
     public string RecapPeakHourSummaryText { get => _recapPeakHourSummaryText; private set => SetProperty(ref _recapPeakHourSummaryText, value); }
     public string RecapPeakTimeOfDayText { get => _recapPeakTimeOfDayText; private set => SetProperty(ref _recapPeakTimeOfDayText, value); }
+    public TimeOfDayBucketViewModel? SelectedRecapTimeOfDayBucket
+    {
+        get => _selectedRecapTimeOfDayBucket;
+        private set
+        {
+            if (ReferenceEquals(_selectedRecapTimeOfDayBucket, value))
+                return;
+
+            if (_selectedRecapTimeOfDayBucket is not null)
+                _selectedRecapTimeOfDayBucket.IsSelected = false;
+
+            _selectedRecapTimeOfDayBucket = value;
+            if (_selectedRecapTimeOfDayBucket is not null)
+                _selectedRecapTimeOfDayBucket.IsSelected = true;
+
+            OnPropertyChanged(nameof(SelectedRecapTimeOfDayBucket));
+            OnPropertyChanged(nameof(HasSelectedRecapTimeOfDayBucket));
+        }
+    }
+    public bool HasSelectedRecapTimeOfDayBucket => _selectedRecapTimeOfDayBucket is not null;
     public bool HasRecapTopGames => RecapTopGames.Count > 0;
 
     public string OverviewSubtitleText => ShowHidden ? "Including Hidden" : "All Library Activity";
@@ -181,6 +323,34 @@ public sealed partial class MainViewModel
     public bool OverviewHasPlaytime { get => _overviewHasPlaytime; private set => SetProperty(ref _overviewHasPlaytime, value); }
     public string OverviewRecordedText { get => _overviewRecordedText; private set => SetProperty(ref _overviewRecordedText, value); }
     public string OverviewManualOffsetText { get => _overviewManualOffsetText; private set => SetProperty(ref _overviewManualOffsetText, value); }
+    public bool OverviewHasManualOffset { get => _overviewHasManualOffset; private set => SetProperty(ref _overviewHasManualOffset, value); }
+
+    private void ToggleRecapTimeOfDayBucketParameter(object? parameter)
+    {
+        if (parameter is not TimeOfDayBucketViewModel bucket || !bucket.HasActivity)
+            return;
+
+        SelectedRecapTimeOfDayBucket = ReferenceEquals(SelectedRecapTimeOfDayBucket, bucket) ? null : bucket;
+    }
+
+    private void ToggleAnnualTimeOfDayBucketParameter(object? parameter)
+    {
+        if (parameter is not TimeOfDayBucketViewModel bucket || !bucket.HasActivity)
+            return;
+
+        SelectedAnnualTimeOfDayBucket = ReferenceEquals(SelectedAnnualTimeOfDayBucket, bucket) ? null : bucket;
+    }
+
+    private BitmapSource? ResolveOverviewIcon(
+        IReadOnlyDictionary<long, BitmapSource?> iconsById,
+        long gameId,
+        string? iconCachePath)
+    {
+        if (iconsById.TryGetValue(gameId, out var icon) && icon is not null)
+            return icon;
+
+        return _iconCacheService.LoadGameIcon(gameId, iconCachePath);
+    }
     public string OverviewLast7DaysText { get => _overviewLast7DaysText; private set => SetProperty(ref _overviewLast7DaysText, value); }
     public string OverviewLast30DaysText { get => _overviewLast30DaysText; private set => SetProperty(ref _overviewLast30DaysText, value); }
     public string OverviewActiveDays30Text { get => _overviewActiveDays30Text; private set => SetProperty(ref _overviewActiveDays30Text, value); }
@@ -218,6 +388,8 @@ public sealed partial class MainViewModel
             _ = LoadAnnualRecapAsync();
         else if (IsOverviewCalendarTab)
             _ = LoadCalendarAsync();
+        else if (IsOverviewHallOfFameTab)
+            _ = LoadHallOfFameAsync();
     }
 
     public void OpenOverviewActivity()
@@ -264,6 +436,7 @@ public sealed partial class MainViewModel
         var tab = parameter switch
         {
             OverviewSubTab t => t,
+            string s when s.Equals("HallOfFame", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.HallOfFame,
             string s when s.Equals("Calendar", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.Calendar,
             string s when s.Equals("Annual", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.AnnualRecap,
             string s when s.Equals("Recap", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.PeriodRecap,
@@ -272,6 +445,132 @@ public sealed partial class MainViewModel
         };
 
         SelectedOverviewTab = tab;
+    }
+
+    public Task LoadHallOfFameAsync() => LoadHallOfFameCoreAsync(overrideIncludeHidden: null);
+
+    private async Task LoadHallOfFameCoreAsync(bool? overrideIncludeHidden)
+    {
+        _hallOfFameCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _hallOfFameCts = cts;
+        var token = cts.Token;
+
+        try
+        {
+            var (resolvedIncludeHidden, report) = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var incHidden = overrideIncludeHidden ?? _db.GetHallOfFameIncludeHidden();
+                var hof = _db.GetHallOfFame(incHidden, leaderboardLimit: 12, classicsLimit: 10, utcNow: DateTimeOffset.UtcNow);
+                return (incHidden, hof);
+            }, token);
+
+            if (token.IsCancellationRequested)
+                return;
+
+            _suppressHallOfFameSave = true;
+            try
+            {
+                HallOfFameIncludeHidden = resolvedIncludeHidden;
+            }
+            finally
+            {
+                _suppressHallOfFameSave = false;
+            }
+
+            var gameWord = report.TotalGames == 1 ? "game" : "games";
+            HallOfFameSummaryText = $"{report.TotalGames} {gameWord} • {Formatters.FormatDuration(report.TotalPlaytimeSeconds)} lifetime";
+
+            var iconsById = _allGames.ToDictionary(static g => g.Id, static g => g.Icon);
+            long topSeconds = report.Leaderboard.Count > 0 ? report.Leaderboard[0].TotalSeconds : 0;
+
+            HallOfFameLeaderboard.Clear();
+            foreach (var entry in report.Leaderboard)
+            {
+                var icon = ResolveOverviewIcon(iconsById, entry.GameId, entry.IconCachePath);
+                HallOfFameLeaderboard.Add(new HallOfFameLeaderboardItemViewModel(entry, icon, topSeconds));
+            }
+
+            HallOfFameClassics.Clear();
+            foreach (var classic in report.TopRatedClassics)
+            {
+                var icon = ResolveOverviewIcon(iconsById, classic.GameId, classic.IconCachePath);
+                HallOfFameClassics.Add(new HallOfFameClassicItemViewModel(classic, icon));
+            }
+
+            if (report.LongestSession is { } ls)
+            {
+                HasHofLongestSession = true;
+                HofLongestSessionGameId = ls.GameId;
+                HofLongestSessionDurationText = Formatters.FormatSessionDuration(ls.DurationSeconds);
+                HofLongestSessionGameText = ls.GameDisplayName;
+                HofLongestSessionDateText = ls.StartedAtLocal.ToString("MMM d, yyyy • HH:mm", CultureInfo.InvariantCulture);
+                HofLongestSessionIcon = ResolveOverviewIcon(iconsById, ls.GameId, ls.IconCachePath);
+            }
+            else
+            {
+                HasHofLongestSession = false;
+                HofLongestSessionGameId = 0;
+                HofLongestSessionDurationText = "—";
+                HofLongestSessionGameText = "No sessions yet";
+                HofLongestSessionDateText = string.Empty;
+                HofLongestSessionIcon = null;
+            }
+
+            if (report.MostActiveDay is { } mad)
+            {
+                HasHofMostActiveDay = true;
+                HofMostActiveDayDurationText = Formatters.FormatDuration(mad.TotalSeconds);
+                HofMostActiveDayDateText = mad.DateLocal.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture);
+                var sLabel = mad.SessionCount == 1 ? "session" : "sessions";
+                HofMostActiveDaySubText = !string.IsNullOrWhiteSpace(mad.TopGameName)
+                    ? $"{mad.SessionCount} {sLabel} • Top: {mad.TopGameName}"
+                    : $"{mad.SessionCount} {sLabel}";
+                HofMostActiveDayIcon = mad.TopGameId.HasValue
+                    ? ResolveOverviewIcon(iconsById, mad.TopGameId.Value, mad.TopGameIconCachePath)
+                    : null;
+            }
+            else
+            {
+                HasHofMostActiveDay = false;
+                HofMostActiveDayDurationText = "—";
+                HofMostActiveDayDateText = "No activity yet";
+                HofMostActiveDaySubText = string.Empty;
+                HofMostActiveDayIcon = null;
+            }
+
+            if (report.LongestStreak is { } streak)
+            {
+                HasHofLongestStreak = true;
+                HofLongestStreakDaysText = streak.Days == 1 ? "1 day" : $"{streak.Days} days";
+                HofLongestStreakRangeText = streak.StartDateLocal == streak.EndDateLocal
+                    ? streak.StartDateLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)
+                    : $"{streak.StartDateLocal:MMM d, yyyy} – {streak.EndDateLocal:MMM d, yyyy}";
+            }
+            else
+            {
+                HasHofLongestStreak = false;
+                HofLongestStreakDaysText = "—";
+                HofLongestStreakRangeText = "No streak yet";
+            }
+
+            OnPropertyChanged(nameof(HasHallOfFameLeaderboard));
+            OnPropertyChanged(nameof(HasHallOfFameClassics));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed loading Hall of Fame: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_hallOfFameCts, cts))
+                _hallOfFameCts = null;
+            cts.Dispose();
+        }
     }
 
     private void StepCalendarPrevious()
@@ -384,6 +683,7 @@ public sealed partial class MainViewModel
             CalendarSummaryText = $"{Formatters.FormatDuration(report.TotalSeconds)} • {report.TotalSessions} {sessLabel} • {report.ActiveDays} {dayLabel}";
             OnPropertyChanged(nameof(CalendarMonthLabel));
 
+            var iconsById = _allGames.ToDictionary(static g => g.Id, static g => g.Icon);
             CalendarDays.Clear();
             CalendarDayCellViewModel? matchingSelected = null;
             CalendarDayCellViewModel? todayInMonth = null;
@@ -392,7 +692,16 @@ public sealed partial class MainViewModel
 
             foreach (var cell in report.Days)
             {
-                var vm = new CalendarDayCellViewModel(cell);
+                BitmapSource? topIcon = null;
+                if (cell.TopGameId.HasValue)
+                {
+                    if (!iconsById.TryGetValue(cell.TopGameId.Value, out topIcon) || topIcon is null)
+                    {
+                        topIcon = _iconCacheService.LoadGameIcon(cell.TopGameId.Value, cell.TopGameIconCachePath);
+                    }
+                }
+
+                var vm = new CalendarDayCellViewModel(cell, topIcon);
                 CalendarDays.Add(vm);
 
                 if (cell.Date == _selectedCalendarDate)
@@ -430,6 +739,7 @@ public sealed partial class MainViewModel
         var mode = parameter switch
         {
             RecapPeriodMode m => m,
+            string s when s.Equals("Custom", StringComparison.OrdinalIgnoreCase) => RecapPeriodMode.Custom,
             string s when s.Equals("Year", StringComparison.OrdinalIgnoreCase) => RecapPeriodMode.Year,
             string s when s.Equals("Month", StringComparison.OrdinalIgnoreCase) => RecapPeriodMode.Month,
             _ => RecapMode
@@ -509,6 +819,8 @@ public sealed partial class MainViewModel
     {
         OnPropertyChanged(nameof(IsRecapMonthMode));
         OnPropertyChanged(nameof(IsRecapYearMode));
+        OnPropertyChanged(nameof(IsRecapCustomMode));
+        OnPropertyChanged(nameof(IsRecapSteppableMode));
         OnPropertyChanged(nameof(RecapPeriodLabel));
         OnPropertyChanged(nameof(RecapExportFileName));
         OnPropertyChanged(nameof(CanStepRecapNext));
@@ -522,6 +834,13 @@ public sealed partial class MainViewModel
             var start = new DateOnly(_recapYear, _recapMonth, 1);
             var end = new DateOnly(_recapYear, _recapMonth, DateTime.DaysInMonth(_recapYear, _recapMonth));
             return (start, end);
+        }
+
+        if (_recapMode == RecapPeriodMode.Custom)
+        {
+            var s = DateOnly.FromDateTime(_recapCustomStartDate);
+            var e = DateOnly.FromDateTime(_recapCustomEndDate);
+            return s <= e ? (s, e) : (e, s);
         }
 
         return (new DateOnly(_recapYear, 1, 1), new DateOnly(_recapYear, 12, 31));
@@ -616,6 +935,8 @@ public sealed partial class MainViewModel
                 RecapHours.Add(new HourlyBarItemViewModel(entry, isPeakHour));
             }
 
+            var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
+            SelectedRecapTimeOfDayBucket = null;
             RecapPeakTimeOfDayText = !string.IsNullOrWhiteSpace(recap.TimeOfDay.PeakBucketLabel)
                 ? $"Peak: {recap.TimeOfDay.PeakBucketLabel}"
                 : "—";
@@ -624,10 +945,12 @@ public sealed partial class MainViewModel
             {
                 var isPeakBucket = !string.IsNullOrWhiteSpace(recap.TimeOfDay.PeakBucketLabel) &&
                     string.Equals(bucket.Label, recap.TimeOfDay.PeakBucketLabel, StringComparison.OrdinalIgnoreCase);
-                RecapTimeOfDayBuckets.Add(new TimeOfDayBucketViewModel(bucket, isPeakBucket));
+                RecapTimeOfDayBuckets.Add(new TimeOfDayBucketViewModel(
+                    bucket,
+                    isPeakBucket,
+                    (id, path) => ResolveOverviewIcon(iconsById, id, path)));
             }
 
-            var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
             RecapTopGames.Clear();
             foreach (var entry in recap.TopGames)
             {
@@ -755,6 +1078,7 @@ public sealed partial class MainViewModel
             AnnualPeakMonthSubText = report.PeakMonth is not null ? Formatters.FormatDuration(report.PeakMonth.TotalSeconds) : string.Empty;
             AnnualFavoriteDayText = report.FavoriteDayOfWeek ?? "—";
 
+            var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
             AnnualHasLongestSession = report.LongestSession is not null;
             if (report.LongestSession is not null)
             {
@@ -762,6 +1086,7 @@ public sealed partial class MainViewModel
                 AnnualLongestSessionDurationText = Formatters.FormatSessionDuration(report.LongestSession.DurationSeconds);
                 AnnualLongestSessionGameText = report.LongestSession.GameDisplayName;
                 AnnualLongestSessionDateText = report.LongestSession.StartedAtLocal.ToString("yyyy-MM-dd • HH:mm", CultureInfo.InvariantCulture);
+                AnnualLongestSessionIcon = ResolveOverviewIcon(iconsById, report.LongestSession.GameId, report.LongestSession.IconPath);
             }
             else
             {
@@ -769,12 +1094,14 @@ public sealed partial class MainViewModel
                 AnnualLongestSessionDurationText = "—";
                 AnnualLongestSessionGameText = string.Empty;
                 AnnualLongestSessionDateText = string.Empty;
+                AnnualLongestSessionIcon = null;
             }
 
             AnnualMonths.Clear();
             foreach (var bucket in report.MonthlyActivity)
                 AnnualMonths.Add(new AnnualMonthBarViewModel(bucket));
 
+            SelectedAnnualTimeOfDayBucket = null;
             AnnualPeakTimeOfDayText = !string.IsNullOrWhiteSpace(report.TimeOfDay.PeakBucketLabel)
                 ? $"Peak: {report.TimeOfDay.PeakBucketLabel}"
                 : "—";
@@ -783,7 +1110,10 @@ public sealed partial class MainViewModel
             {
                 var isPeakBucket = !string.IsNullOrWhiteSpace(report.TimeOfDay.PeakBucketLabel) &&
                     string.Equals(bucket.Label, report.TimeOfDay.PeakBucketLabel, StringComparison.OrdinalIgnoreCase);
-                AnnualTimeOfDayBuckets.Add(new TimeOfDayBucketViewModel(bucket, isPeakBucket));
+                AnnualTimeOfDayBuckets.Add(new TimeOfDayBucketViewModel(
+                    bucket,
+                    isPeakBucket,
+                    (id, path) => ResolveOverviewIcon(iconsById, id, path)));
             }
 
             AnnualArchetypes.Clear();
@@ -812,18 +1142,20 @@ public sealed partial class MainViewModel
                 AnnualYoYToolTip = string.Empty;
             }
 
-            var iconsById = _allGames.ToDictionary(g => g.Id, g => g.Icon);
             AnnualTopGames.Clear();
             for (int i = 0; i < report.TopGames.Count; i++)
             {
                 var entry = report.TopGames[i];
-                iconsById.TryGetValue(entry.GameId, out var icon);
+                var icon = ResolveOverviewIcon(iconsById, entry.GameId, entry.IconPath);
                 AnnualTopGames.Add(new AnnualTopGameItemViewModel(i + 1, entry, icon));
             }
 
             AnnualCompletedGames.Clear();
             foreach (var comp in report.CompletedGames)
-                AnnualCompletedGames.Add(new AnnualCompletedGameItemViewModel(comp));
+            {
+                var icon = ResolveOverviewIcon(iconsById, comp.GameId, comp.IconPath);
+                AnnualCompletedGames.Add(new AnnualCompletedGameItemViewModel(comp, icon));
+            }
 
             OnPropertyChanged(nameof(HasAnnualArchetypes));
             OnPropertyChanged(nameof(HasAnnualTopGames));
@@ -877,19 +1209,49 @@ public sealed partial class MainViewModel
         if (SelectedGameItem is null)
             return;
 
-        var nowUtc = DateTimeOffset.UtcNow;
-        var game = _db.GetGameById(SelectedGameItem.Id) ?? SelectedGameItem.Game;
-        var stats = _db.GetGameDetailStats(game.Id, nowUtc);
-        var weeklyActivity = _db.GetGameWeeklyActivity(game.Id, weeks: 12, utcNow: nowUtc);
-        var rules = _db.GetRulesForGame(game.Id);
-        var fallbackExe = RuleHealthChecker.ResolveLaunchExecutablePath(rules);
-        var gameIcon = _iconCacheService.ResolveGameIconForDisplay(game.Id, game.IconCachePath, fallbackExe) ?? DetailIcon;
-        var appEmblem = IconCacheService.TryLoadAppEmblem();
+        ExportGameCard(SelectedGameItem.Id, targetPath);
+    }
+
+    public void ExportGameCard(long gameId, string targetPath)
+    {
+        var (game, stats, weeklyActivity, gameIcon, appEmblem) = LoadGameCardRenderContext(gameId);
+        if (game is null)
+            return;
 
         var exporter = new GameDossierCardExporter();
         exporter.ExportPng(game, stats, weeklyActivity, gameIcon, appEmblem, targetPath);
         StatusMessage = "Game dossier card saved.";
     }
+
+    public BitmapSource? RenderGameCardBitmap(long gameId)
+    {
+        var (game, stats, weeklyActivity, gameIcon, appEmblem) = LoadGameCardRenderContext(gameId);
+        if (game is null)
+            return null;
+
+        var exporter = new GameDossierCardExporter();
+        return exporter.RenderCardBitmap(game, stats, weeklyActivity, gameIcon, appEmblem);
+    }
+
+    private (Game? Game, GameDetailStats Stats, IReadOnlyList<WeeklyActivityEntry> Weekly, BitmapSource? Icon, BitmapSource? Emblem) LoadGameCardRenderContext(long gameId)
+    {
+        var nowUtc = DateTimeOffset.UtcNow;
+        var game = _db.GetGameById(gameId) ?? _allGames.FirstOrDefault(g => g.Id == gameId)?.Game;
+        if (game is null)
+            return (null, new GameDetailStats(), [], null, null);
+
+        var stats = _db.GetGameDetailStats(game.Id, nowUtc);
+        var weeklyActivity = _db.GetGameWeeklyActivity(game.Id, weeks: 12, utcNow: nowUtc);
+        var rules = _db.GetRulesForGame(game.Id);
+        var fallbackExe = RuleHealthChecker.ResolveLaunchExecutablePath(rules);
+        var cachedIcon = _allGames.FirstOrDefault(g => g.Id == gameId)?.Icon;
+        var gameIcon = _iconCacheService.ResolveGameIconForDisplay(game.Id, game.IconCachePath, fallbackExe) ?? cachedIcon;
+        var appEmblem = IconCacheService.TryLoadAppEmblem();
+        return (game, stats, weeklyActivity, gameIcon, appEmblem);
+    }
+
+    public IReadOnlyList<GameListItemViewModel> GetAllGameItemsOrderedByName() =>
+        _allGames.OrderBy(static g => g.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
 
     private void SetOverviewPeriod(object? parameter)
     {
@@ -984,6 +1346,7 @@ public sealed partial class MainViewModel
             OverviewHasPlaytime = stats.TotalPlaytimeSeconds > 0;
             OverviewRecordedText = Formatters.FormatDuration(stats.TotalRecordedSeconds);
             OverviewManualOffsetText = Formatters.FormatDuration(stats.TotalManualOffsetSeconds);
+            OverviewHasManualOffset = stats.TotalManualOffsetSeconds > 0;
             OverviewLast7DaysText = Formatters.FormatDuration(stats.Last7DaysSeconds);
             OverviewLast30DaysText = Formatters.FormatDuration(stats.Last30DaysSeconds);
             OverviewActiveDays30Text = stats.ActiveDaysLast30Days.ToString();

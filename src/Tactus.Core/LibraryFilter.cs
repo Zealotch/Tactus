@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Tactus.Core;
 
 public readonly record struct LibraryFilterCriteria(
@@ -321,5 +323,54 @@ public static class SessionLedgerFilter
         }
 
         return result;
+    }
+
+    public static int CountSessionsWithNotes(IEnumerable<Session> sessions)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        int count = 0;
+        foreach (var session in sessions)
+        {
+            if (!string.IsNullOrWhiteSpace(session.Note))
+                count++;
+        }
+
+        return count;
+    }
+
+    public static bool ShouldShowHasNotesFilter(int notedSessionCount) => notedSessionCount > 0;
+
+    public static string FormatNotesFilterLabel(int notedSessionCount) =>
+        $"Notes ({Math.Max(0, notedSessionCount).ToString(CultureInfo.InvariantCulture)})";
+
+    public static bool ShouldAutoResetHasNotesFilter(bool isHasNotesFilterActive, int remainingNotedSessionCount) =>
+        isHasNotesFilterActive && remainingNotedSessionCount <= 0;
+
+    public static (string DateText, string TimeRangeText) FormatSessionStartedRange(
+        DateTimeOffset startedAtUtc,
+        DateTimeOffset endedAtUtc,
+        bool isOpen,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var startLocal = TimeZoneInfo.ConvertTime(startedAtUtc, tz);
+        var dateText = startLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        if (isOpen)
+            return (dateText, $"{startLocal.ToString("HH:mm", CultureInfo.InvariantCulture)}\u2013now");
+
+        var endLocal = TimeZoneInfo.ConvertTime(endedAtUtc, tz);
+        if (endLocal < startLocal)
+            endLocal = startLocal;
+
+        var startTime = startLocal.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var endTime = endLocal.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var dayDiff = (endLocal.Date - startLocal.Date).Days;
+
+        var rangeText = dayDiff > 0
+            ? $"{startTime}\u2013{endTime} (+{dayDiff}d)"
+            : $"{startTime}\u2013{endTime}";
+
+        return (dateText, rangeText);
     }
 }

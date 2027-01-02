@@ -15,6 +15,9 @@ public sealed class GameDossierCardExporter
 {
     public const int CardWidth = 1200;
     public const int CardHeight = 675;
+    public const double RenderDpi = 192.0;
+    public const int PixelWidth = CardWidth * 2;
+    public const int PixelHeight = CardHeight * 2;
 
     private static readonly SolidColorBrush BgCanvasBrush = FreezeBrush(0x0D, 0x0D, 0x0C);
     private static readonly SolidColorBrush BgCardBrush = FreezeBrush(0x15, 0x15, 0x14);
@@ -59,7 +62,7 @@ public sealed class GameDossierCardExporter
         WriteBytesAtomically(bytes, targetPath);
     }
 
-    public byte[] RenderCardPngBytes(
+    public BitmapSource RenderCardBitmap(
         Game game,
         GameDetailStats stats,
         IReadOnlyList<WeeklyActivityEntry> weeklyActivity,
@@ -83,9 +86,21 @@ public sealed class GameDossierCardExporter
         visual.Arrange(new Rect(0, 0, CardWidth, CardHeight));
         visual.UpdateLayout();
 
-        var rtb = new RenderTargetBitmap(CardWidth, CardHeight, 96, 96, PixelFormats.Pbgra32);
+        var rtb = new RenderTargetBitmap(PixelWidth, PixelHeight, RenderDpi, RenderDpi, PixelFormats.Pbgra32);
         rtb.Render(visual);
+        rtb.Freeze();
+        return rtb;
+    }
 
+    public byte[] RenderCardPngBytes(
+        Game game,
+        GameDetailStats stats,
+        IReadOnlyList<WeeklyActivityEntry> weeklyActivity,
+        BitmapSource? gameIcon,
+        BitmapSource? appEmblem = null,
+        DateOnly? generatedDate = null)
+    {
+        var rtb = RenderCardBitmap(game, stats, weeklyActivity, gameIcon, appEmblem, generatedDate);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(rtb));
 
@@ -322,9 +337,13 @@ public sealed class GameDossierCardExporter
             Margin = new Thickness(0, 10, 0, 0)
         });
 
+        var playtimeSubLabel = game.ManualOffsetSeconds > 0
+            ? $"REC {Formatters.FormatDuration(stats.RecordedSeconds)}  •  PRIOR {Formatters.FormatDuration(game.ManualOffsetSeconds)}"
+            : $"REC {Formatters.FormatDuration(stats.RecordedSeconds)}";
+
         rightStack.Children.Add(new TextBlock
         {
-            Text = $"REC {Formatters.FormatDuration(stats.RecordedSeconds)}  •  OFF {Formatters.FormatDuration(game.ManualOffsetSeconds)}",
+            Text = playtimeSubLabel,
             FontFamily = MonoFont,
             FontSize = 11.5,
             Foreground = TextSecondaryBrush,

@@ -61,6 +61,7 @@ internal static unsafe class Program
             bool isOverlayEnabled = db.IsTrackingOverlayEnabled();
             bool isSessionEndOverlayEnabled = db.IsSessionEndOverlayEnabled();
             OverlayCorner overlayCorner = db.GetOverlayCorner();
+            int overlayDurationSeconds = db.GetOverlayDurationSeconds();
 
             var matcher = new RuleMatcher(db);
             var scanner = new ProcessScanner();
@@ -100,7 +101,8 @@ internal static unsafe class Program
                         closed.DurationSeconds,
                         totalSeconds,
                         overlayCorner,
-                        hasCachedMonitor ? cachedMonitor : null);
+                        hasCachedMonitor ? cachedMonitor : null,
+                        overlayDurationSeconds);
                 }
                 catch (Exception ex)
                 {
@@ -167,6 +169,7 @@ internal static unsafe class Program
                     isOverlayEnabled = db.IsTrackingOverlayEnabled();
                     isSessionEndOverlayEnabled = db.IsSessionEndOverlayEnabled();
                     overlayCorner = db.GetOverlayCorner();
+                    overlayDurationSeconds = db.GetOverlayDurationSeconds();
                     if (!isOverlayEnabled && !isSessionEndOverlayEnabled)
                         overlayHost?.HideImmediate();
                 }
@@ -281,7 +284,7 @@ internal static unsafe class Program
                                     : null;
                                 try
                                 {
-                                    overlayHost?.ShowStart(displayName, overlayCorner, targetMonitor);
+                                    overlayHost?.ShowStart(displayName, overlayCorner, targetMonitor, overlayDurationSeconds);
                                 }
                                 catch (Exception ex)
                                 {
@@ -378,7 +381,7 @@ internal static unsafe class Program
                 {
                     SyncSettingsFromDbSafe();
                     var fgMonitor = overlayHost?.TryResolveMonitorForForegroundWindow();
-                    overlayHost?.ShowPreview(overlayCorner, fgMonitor);
+                    overlayHost?.ShowPreview(overlayCorner, fgMonitor, overlayDurationSeconds);
                 }
                 catch (Exception ex)
                 {

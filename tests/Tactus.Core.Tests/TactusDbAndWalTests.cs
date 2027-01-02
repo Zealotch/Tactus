@@ -28,7 +28,7 @@ public sealed class TactusDbAndWalTests
             while (reader.Read())
                 tables.Add(reader.GetString(0));
 
-            Assert.Equal(["AppSettings", "GameRules", "Games", "Sessions"], tables);
+            Assert.Equal(["AppSettings", "GameRules", "Games", "ScreenshotCache", "Sessions", "TierListEntries", "TierLists"], tables);
         }
 
         var seedGameIds = new long[4];

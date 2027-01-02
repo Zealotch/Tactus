@@ -50,6 +50,7 @@
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,18,0">
                         <TextBox Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}"
                                  Style="{StaticResource InlineTitleTextBoxStyle}"
+                                 LostFocus="DossierTextField_LostFocus"
                                  FontSize="22"
                                  FontWeight="SemiBold"
                                  Margin="-4,0,0,1" />
@@ -58,6 +59,7 @@
                             <Grid MinWidth="170" MaxWidth="280">
                                 <TextBox Text="{Binding EditDeveloper, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{StaticResource InlineTitleTextBoxStyle}"
+                                         LostFocus="DossierTextField_LostFocus"
                                          Foreground="{StaticResource TextSecondaryBrush}"
                                          FontSize="12.5" />
                                 <TextBlock Text="Add developer..."
@@ -173,41 +175,173 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <TextBlock Text="TOTAL PLAYTIME"
-                                   Style="{StaticResource MicroHeaderStyle}"
-                                   HorizontalAlignment="Right" />
+                        <Button x:Name="TotalPlaytimeTrigger"
+                                Click="TotalPlaytimeTrigger_Click"
+                                HorizontalAlignment="Right"
+                                Cursor="Hand"
+                                FocusVisualStyle="{x:Null}"
+                                ToolTip="Click to adjust playtime">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bd"
+                                            Background="Transparent"
+                                            BorderBrush="Transparent"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="10,4,6,4"
+                                            Margin="0,-4,-6,0">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="#1C1C19" />
+                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <StackPanel>
+                                <TextBlock Text="TOTAL PLAYTIME"
+                                           Style="{StaticResource MicroHeaderStyle}"
+                                           HorizontalAlignment="Right" />
 
-                        <TextBlock Text="{Binding TotalPlaytimeText}"
-                                   FontFamily="{StaticResource FontMono}"
-                                   FontSize="42"
-                                   FontWeight="Bold"
-                                   LineHeight="44"
-                                   HorizontalAlignment="Right"
-                                   Margin="0,2,0,0">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasPlaytime}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                                <TextBlock Text="{Binding TotalPlaytimeText}"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="42"
+                                           FontWeight="Bold"
+                                           LineHeight="44"
+                                           HorizontalAlignment="Right"
+                                           Margin="0,2,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasPlaytime}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
 
-                        <StackPanel Orientation="Horizontal"
-                                    HorizontalAlignment="Right"
-                                    Margin="0,2,0,0"
-                                    Background="Transparent"
-                                    ToolTip="REC: tracked &amp; logged sessions • OFF: manual offset hours."
-                                    ToolTipService.InitialShowDelay="120"
-                                    ToolTipService.ShowDuration="12000">
-                            <TextBlock Text="REC " FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
-                            <TextBlock Text="{Binding RecordedPlaytimeText}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
-                            <TextBlock Text="  •  OFF " FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
-                            <TextBlock Text="{Binding ManualOffsetText}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
-                        </StackPanel>
+                                <StackPanel Orientation="Horizontal"
+                                            HorizontalAlignment="Right"
+                                            Margin="0,2,0,0"
+                                            Background="Transparent"
+                                            ToolTip="REC: tracked &amp; logged sessions • PRIOR: prior/manual playtime."
+                                            ToolTipService.InitialShowDelay="120"
+                                            ToolTipService.ShowDuration="12000">
+                                    <TextBlock Text="REC " FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <TextBlock Text="{Binding RecordedPlaytimeText}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <StackPanel Orientation="Horizontal"
+                                                Visibility="{Binding HasManualOffset, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="  •  PRIOR " FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                        <TextBlock Text="{Binding ManualOffsetText}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+
+                        <Popup x:Name="PlaytimeAdjustPopup"
+                               PlacementTarget="{Binding ElementName=TotalPlaytimeTrigger}"
+                               Placement="Bottom"
+                               HorizontalOffset="-60"
+                               VerticalOffset="4"
+                               AllowsTransparency="True"
+                               StaysOpen="False"
+                               PopupAnimation="Fade">
+                            <Border Width="292"
+                                    Background="#151514"
+                                    BorderBrush="{StaticResource BorderDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="14,12">
+                                <StackPanel>
+                                    <Border Background="#10100F"
+                                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="2"
+                                            Margin="0,0,0,10">
+                                        <UniformGrid Rows="1" Columns="2">
+                                            <Button x:Name="SetTotalModeBtn"
+                                                    Content="Set Total"
+                                                    Click="PlaytimeMode_Click"
+                                                    Tag="SetTotal"
+                                                    FontSize="11"
+                                                    Padding="8,4" />
+                                            <Button x:Name="AddPriorModeBtn"
+                                                    Content="Add Prior Time"
+                                                    Click="PlaytimeMode_Click"
+                                                    Tag="AddPrior"
+                                                    FontSize="11"
+                                                    Padding="8,4" />
+                                        </UniformGrid>
+                                    </Border>
+
+                                    <TextBlock x:Name="PlaytimeAdjustHintText"
+                                               Text="Enter target total playtime (e.g. from save file or Steam)."
+                                               FontSize="11"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,10" />
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="0.7*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="PlaytimeHoursBox"
+                                                 Grid.Column="0"
+                                                 FontFamily="{StaticResource FontMono}"
+                                                 FontSize="13"
+                                                 Padding="8,5"
+                                                 PreviewKeyDown="PlaytimePopupBox_PreviewKeyDown" />
+                                        <TextBlock Grid.Column="1" Text="h" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,10,0" />
+                                        <TextBox x:Name="PlaytimeMinutesBox"
+                                                 Grid.Column="2"
+                                                 FontFamily="{StaticResource FontMono}"
+                                                 FontSize="13"
+                                                 Padding="8,5"
+                                                 PreviewKeyDown="PlaytimePopupBox_PreviewKeyDown" />
+                                        <TextBlock Grid.Column="3" Text="m" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                                    </Grid>
+
+                                    <TextBlock x:Name="PlaytimeAdjustErrorText"
+                                               FontSize="11"
+                                               Foreground="#F38B8B"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,8"
+                                               Visibility="Collapsed" />
+
+                                    <DockPanel Margin="0,4,0,0">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button Content="Cancel"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    FontSize="11"
+                                                    Padding="8,4"
+                                                    Margin="0,0,6,0"
+                                                    Click="ClosePlaytimePopup_Click" />
+                                            <Button Content="Apply"
+                                                    Style="{StaticResource PrimaryButtonStyle}"
+                                                    FontSize="11"
+                                                    Padding="12,4"
+                                                    Click="ApplyPlaytimeAdjust_Click" />
+                                        </StackPanel>
+                                        <Button x:Name="ResetPriorZeroButton"
+                                                Content="Reset Prior to 0"
+                                                Style="{StaticResource GhostButtonStyle}"
+                                                Foreground="{StaticResource TextMutedBrush}"
+                                                FontSize="10.5"
+                                                Padding="4,4"
+                                                VerticalAlignment="Center"
+                                                Click="ResetPriorToZero_Click" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
 
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
                             <Button Content="Launch"
@@ -243,8 +377,12 @@
                                         <MenuItem Header="Relocate Folder..."
                                                   IsEnabled="{Binding HasExePath}"
                                                   Click="RelocateFolder_Click" />
+                                        <MenuItem Header="Copy Game Card"
+                                                  Click="CopyGameCard_Click" />
                                         <MenuItem Header="Export Game Card (.png)..."
                                                   Click="ExportGameCard_Click" />
+                                        <MenuItem Header="Compare (VS)..."
+                                                  Click="CompareVs_Click" />
                                         <Separator />
                                         <MenuItem Header="Set Custom Icon..." Click="SetCustomIcon_Click" />
                                         <MenuItem Header="Reset Custom Icon" Command="{Binding ResetCustomIconCommand}" />
@@ -310,10 +448,97 @@
                         </StackPanel>
                         <Border Grid.Column="9" Background="{StaticResource BorderSubtleBrush}" Margin="0,2" />
 
-                        <StackPanel Grid.Column="10" Margin="14,0,10,0">
-                            <TextBlock Text="FIRST PLAYED" Style="{StaticResource MicroHeaderStyle}" />
-                            <TextBlock Text="{Binding FirstPlayedText}" FontFamily="{StaticResource FontMono}" FontSize="12.5" FontWeight="SemiBold" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
+                        <Grid Grid.Column="10" Margin="8,0,6,0">
+                            <Button x:Name="FirstPlayedTrigger"
+                                    Click="FirstPlayedTrigger_Click"
+                                    HorizontalContentAlignment="Stretch"
+                                    Cursor="Hand"
+                                    FocusVisualStyle="{x:Null}"
+                                    ToolTip="{Binding FirstPlayedToolTip}">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd"
+                                                Background="Transparent"
+                                                BorderBrush="Transparent"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="6,2">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#1B1B18" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="FIRST PLAYED" Style="{StaticResource MicroHeaderStyle}" />
+                                        <Ellipse Width="5"
+                                                 Height="5"
+                                                 Fill="{StaticResource AccentPrimaryBrush}"
+                                                 Margin="5,0,0,0"
+                                                 VerticalAlignment="Center"
+                                                 Visibility="{Binding IsFirstPlayedOverridden, Converter={StaticResource BoolToVis}}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding FirstPlayedText}"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Margin="0,5,0,0"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Button>
+
+                            <Popup x:Name="FirstPlayedPopup"
+                                   PlacementTarget="{Binding ElementName=FirstPlayedTrigger}"
+                                   Placement="Bottom"
+                                   HorizontalOffset="-90"
+                                   VerticalOffset="4"
+                                   AllowsTransparency="True"
+                                   StaysOpen="False"
+                                   PopupAnimation="Fade">
+                                <Border Width="256"
+                                        Background="#151514"
+                                        BorderBrush="{StaticResource BorderDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="FIRST PLAYED DATE"
+                                                   Style="{StaticResource MicroHeaderStyle}"
+                                                   Margin="0,0,0,8" />
+                                        <DatePicker x:Name="FirstPlayedDatePicker"
+                                                    Margin="0,0,0,10" />
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="Cancel"
+                                                        Style="{StaticResource GhostButtonStyle}"
+                                                        FontSize="11"
+                                                        Padding="8,4"
+                                                        Margin="0,0,6,0"
+                                                        Click="CloseFirstPlayedPopup_Click" />
+                                                <Button Content="Save Date"
+                                                        Style="{StaticResource PrimaryButtonStyle}"
+                                                        FontSize="11"
+                                                        Padding="11,4"
+                                                        Click="SaveFirstPlayedDate_Click" />
+                                            </StackPanel>
+                                            <Button Content="Reset to Auto"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    Foreground="{StaticResource TextMutedBrush}"
+                                                    FontSize="10.5"
+                                                    Padding="4,4"
+                                                    VerticalAlignment="Center"
+                                                    Visibility="{Binding IsFirstPlayedOverridden, Converter={StaticResource BoolToVis}}"
+                                                    Click="ResetFirstPlayedDate_Click" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
+                        </Grid>
                     </Grid>
                 </Border>
 
@@ -430,11 +655,12 @@
                                           Margin="0,0,6,0"
                                           VerticalAlignment="Center"
                                           ToolTip="Filter sessions by year" />
-                                <Button Content="Has Notes"
+                                <Button Content="{Binding HasNotesFilterLabel}"
                                         Command="{Binding ToggleSessionHasNotesFilterCommand}"
+                                        Visibility="{Binding ShowHasNotesFilterPill, Converter={StaticResource BoolToVis}}"
                                         FontFamily="{StaticResource FontMono}"
                                         FontSize="10"
-                                        Padding="7,2"
+                                        Padding="8,2"
                                         Margin="0,0,8,0"
                                         VerticalAlignment="Center"
                                         Cursor="Hand"
@@ -446,7 +672,7 @@
                                                     Background="{TemplateBinding Background}"
                                                     BorderBrush="{TemplateBinding BorderBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="3"
+                                                    CornerRadius="10"
                                                     Padding="{TemplateBinding Padding}">
                                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             </Border>
@@ -455,8 +681,8 @@
                                     <Button.Style>
                                         <Style TargetType="Button">
                                             <Setter Property="Background" Value="Transparent" />
-                                            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
-                                            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
                                             <Style.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
                                                     <Setter Property="Background" Value="{StaticResource BgHoverBrush}" />
@@ -464,7 +690,7 @@
                                                 </Trigger>
                                                 <DataTrigger Binding="{Binding SessionFilterHasNotesOnly}" Value="True">
                                                     <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
-                                                    <Setter Property="BorderBrush" Value="#55E09F3E" />
+                                                    <Setter Property="BorderBrush" Value="#66E09F3E" />
                                                     <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
                                                     <Setter Property="FontWeight" Value="SemiBold" />
                                                 </DataTrigger>
@@ -492,6 +718,7 @@
                         </DockPanel>
 
                         <Border Grid.Row="1"
+                                Grid.IsSharedSizeScope="True"
                                 VerticalAlignment="Stretch"
                                 Background="{StaticResource BgSurfaceBrush}"
                                 BorderBrush="{StaticResource BorderSubtleBrush}"
@@ -505,15 +732,15 @@
                                 </Grid.RowDefinitions>
 
                                 <StackPanel Grid.Row="0">
-                                    <Grid Margin="12,5,8,6">
+                                    <Grid Margin="12,5,10,6">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="188" SharedSizeGroup="LedgerColStarted" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="86" />
-                                            <ColumnDefinition Width="154" />
+                                            <ColumnDefinition Width="86" SharedSizeGroup="LedgerColStatus" />
+                                            <ColumnDefinition Width="82" SharedSizeGroup="LedgerColActions" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="STARTED" Style="{StaticResource MicroHeaderStyle}" />
-                                        <TextBlock Grid.Column="1" Text="DURATION" Style="{StaticResource MicroHeaderStyle}" />
+                                        <TextBlock Grid.Column="1" Text="DURATION" Style="{StaticResource MicroHeaderStyle}" Margin="4,0,8,0" />
                                         <TextBlock Grid.Column="2" Text="STATUS" Style="{StaticResource MicroHeaderStyle}" HorizontalAlignment="Right" />
                                     </Grid>
                                     <Border Height="1" Background="{StaticResource BorderSubtleBrush}" />
@@ -521,16 +748,19 @@
 
                                 <Grid Grid.Row="1">
                                     <StackPanel VerticalAlignment="Top">
-                                        <ItemsControl ItemsSource="{Binding RecentSessions}" AlternationCount="2">
+                                        <ItemsControl ItemsSource="{Binding RecentSessions}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border Padding="12,7,8,7">
+                                                    <Border x:Name="SessionRowBorder"
+                                                            Padding="12,7,10,7"
+                                                            BorderBrush="#1F1F1C"
+                                                            BorderThickness="0,0,0,1">
                                                         <Border.Style>
                                                             <Style TargetType="Border">
                                                                 <Setter Property="Background" Value="Transparent" />
                                                                 <Style.Triggers>
-                                                                    <Trigger Property="ItemsControl.AlternationIndex" Value="1">
-                                                                        <Setter Property="Background" Value="#141412" />
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="Background" Value="#1C1C19" />
                                                                     </Trigger>
                                                                 </Style.Triggers>
                                                             </Style>
@@ -538,257 +768,243 @@
                                                         <StackPanel>
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="130" />
+                                                                    <ColumnDefinition Width="188" SharedSizeGroup="LedgerColStarted" />
                                                                     <ColumnDefinition Width="*" />
-                                                                    <ColumnDefinition Width="86" />
-                                                                    <ColumnDefinition Width="154" />
+                                                                    <ColumnDefinition Width="86" SharedSizeGroup="LedgerColStatus" />
+                                                                    <ColumnDefinition Width="82" SharedSizeGroup="LedgerColActions" />
                                                                 </Grid.ColumnDefinitions>
 
-                                                            <TextBlock Grid.Column="0"
-                                                                       Text="{Binding StartedText}"
-                                                                       FontFamily="{StaticResource FontMono}"
-                                                                       FontSize="11.5"
-                                                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                                                       VerticalAlignment="Center" />
+                                                                <StackPanel Grid.Column="0"
+                                                                            Orientation="Horizontal"
+                                                                            VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding StartedDateText}"
+                                                                               FontFamily="{StaticResource FontMono}"
+                                                                               FontSize="11.5"
+                                                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                                                               VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding StartedTimeRangeText}"
+                                                                               FontFamily="{StaticResource FontMono}"
+                                                                               FontSize="11"
+                                                                               Foreground="{StaticResource TextMutedBrush}"
+                                                                               Margin="7,0,0,0"
+                                                                               VerticalAlignment="Center" />
+                                                                </StackPanel>
 
-                                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0">
-                                                                <TextBlock Text="{Binding DurationText}"
-                                                                           FontFamily="{StaticResource FontMono}"
-                                                                           FontSize="11.5"
-                                                                           FontWeight="SemiBold" />
-                                                                <Border Height="2"
-                                                                        Background="{StaticResource AccentPrimaryBrush}"
-                                                                        HorizontalAlignment="Left"
-                                                                        CornerRadius="1"
-                                                                        Margin="0,3,0,0"
-                                                                        Width="{Binding RelativeDurationRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=78}" />
-                                                            </StackPanel>
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0">
+                                                                    <TextBlock Text="{Binding DurationText}"
+                                                                               FontFamily="{StaticResource FontMono}"
+                                                                               FontSize="11.5"
+                                                                               FontWeight="SemiBold" />
+                                                                    <Border Height="2"
+                                                                            Background="{StaticResource AccentPrimaryBrush}"
+                                                                            HorizontalAlignment="Left"
+                                                                            CornerRadius="1"
+                                                                            Margin="0,3,0,0"
+                                                                            Width="{Binding RelativeDurationRatio, Converter={StaticResource RatioToWidth}, ConverterParameter=78}" />
+                                                                </StackPanel>
 
-                                                            <Border Grid.Column="2"
-                                                                    HorizontalAlignment="Right"
-                                                                    VerticalAlignment="Center"
-                                                                    CornerRadius="2"
-                                                                    Padding="6,1"
-                                                                    BorderThickness="1">
-                                                                <Border.Style>
-                                                                    <Style TargetType="Border">
-                                                                        <Setter Property="Background" Value="{StaticResource BgElevatedBrush}" />
-                                                                        <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Open">
-                                                                                <Setter Property="Background" Value="#1834D399" />
-                                                                                <Setter Property="BorderBrush" Value="#5534D399" />
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Manual">
-                                                                                <Setter Property="Background" Value="#1CA78BFA" />
-                                                                                <Setter Property="BorderBrush" Value="#55A78BFA" />
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Sleep">
-                                                                                <Setter Property="Background" Value="#1894A3B8" />
-                                                                                <Setter Property="BorderBrush" Value="#4494A3B8" />
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Warn">
-                                                                                <Setter Property="Background" Value="#1EF59E0B" />
-                                                                                <Setter Property="BorderBrush" Value="#55F59E0B" />
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Danger">
-                                                                                <Setter Property="Background" Value="#1FE05252" />
-                                                                                <Setter Property="BorderBrush" Value="#55E05252" />
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </Border.Style>
-                                                                <TextBlock Text="{Binding StatusText}" FontFamily="{StaticResource FontMono}" FontSize="10.5">
-                                                                    <TextBlock.Style>
-                                                                        <Style TargetType="TextBlock">
-                                                                            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                                <Border Grid.Column="2"
+                                                                        HorizontalAlignment="Right"
+                                                                        VerticalAlignment="Center"
+                                                                        CornerRadius="2"
+                                                                        Padding="6,1"
+                                                                        BorderThickness="1">
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Background" Value="{StaticResource BgElevatedBrush}" />
+                                                                            <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
                                                                             <Style.Triggers>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Open">
-                                                                                    <Setter Property="Foreground" Value="{StaticResource SignalLiveBrush}" />
-                                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                                    <Setter Property="Background" Value="#1834D399" />
+                                                                                    <Setter Property="BorderBrush" Value="#5534D399" />
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Manual">
-                                                                                    <Setter Property="Foreground" Value="#C4B5FD" />
+                                                                                    <Setter Property="Background" Value="#1CA78BFA" />
+                                                                                    <Setter Property="BorderBrush" Value="#55A78BFA" />
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Sleep">
-                                                                                    <Setter Property="Foreground" Value="#A8B3C4" />
+                                                                                    <Setter Property="Background" Value="#1894A3B8" />
+                                                                                    <Setter Property="BorderBrush" Value="#4494A3B8" />
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Warn">
-                                                                                    <Setter Property="Foreground" Value="{StaticResource SignalWarnBrush}" />
+                                                                                    <Setter Property="Background" Value="#1EF59E0B" />
+                                                                                    <Setter Property="BorderBrush" Value="#55F59E0B" />
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding StatusKind}" Value="Danger">
-                                                                                    <Setter Property="Foreground" Value="#F38B8B" />
+                                                                                    <Setter Property="Background" Value="#1FE05252" />
+                                                                                    <Setter Property="BorderBrush" Value="#55E05252" />
                                                                                 </DataTrigger>
                                                                             </Style.Triggers>
                                                                         </Style>
-                                                                    </TextBlock.Style>
-                                                                </TextBlock>
-                                                            </Border>
+                                                                    </Border.Style>
+                                                                    <TextBlock Text="{Binding StatusText}" FontFamily="{StaticResource FontMono}" FontSize="10.5">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Open">
+                                                                                        <Setter Property="Foreground" Value="{StaticResource SignalLiveBrush}" />
+                                                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Manual">
+                                                                                        <Setter Property="Foreground" Value="#C4B5FD" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Sleep">
+                                                                                        <Setter Property="Foreground" Value="#A8B3C4" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Warn">
+                                                                                        <Setter Property="Foreground" Value="{StaticResource SignalWarnBrush}" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Danger">
+                                                                                        <Setter Property="Foreground" Value="#F38B8B" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </Border>
 
-                                                            <StackPanel Grid.Column="3"
-                                                                        Orientation="Horizontal"
-                                                                        HorizontalAlignment="Right"
-                                                                        VerticalAlignment="Center">
-                                                                <Button Content="Merge"
-                                                                        Click="MergeSession_Click"
-                                                                        Visibility="{Binding CanMergeWithPrevious, Converter={StaticResource BoolToVis}}"
-                                                                        ToolTip="Merge with previous session"
-                                                                        VerticalAlignment="Center"
-                                                                        Height="20"
-                                                                        Padding="5,0"
-                                                                        Margin="0,0,4,0"
-                                                                        FontFamily="{StaticResource FontMono}"
-                                                                        FontSize="9.5"
-                                                                        Cursor="Hand"
-                                                                        FocusVisualStyle="{x:Null}">
-                                                                    <Button.Template>
-                                                                        <ControlTemplate TargetType="Button">
-                                                                            <Border x:Name="Bd"
-                                                                                    Background="Transparent"
-                                                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
-                                                                                    BorderThickness="1"
-                                                                                    CornerRadius="3"
-                                                                                    Padding="{TemplateBinding Padding}">
-                                                                                <ContentPresenter HorizontalAlignment="Center"
-                                                                                                  VerticalAlignment="Center" />
-                                                                            </Border>
-                                                                            <ControlTemplate.Triggers>
-                                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
-                                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#55E09F3E" />
-                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                                                                </Trigger>
-                                                                            </ControlTemplate.Triggers>
-                                                                        </ControlTemplate>
-                                                                    </Button.Template>
-                                                                    <Button.Foreground>
-                                                                        <SolidColorBrush Color="#8E8A80" />
-                                                                    </Button.Foreground>
-                                                                </Button>
+                                                                <StackPanel Grid.Column="3"
+                                                                            Orientation="Horizontal"
+                                                                            HorizontalAlignment="Right"
+                                                                            VerticalAlignment="Center">
+                                                                    <Button Content="+ Note"
+                                                                            Click="AddOrEditSessionNote_Click"
+                                                                            Visibility="{Binding ShowAddNoteTrigger, Converter={StaticResource BoolToVis}}"
+                                                                            ToolTip="Add a quick note"
+                                                                            VerticalAlignment="Center"
+                                                                            Height="20"
+                                                                            Padding="5,0"
+                                                                            Margin="0,0,4,0"
+                                                                            FontFamily="{StaticResource FontMono}"
+                                                                            FontSize="9.5"
+                                                                            Cursor="Hand"
+                                                                            FocusVisualStyle="{x:Null}">
+                                                                        <Button.Style>
+                                                                            <Style TargetType="Button">
+                                                                                <Setter Property="Opacity" Value="0" />
+                                                                                <Setter Property="IsHitTestVisible" Value="False" />
+                                                                                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                                                                <Setter Property="Template">
+                                                                                    <Setter.Value>
+                                                                                        <ControlTemplate TargetType="Button">
+                                                                                            <Border x:Name="Bd"
+                                                                                                    Background="Transparent"
+                                                                                                    BorderBrush="Transparent"
+                                                                                                    BorderThickness="1"
+                                                                                                    CornerRadius="3"
+                                                                                                    Padding="{TemplateBinding Padding}">
+                                                                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                                            </Border>
+                                                                                            <ControlTemplate.Triggers>
+                                                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#55E09F3E" />
+                                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                                                </Trigger>
+                                                                                            </ControlTemplate.Triggers>
+                                                                                        </ControlTemplate>
+                                                                                    </Setter.Value>
+                                                                                </Setter>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=SessionRowBorder}" Value="True">
+                                                                                        <Setter Property="Opacity" Value="1" />
+                                                                                        <Setter Property="IsHitTestVisible" Value="True" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Button.Style>
+                                                                    </Button>
 
-                                                                <Button Content="Trim/Split"
-                                                                        Click="TrimSplitSession_Click"
-                                                                        Visibility="{Binding CanEdit, Converter={StaticResource BoolToVis}}"
-                                                                        ToolTip="Trim idle end time or split into 2 sessions"
-                                                                        VerticalAlignment="Center"
-                                                                        Height="20"
-                                                                        Padding="5,0"
-                                                                        Margin="0,0,4,0"
-                                                                        FontFamily="{StaticResource FontMono}"
-                                                                        FontSize="9.5"
-                                                                        Cursor="Hand"
-                                                                        FocusVisualStyle="{x:Null}">
-                                                                    <Button.Template>
-                                                                        <ControlTemplate TargetType="Button">
-                                                                            <Border x:Name="Bd"
-                                                                                    Background="Transparent"
-                                                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
-                                                                                    BorderThickness="1"
-                                                                                    CornerRadius="3"
-                                                                                    Padding="{TemplateBinding Padding}">
-                                                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                                            </Border>
-                                                                            <ControlTemplate.Triggers>
-                                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
-                                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
-                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                                                                </Trigger>
-                                                                            </ControlTemplate.Triggers>
-                                                                        </ControlTemplate>
-                                                                    </Button.Template>
-                                                                    <Button.Foreground>
-                                                                        <SolidColorBrush Color="#8F8C84" />
-                                                                    </Button.Foreground>
-                                                                </Button>
-
-                                                                <Button Click="EditSession_Click"
-                                                                        IsEnabled="{Binding CanEdit}"
-                                                                        ToolTip="{Binding EditToolTip}"
-                                                                        ToolTipService.ShowOnDisabled="True"
-                                                                        VerticalAlignment="Center"
-                                                                        Width="20"
-                                                                        Height="20"
-                                                                        Margin="0,0,2,0"
-                                                                        Cursor="Hand"
-                                                                        FocusVisualStyle="{x:Null}">
-                                                                    <Button.Template>
-                                                                        <ControlTemplate TargetType="Button">
-                                                                            <Border x:Name="Bd"
-                                                                                    Background="Transparent"
-                                                                                    CornerRadius="3">
-                                                                                <Path Data="M 1.5,8.5 L 1.5,10.5 L 3.5,10.5 L 9.5,4.5 L 7.5,2.5 Z M 6.5,3.5 L 8.5,5.5"
-                                                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                                                      StrokeThickness="1.05"
-                                                                                      StrokeLineJoin="Round"
-                                                                                      Width="11"
-                                                                                      Height="11"
-                                                                                      HorizontalAlignment="Center"
-                                                                                      VerticalAlignment="Center" />
-                                                                            </Border>
-                                                                            <ControlTemplate.Triggers>
-                                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
-                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
-                                                                                </Trigger>
-                                                                                <Trigger Property="IsEnabled" Value="False">
-                                                                                    <Setter Property="Opacity" Value="0.22" />
-                                                                                    <Setter Property="Cursor" Value="Arrow" />
-                                                                                </Trigger>
-                                                                            </ControlTemplate.Triggers>
-                                                                        </ControlTemplate>
-                                                                    </Button.Template>
-                                                                    <Button.Foreground>
-                                                                        <SolidColorBrush Color="#6E6B63" />
-                                                                    </Button.Foreground>
-                                                                </Button>
-
-                                                                <Button Content="×"
-                                                                        Click="DeleteSession_Click"
-                                                                        IsEnabled="{Binding CanDelete}"
-                                                                        ToolTip="{Binding DeleteToolTip}"
-                                                                        ToolTipService.ShowOnDisabled="True"
-                                                                        VerticalAlignment="Center"
-                                                                        Width="20"
-                                                                        Height="20"
-                                                                        FontSize="13"
-                                                                        Cursor="Hand"
-                                                                        FocusVisualStyle="{x:Null}">
-                                                                    <Button.Template>
-                                                                        <ControlTemplate TargetType="Button">
-                                                                            <Border x:Name="Bd"
-                                                                                    Background="Transparent"
-                                                                                    CornerRadius="3">
-                                                                                <ContentPresenter HorizontalAlignment="Center"
-                                                                                                  VerticalAlignment="Center"
-                                                                                                  Margin="0,-1,0,0" />
-                                                                            </Border>
-                                                                            <ControlTemplate.Triggers>
-                                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                                    <Setter TargetName="Bd" Property="Background" Value="#24E05252" />
-                                                                                    <Setter Property="Foreground" Value="#F38B8B" />
-                                                                                </Trigger>
-                                                                                <Trigger Property="IsEnabled" Value="False">
-                                                                                    <Setter Property="Opacity" Value="0.22" />
-                                                                                    <Setter Property="Cursor" Value="Arrow" />
-                                                                                </Trigger>
-                                                                            </ControlTemplate.Triggers>
-                                                                        </ControlTemplate>
-                                                                    </Button.Template>
-                                                                    <Button.Foreground>
-                                                                        <SolidColorBrush Color="#6E6B63" />
-                                                                    </Button.Foreground>
-                                                                </Button>
-                                                            </StackPanel>
+                                                                    <Button Content="⋯"
+                                                                            Click="SessionRowMenuButton_Click"
+                                                                            IsEnabled="{Binding CanEdit}"
+                                                                            ToolTip="Session actions"
+                                                                            ToolTipService.ShowOnDisabled="True"
+                                                                            VerticalAlignment="Center"
+                                                                            Width="22"
+                                                                            Height="20"
+                                                                            FontSize="13"
+                                                                            Cursor="Hand"
+                                                                            FocusVisualStyle="{x:Null}">
+                                                                        <Button.Template>
+                                                                            <ControlTemplate TargetType="Button">
+                                                                                <Border x:Name="Bd"
+                                                                                        Background="Transparent"
+                                                                                        CornerRadius="3">
+                                                                                    <ContentPresenter HorizontalAlignment="Center"
+                                                                                                      VerticalAlignment="Center"
+                                                                                                      Margin="0,-1,0,0" />
+                                                                                </Border>
+                                                                                <ControlTemplate.Triggers>
+                                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgHoverBrush}" />
+                                                                                        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                                                    </Trigger>
+                                                                                    <Trigger Property="IsEnabled" Value="False">
+                                                                                        <Setter Property="Opacity" Value="0.22" />
+                                                                                        <Setter Property="Cursor" Value="Arrow" />
+                                                                                    </Trigger>
+                                                                                </ControlTemplate.Triggers>
+                                                                            </ControlTemplate>
+                                                                        </Button.Template>
+                                                                        <Button.Foreground>
+                                                                            <SolidColorBrush Color="#8A867C" />
+                                                                        </Button.Foreground>
+                                                                        <Button.ContextMenu>
+                                                                            <ContextMenu>
+                                                                                <MenuItem Header="{Binding NoteMenuHeader}"
+                                                                                          Click="AddOrEditSessionNote_Click" />
+                                                                                <MenuItem Header="Merge with Previous"
+                                                                                          Visibility="{Binding CanMergeWithPrevious, Converter={StaticResource BoolToVis}}"
+                                                                                          Click="MergeSession_Click" />
+                                                                                <MenuItem Header="Trim / Split..."
+                                                                                          Click="TrimSplitSession_Click" />
+                                                                                <MenuItem Header="Edit Time..."
+                                                                                          Click="EditSession_Click" />
+                                                                                <Separator />
+                                                                                <MenuItem Header="Delete Session..."
+                                                                                          Foreground="#F38B8B"
+                                                                                          Click="DeleteSession_Click" />
+                                                                            </ContextMenu>
+                                                                        </Button.ContextMenu>
+                                                                    </Button>
+                                                                </StackPanel>
                                                             </Grid>
 
-                                                            <TextBlock Text="{Binding Note}"
-                                                                       ToolTip="{Binding Note}"
-                                                                       FontSize="11"
-                                                                       Foreground="{StaticResource TextMutedBrush}"
-                                                                       TextTrimming="CharacterEllipsis"
-                                                                       Margin="0,4,10,0"
-                                                                       Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
+                                                            <Border Margin="2,5,4,1"
+                                                                    Padding="8,2,4,2"
+                                                                    BorderBrush="#66E09F3E"
+                                                                    BorderThickness="2,0,0,0"
+                                                                    Background="Transparent"
+                                                                    Cursor="Hand"
+                                                                    ToolTip="{Binding Note}"
+                                                                    MouseLeftButtonUp="SessionNoteText_Click"
+                                                                    Visibility="{Binding ShowNoteDisplay, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="{Binding Note}"
+                                                                           FontSize="11.5"
+                                                                           LineHeight="16"
+                                                                           MaxHeight="32"
+                                                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                                                           TextWrapping="Wrap"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                            </Border>
+
+                                                            <Border Margin="2,5,4,1"
+                                                                    Padding="8,0,0,0"
+                                                                    BorderBrush="{StaticResource AccentPrimaryBrush}"
+                                                                    BorderThickness="2,0,0,0"
+                                                                    Visibility="{Binding IsEditingNote, Converter={StaticResource BoolToVis}}">
+                                                                <TextBox Text="{Binding EditingNoteText, UpdateSourceTrigger=PropertyChanged}"
+                                                                         MaxLength="240"
+                                                                         FontSize="11.5"
+                                                                         Padding="7,4"
+                                                                         Background="#131312"
+                                                                         BorderBrush="#3A3934"
+                                                                         IsVisibleChanged="InlineNoteBox_IsVisibleChanged"
+                                                                         PreviewKeyDown="InlineNoteBox_PreviewKeyDown"
+                                                                         LostFocus="InlineNoteBox_LostFocus" />
+                                                            </Border>
                                                         </StackPanel>
                                                     </Border>
                                                 </DataTemplate>
@@ -839,9 +1055,20 @@
                     </Grid>
 
                     <StackPanel Grid.Column="2">
-                        <TextBlock Text="PROPERTIES &amp; NOTES"
-                                   Style="{StaticResource MicroHeaderStyle}"
-                                   Margin="0,0,0,10" />
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock x:Name="DossierSavedIndicator"
+                                       DockPanel.Dock="Right"
+                                       Text="Saved"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="10"
+                                       Foreground="{StaticResource SignalLiveBrush}"
+                                       VerticalAlignment="Center"
+                                       Opacity="0"
+                                       IsHitTestVisible="False" />
+                            <TextBlock Text="PROPERTIES &amp; NOTES"
+                                       Style="{StaticResource MicroHeaderStyle}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
 
                         <Border Background="{StaticResource BgSurfaceBrush}"
                                 BorderBrush="{StaticResource BorderSubtleBrush}"
@@ -1066,36 +1293,6 @@
                             </StackPanel>
                         </Grid>
 
-                        <StackPanel Margin="0,0,0,10">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4" VerticalAlignment="Center">
-                                <TextBlock Text="Manual Offset" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                                <TextBlock Style="{StaticResource InfoGlyphStyle}"
-                                           ToolTip="Legacy playtime from before using Tactus. Included in Total Playtime, but excluded from weekly charts and Annual Recap because it has no session dates." />
-                            </StackPanel>
-                            <Grid HorizontalAlignment="Stretch">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="0.75*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox Grid.Column="0"
-                                         HorizontalAlignment="Stretch"
-                                         FontFamily="{StaticResource FontMono}"
-                                         FontSize="12"
-                                         Padding="7,6"
-                                         Text="{Binding EditManualOffsetHours, UpdateSourceTrigger=PropertyChanged}" />
-                                <TextBlock Grid.Column="1" Text="h" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="5,0,8,0" />
-                                <TextBox Grid.Column="2"
-                                         HorizontalAlignment="Stretch"
-                                         FontFamily="{StaticResource FontMono}"
-                                         FontSize="12"
-                                         Padding="7,6"
-                                         Text="{Binding EditManualOffsetMinutes, UpdateSourceTrigger=PropertyChanged}" />
-                                <TextBlock Grid.Column="3" Text="m" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="5,0,0,0" />
-                            </Grid>
-                        </StackPanel>
-
                         <TextBlock Text="Tags" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
 
                         <ItemsControl ItemsSource="{Binding SelectedGameTags}"
@@ -1285,44 +1482,17 @@
 
                         <TextBlock Text="Notes" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
                         <TextBox Text="{Binding EditNotes, UpdateSourceTrigger=PropertyChanged}"
+                                 LostFocus="DossierTextField_LostFocus"
                                  AcceptsReturn="True"
                                  TextWrapping="Wrap"
                                  VerticalContentAlignment="Top"
                                  VerticalScrollBarVisibility="Auto"
-                                 MinHeight="110"
-                                 MaxHeight="220"
+                                 MinHeight="130"
+                                 MaxHeight="260"
                                  Margin="0,0,0,4" />
                     </StackPanel>
                 </Grid>
             </StackPanel>
         </ScrollViewer>
-
-        <Border Grid.Row="1"
-                Background="{StaticResource BgSidebarBrush}"
-                BorderBrush="{StaticResource AccentPrimaryBrush}"
-                BorderThickness="0,1,0,0"
-                Padding="26,10"
-                Visibility="{Binding HasUnsavedChanges, Converter={StaticResource BoolToVis}}">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button Content="Discard"
-                            Style="{StaticResource GhostButtonStyle}"
-                            Command="{Binding DiscardChangesCommand}"
-                            Margin="0,0,8,0" />
-                    <Button Content="Save Changes"
-                            Style="{StaticResource PrimaryButtonStyle}"
-                            Command="{Binding SaveChangesCommand}"
-                            Padding="16,6" />
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse Width="6" Height="6" Fill="{StaticResource AccentPrimaryBrush}" Margin="0,0,8,0" />
-                    <TextBlock Text="Unsaved changes"
-                               FontSize="12.5"
-                               FontWeight="Medium"
-                               Foreground="{StaticResource AccentPrimaryBrush}" />
-                </StackPanel>
-            </DockPanel>
-        </Border>
     </Grid>
 </UserControl>

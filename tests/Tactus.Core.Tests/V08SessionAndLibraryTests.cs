@@ -307,7 +307,7 @@ public sealed class V08SessionAndLibraryTests
     {
         using var scope = new TempDbScope();
 
-        Assert.Equal(8, scope.Db.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, scope.Db.GetSchemaVersion());
         Assert.Empty(scope.Db.GetWatchedFolders());
 
         Assert.True(scope.Db.AddWatchedFolder(@"D:\GAMES\"));
@@ -325,7 +325,7 @@ public sealed class V08SessionAndLibraryTests
         var remaining = scope.Db.GetWatchedFolders();
         Assert.Single(remaining);
         Assert.Equal(@"E:\IndieGames", remaining[0]);
-        Assert.Equal(8, scope.Db.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, scope.Db.GetSchemaVersion());
     }
 
     [Fact]

@@ -22,13 +22,15 @@ public enum OverviewSubTab
     Activity,
     PeriodRecap,
     AnnualRecap,
-    Calendar
+    Calendar,
+    HallOfFame
 }
 
 public enum RecapPeriodMode
 {
     Month,
-    Year
+    Year,
+    Custom
 }
 
 public sealed record StatusFilterOption(GameStatus? Value, string Label)
@@ -93,6 +95,32 @@ public sealed class GameListItemViewModel : ObservableObject
         OnPropertyChanged(nameof(TagsCsv));
     }
 
+    public void UpdateGame(Game updatedGame)
+    {
+        Summary = Summary with { Game = updatedGame };
+        OnPropertyChanged(nameof(Game));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(ExeName));
+        OnPropertyChanged(nameof(Developer));
+        OnPropertyChanged(nameof(SubLabel));
+        OnPropertyChanged(nameof(TagsCsv));
+        OnPropertyChanged(nameof(IsHidden));
+        OnPropertyChanged(nameof(IsTrackingPaused));
+        OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(TotalSeconds));
+        OnPropertyChanged(nameof(TotalPlaytimeText));
+    }
+
+    public GameStatus Status => Game.Status;
+    public bool IsStatusNone => Game.Status == GameStatus.None;
+    public bool IsStatusPlaying => Game.Status == GameStatus.Playing;
+    public bool IsStatusCompleted => Game.Status == GameStatus.Completed;
+    public bool IsStatusOnHold => Game.Status == GameStatus.OnHold;
+    public bool IsStatusEndless => Game.Status == GameStatus.Endless;
+    public string ToggleTrackingMenuHeader => IsTrackingPaused ? "Resume Tracking" : "Pause Tracking";
+    public string ToggleHiddenMenuHeader => IsHidden ? "Unhide" : "Hide from main list";
+    public bool HasExePath => !string.IsNullOrWhiteSpace(Game.ExePath);
+
     public void SetLiveOpenSeconds(long liveOpenSeconds)
     {
         var clamped = Math.Max(0L, liveOpenSeconds);
@@ -125,20 +153,32 @@ public sealed class GameListItemViewModel : ObservableObject
         get => _icon;
         set => SetProperty(ref _icon, value);
     }
+
+    public override string ToString() => DisplayName;
 }
 
 public sealed class SessionItemViewModel : ObservableObject
 {
     private string _durationText;
     private double _relativeDurationRatio;
+    private string? _note;
+    private bool _isEditingNote;
+    private string _editingNoteText = string.Empty;
 
     public SessionItemViewModel(Session session, long maxDurationSeconds)
     {
         SessionId = session.Id;
         StartedAtUtc = session.StartedAtUtc;
+        EndedAtUtc = session.EndedAtUtc;
         DurationSeconds = session.DurationSeconds;
         StartedText = Formatters.FormatLocalDateTime(session.StartedAtUtc);
-        Note = session.Note;
+        var (dateText, rangeText) = SessionLedgerFilter.FormatSessionStartedRange(
+            session.StartedAtUtc,
+            session.EndedAtUtc,
+            session.IsOpen);
+        StartedDateText = dateText;
+        StartedTimeRangeText = rangeText;
+        _note = session.Note;
         IsOpen = session.IsOpen;
         CanDelete = !session.IsOpen;
         CanEdit = !session.IsOpen;
@@ -181,10 +221,64 @@ public sealed class SessionItemViewModel : ObservableObject
 
     public long SessionId { get; }
     public DateTimeOffset StartedAtUtc { get; }
+    public DateTimeOffset EndedAtUtc { get; }
     public long DurationSeconds { get; }
     public string StartedText { get; }
-    public string? Note { get; }
-    public bool HasNote => !string.IsNullOrWhiteSpace(Note);
+    public string StartedDateText { get; }
+    public string StartedTimeRangeText { get; }
+    public string? Note => _note;
+    public bool HasNote => !string.IsNullOrWhiteSpace(_note);
+    public string NoteMenuHeader => HasNote ? "Edit Note" : "Add Note";
+    public bool ShowNoteDisplay => HasNote && !_isEditingNote;
+    public bool ShowAddNoteTrigger => CanEdit && !HasNote && !_isEditingNote;
+
+    public bool IsEditingNote
+    {
+        get => _isEditingNote;
+        private set
+        {
+            if (SetProperty(ref _isEditingNote, value))
+            {
+                OnPropertyChanged(nameof(ShowNoteDisplay));
+                OnPropertyChanged(nameof(ShowAddNoteTrigger));
+            }
+        }
+    }
+
+    public string EditingNoteText
+    {
+        get => _editingNoteText;
+        set => SetProperty(ref _editingNoteText, value);
+    }
+
+    public void BeginEditNote()
+    {
+        if (!CanEdit)
+            return;
+
+        EditingNoteText = _note ?? string.Empty;
+        IsEditingNote = true;
+    }
+
+    public void CancelEditNote()
+    {
+        IsEditingNote = false;
+        EditingNoteText = _note ?? string.Empty;
+    }
+
+    public void ApplyNote(string? normalizedNote)
+    {
+        _note = normalizedNote;
+        _editingNoteText = normalizedNote ?? string.Empty;
+        IsEditingNote = false;
+        OnPropertyChanged(nameof(Note));
+        OnPropertyChanged(nameof(HasNote));
+        OnPropertyChanged(nameof(NoteMenuHeader));
+        OnPropertyChanged(nameof(ShowNoteDisplay));
+        OnPropertyChanged(nameof(ShowAddNoteTrigger));
+        OnPropertyChanged(nameof(EditingNoteText));
+    }
+
     public string DurationText
     {
         get => _durationText;
@@ -247,6 +341,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private SessionYearFilterOption _selectedSessionYearFilter = new(null, "All Years");
     private bool _sessionFilterHasNotesOnly;
     private bool _hasSessionYearFilter;
+    private int _notedSessionCount;
     private int _totalSessionCount;
     private GameListItemViewModel? _selectedGameItem;
     private bool _isOverviewSelected;
@@ -255,14 +350,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private RecapPeriodMode _recapMode = RecapPeriodMode.Month;
     private int _recapYear = DateTime.Now.Year;
     private int _recapMonth = DateTime.Now.Month;
+    private DateTime _recapCustomStartDate = DateTime.Today.AddDays(-29);
+    private DateTime _recapCustomEndDate = DateTime.Today;
     private CancellationTokenSource? _detailCts;
     private CancellationTokenSource? _overviewCts;
     private CancellationTokenSource? _recapCts;
     private CancellationTokenSource? _annualCts;
     private CancellationTokenSource? _calendarCts;
+    private CancellationTokenSource? _hallOfFameCts;
     private CancellationTokenSource? _folderSizeCts;
     private CancellationTokenSource? _statusClearCts;
     private CancellationTokenSource? _toastCts;
+    private CancellationTokenSource? _notesDebounceCts;
+    private long? _pendingTextSaveGameId;
     private readonly DispatcherTimer _liveTimer;
     private readonly DispatcherTimer _daemonStatusSyncTimer;
     private int _liveTickCounter;
@@ -291,6 +391,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private AnnualRecapReport? _currentAnnualReport;
     private bool _isLoadingDetail;
     private bool _suppressDetailAutoLoad;
+    private bool _preserveSelectionDuringListRefresh;
+    private bool _hasCompletedInitialLoad;
 
     private string _searchQuery = string.Empty;
     private GameSortOption _selectedSort = GameSortOption.LastPlayed;
@@ -304,6 +406,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isTrackingOverlayEnabled = true;
     private bool _isSessionEndOverlayEnabled = true;
     private OverlayCorner _overlayCorner = OverlayCorner.TopRight;
+    private int _overlayDurationSeconds = OverlayCornerHelper.DefaultDurationSeconds;
     private bool _isStartupEnabled;
     private bool _autoStartAttempted;
     private bool _isBusy;
@@ -328,7 +431,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _hasPlaytime;
     private string _recordedPlaytimeText = "0m";
     private string _manualOffsetText = "0m";
+    private bool _hasManualOffset;
     private string _firstPlayedText = "—";
+    private bool _isFirstPlayedOverridden;
+    private DateTimeOffset? _selectedFirstPlayedOverrideUtc;
+    private DateTimeOffset? _selectedEarliestSessionUtc;
+    private string _firstPlayedToolTip = "Click to set a custom First Played date";
     private string _lastPlayedText = "Never";
     private string _sessionCountText = "0";
     private string _averageSessionText = "—";
@@ -378,6 +486,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _overviewHasPlaytime;
     private string _overviewRecordedText = "0m";
     private string _overviewManualOffsetText = "0m";
+    private bool _overviewHasManualOffset;
     private string _overviewLast7DaysText = "0m";
     private string _overviewLast30DaysText = "0m";
     private string _overviewActiveDays30Text = "0";
@@ -397,6 +506,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _recapPeakDaySubText = string.Empty;
     private string _recapPeakHourSummaryText = "—";
     private string _recapPeakTimeOfDayText = "—";
+    private TimeOfDayBucketViewModel? _selectedRecapTimeOfDayBucket;
 
     private string _annualTotalPlaytimeText = "0m";
     private bool _annualHasPlaytime;
@@ -414,7 +524,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _annualLongestSessionDurationText = "—";
     private string _annualLongestSessionGameText = string.Empty;
     private string _annualLongestSessionDateText = string.Empty;
+    private BitmapSource? _annualLongestSessionIcon;
     private string _annualPeakTimeOfDayText = "—";
+    private TimeOfDayBucketViewModel? _selectedAnnualTimeOfDayBucket;
     private bool _annualHasYoY;
     private string _annualYoYBadgeText = string.Empty;
     private bool _annualYoYIsPositive;
@@ -429,6 +541,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private CalendarDayCellViewModel? _selectedCalendarDay;
     private string _selectedCalendarDayHeaderText = DateOnly.FromDateTime(DateTime.Now).ToString("dddd, MMM d, yyyy", CultureInfo.InvariantCulture);
     private string _selectedCalendarDaySummaryText = "No activity";
+
+    private bool _hallOfFameIncludeHidden;
+    private bool _suppressHallOfFameSave;
+    private string _hallOfFameSummaryText = "0 games • 0m lifetime";
+    private string _hofLongestSessionDurationText = "—";
+    private string _hofLongestSessionGameText = "No sessions yet";
+    private string _hofLongestSessionDateText = string.Empty;
+    private long _hofLongestSessionGameId;
+    private BitmapSource? _hofLongestSessionIcon;
+    private bool _hasHofLongestSession;
+    private string _hofMostActiveDayDurationText = "—";
+    private string _hofMostActiveDayDateText = "No activity yet";
+    private string _hofMostActiveDaySubText = string.Empty;
+    private BitmapSource? _hofMostActiveDayIcon;
+    private bool _hasHofMostActiveDay;
+    private string _hofLongestStreakDaysText = "—";
+    private string _hofLongestStreakRangeText = "No streak yet";
+    private bool _hasHofLongestStreak;
 
     public MainViewModel(
         TactusDb db,
@@ -497,6 +627,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ToggleTrackingOverlayCommand = new AsyncRelayCommand(ToggleTrackingOverlayAsync, () => !IsBusy);
         ToggleSessionEndOverlayCommand = new AsyncRelayCommand(ToggleSessionEndOverlayAsync, () => !IsBusy);
         SetOverlayCornerCommand = new RelayCommand(SetOverlayCornerParameter, _ => !IsBusy);
+        SetOverlayDurationCommand = new RelayCommand(SetOverlayDurationParameter, _ => !IsBusy);
         TestOverlayCommand = new RelayCommand(TestOverlay);
         ToggleStartupCommand = new RelayCommand(ToggleStartup);
         OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
@@ -516,6 +647,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SelectRecapModeCommand = new RelayCommand(SetRecapMode);
         StepRecapPreviousCommand = new RelayCommand(StepRecapPrevious);
         StepRecapNextCommand = new RelayCommand(StepRecapNext, () => CanStepRecapNext);
+        SelectRecapTimeOfDayBucketCommand = new RelayCommand(ToggleRecapTimeOfDayBucketParameter);
+        ClearRecapTimeOfDayBucketCommand = new RelayCommand(() => SelectedRecapTimeOfDayBucket = null);
+        SelectAnnualTimeOfDayBucketCommand = new RelayCommand(ToggleAnnualTimeOfDayBucketParameter);
+        ClearAnnualTimeOfDayBucketCommand = new RelayCommand(() => SelectedAnnualTimeOfDayBucket = null);
         StepCalendarPreviousCommand = new RelayCommand(StepCalendarPrevious);
         StepCalendarNextCommand = new RelayCommand(StepCalendarNext);
         JumpCalendarTodayCommand = new RelayCommand(JumpCalendarToday);
@@ -581,9 +716,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<AnnualCompletedGameItemViewModel> AnnualCompletedGames { get; } = [];
     public ObservableCollection<CalendarDayCellViewModel> CalendarDays { get; } = [];
     public ObservableCollection<CalendarDaySessionViewModel> SelectedCalendarDaySessions { get; } = [];
+    public ObservableCollection<HallOfFameLeaderboardItemViewModel> HallOfFameLeaderboard { get; } = [];
+    public ObservableCollection<HallOfFameClassicItemViewModel> HallOfFameClassics { get; } = [];
     public ObservableCollection<WatchedFolderItem> WatchedFolders { get; } = [];
 
     public event EventHandler? BulkSelectionClearRequested;
+    public event EventHandler? SettingsAutoSaved;
+    public event EventHandler? DossierAutoSaved;
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
     public IReadOnlyList<RatingOption> RatingOptions { get; }
@@ -598,6 +737,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand ToggleTrackingOverlayCommand { get; }
     public AsyncRelayCommand ToggleSessionEndOverlayCommand { get; }
     public RelayCommand SetOverlayCornerCommand { get; }
+    public RelayCommand SetOverlayDurationCommand { get; }
     public RelayCommand TestOverlayCommand { get; }
     public RelayCommand ToggleStartupCommand { get; }
     public RelayCommand OpenDataFolderCommand { get; }
@@ -617,6 +757,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand SelectRecapModeCommand { get; }
     public RelayCommand StepRecapPreviousCommand { get; }
     public RelayCommand StepRecapNextCommand { get; }
+    public RelayCommand SelectRecapTimeOfDayBucketCommand { get; }
+    public RelayCommand ClearRecapTimeOfDayBucketCommand { get; }
+    public RelayCommand SelectAnnualTimeOfDayBucketCommand { get; }
+    public RelayCommand ClearAnnualTimeOfDayBucketCommand { get; }
     public RelayCommand StepCalendarPreviousCommand { get; }
     public RelayCommand StepCalendarNextCommand { get; }
     public RelayCommand JumpCalendarTodayCommand { get; }
@@ -640,6 +784,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get => _selectedGameItem;
         set
         {
+            if (_preserveSelectionDuringListRefresh && value is null && _selectedGameItem is not null)
+                return;
+
+            if (ReferenceEquals(_selectedGameItem, value))
+                return;
+
+            FlushPendingDossierSavesSync();
+
             if (SetProperty(ref _selectedGameItem, value))
             {
                 if (value is not null && _isOverviewSelected)
@@ -774,10 +926,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         try
         {
-            var stayInOverview = IsOverviewSelected && !selectGameId.HasValue;
+            var isInitialColdLaunch = !_hasCompletedInitialLoad && !selectGameId.HasValue;
+            var stayInOverview = (isInitialColdLaunch || IsOverviewSelected) && !selectGameId.HasValue;
             var previousId = selectGameId ?? SelectedGameItem?.Id;
 
-            var (items, openSessions, daemonRunning, startupEnabled, globalPaused, overlayEnabled, endOverlayEnabled, overlayCorner) = await Task.Run(() =>
+            var (items, openSessions, daemonRunning, startupEnabled, globalPaused, overlayEnabled, endOverlayEnabled, overlayCorner, overlayDuration, hofIncludeHidden) = await Task.Run(() =>
             {
                 var snapshotUtc = DateTimeOffset.UtcNow;
                 var summaries = _db.GetGameSummaries(includeHidden: true, utcNow: snapshotUtc);
@@ -805,7 +958,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     _db.IsGlobalTrackingPaused(),
                     _db.IsTrackingOverlayEnabled(),
                     _db.IsSessionEndOverlayEnabled(),
-                    _db.GetOverlayCorner());
+                    _db.GetOverlayCorner(),
+                    _db.GetOverlayDurationSeconds(),
+                    _db.GetHallOfFameIncludeHidden());
             });
 
             IsDaemonRunning = daemonRunning;
@@ -814,6 +969,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsTrackingOverlayEnabled = overlayEnabled;
             IsSessionEndOverlayEnabled = endOverlayEnabled;
             OverlayCorner = overlayCorner;
+            OverlayDurationSeconds = overlayDuration;
+            _suppressHallOfFameSave = true;
+            try
+            {
+                HallOfFameIncludeHidden = hofIncludeHidden;
+            }
+            finally
+            {
+                _suppressHallOfFameSave = false;
+            }
             _allGames = items;
             _activeOpenSessions = openSessions;
             RebuildAvailableTagFilters();
@@ -827,6 +992,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 if (stayInOverview && HasGames)
                 {
+                    if (isInitialColdLaunch)
+                        SelectedOverviewTab = OverviewSubTab.Activity;
                     ApplyFilterAndSort(keepNoSelection: true);
                     IsOverviewSelected = true;
                 }
@@ -841,6 +1008,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 _suppressDetailAutoLoad = false;
             }
+
+            _hasCompletedInitialLoad = true;
 
             if (IsOverviewSelected)
             {
@@ -864,6 +1033,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     await LoadAnnualRecapAsync();
                 else if (IsOverviewSelected && IsOverviewCalendarTab)
                     await LoadCalendarAsync();
+                else if (IsOverviewSelected && IsOverviewHallOfFameTab)
+                    await LoadHallOfFameAsync();
             }
 
             ApplyLiveTickInMemory();
@@ -1155,6 +1326,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _daemonStatusSyncTimer.Tick -= OnDaemonStatusSyncTimerTick;
         CancelStatusClearTimer();
         CancelToastTimer();
+        FlushPendingDossierSavesSync();
         CancelFolderSizeCalculation();
         var detailCts = _detailCts;
         _detailCts = null;
@@ -1175,5 +1347,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var calendarCts = _calendarCts;
         _calendarCts = null;
         calendarCts?.Cancel();
+
+        var hofCts = _hallOfFameCts;
+        _hallOfFameCts = null;
+        hofCts?.Cancel();
     }
 }

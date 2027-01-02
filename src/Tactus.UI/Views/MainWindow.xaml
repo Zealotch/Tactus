@@ -696,6 +696,33 @@
                                      VirtualizingPanel.IsVirtualizing="True"
                                      VirtualizingPanel.VirtualizationMode="Recycling"
                                      Padding="6,6,5,6">
+                                <ListBox.Resources>
+                                    <ContextMenu x:Key="SidebarGameContextMenu">
+                                        <MenuItem Header="Set Status">
+                                            <MenuItem Header="Playing" IsCheckable="True" IsChecked="{Binding IsStatusPlaying, Mode=OneWay}" Click="SidebarSetStatus_Click" Tag="Playing" />
+                                            <MenuItem Header="Completed" IsCheckable="True" IsChecked="{Binding IsStatusCompleted, Mode=OneWay}" Click="SidebarSetStatus_Click" Tag="Completed" />
+                                            <MenuItem Header="On Hold" IsCheckable="True" IsChecked="{Binding IsStatusOnHold, Mode=OneWay}" Click="SidebarSetStatus_Click" Tag="OnHold" />
+                                            <MenuItem Header="Endless" IsCheckable="True" IsChecked="{Binding IsStatusEndless, Mode=OneWay}" Click="SidebarSetStatus_Click" Tag="Endless" />
+                                            <Separator />
+                                            <MenuItem Header="None" IsCheckable="True" IsChecked="{Binding IsStatusNone, Mode=OneWay}" Click="SidebarSetStatus_Click" Tag="None" />
+                                        </MenuItem>
+                                        <MenuItem Header="{Binding ToggleTrackingMenuHeader}" Click="SidebarToggleTracking_Click" />
+                                        <MenuItem Header="{Binding ToggleHiddenMenuHeader}" Click="SidebarToggleHidden_Click" />
+                                        <MenuItem Header="Adjust Playtime..." Click="SidebarAdjustPlaytime_Click" />
+                                        <Separator />
+                                        <MenuItem Header="Open Install Folder" IsEnabled="{Binding HasExePath}" Click="SidebarOpenFolder_Click" />
+                                        <MenuItem Header="Export Game Card (.png)..." Click="SidebarExportGameCard_Click" />
+                                        <MenuItem Header="Copy Game Card" Click="SidebarCopyGameCard_Click" />
+                                        <MenuItem Header="Compare (VS)..." Click="SidebarCompareVs_Click" />
+                                        <Separator />
+                                        <MenuItem Header="Delete Game..." Foreground="#F38B8B" Click="SidebarDeleteGame_Click" />
+                                    </ContextMenu>
+                                </ListBox.Resources>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <EventSetter Event="PreviewMouseRightButtonDown" Handler="LibraryListBoxItem_PreviewMouseRightButtonDown" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <Grid Margin="4,2,2,2">
@@ -968,7 +995,8 @@
                         <controls:OverviewView x:Name="OverviewControl"
                                                Visibility="{Binding IsOverviewSelected, Converter={StaticResource BoolToVis}}"
                                                ExportRecapRequested="ExportRecapMarkdown_Click"
-                                               ExportAnnualPosterRequested="ExportAnnualPoster_Click" />
+                                               ExportAnnualPosterRequested="ExportAnnualPoster_Click"
+                                               CompareVsRequested="CompareVsFromHallOfFame_Click" />
 
                         <controls:GameDossierView x:Name="GameDossierControl"
                                                   Visibility="{Binding IsDossierVisible, Converter={StaticResource BoolToVis}}"
@@ -977,7 +1005,9 @@
                                                   SetCustomIconRequested="SetCustomIcon_Click"
                                                   EditRuleRequested="EditRuleButton_Click"
                                                   RelocateFolderRequested="RelocateFolder_Click"
+                                                  CopyGameCardRequested="CopyGameCard_Click"
                                                   ExportGameCardRequested="ExportGameCard_Click"
+                                                  CompareVsRequested="CompareVs_Click"
                                                   MergeIntoRequested="MergeIntoButton_Click"
                                                   DeleteGameRequested="DeleteGameButton_Click"
                                                   LogManualSessionRequested="LogManualSession_Click"

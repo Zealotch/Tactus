@@ -39,8 +39,8 @@ public sealed partial class MainViewModel
         get => _editDisplayName;
         set
         {
-            if (SetProperty(ref _editDisplayName, value))
-                MarkDirty();
+            if (SetProperty(ref _editDisplayName, value) && !_isLoadingDetail)
+                ScheduleDebouncedTextSave();
         }
     }
 
@@ -49,8 +49,8 @@ public sealed partial class MainViewModel
         get => _editDeveloper;
         set
         {
-            if (SetProperty(ref _editDeveloper, value))
-                MarkDirty();
+            if (SetProperty(ref _editDeveloper, value) && !_isLoadingDetail)
+                ScheduleDebouncedTextSave();
         }
     }
 
@@ -59,8 +59,8 @@ public sealed partial class MainViewModel
         get => _editStatus;
         set
         {
-            if (SetProperty(ref _editStatus, value))
-                MarkDirty();
+            if (SetProperty(ref _editStatus, value) && !_isLoadingDetail)
+                _ = SaveImmediatePropertyAsync();
         }
     }
 
@@ -70,8 +70,8 @@ public sealed partial class MainViewModel
         set
         {
             var next = value ?? RatingOptions[0];
-            if (SetProperty(ref _editPersonalRating, next))
-                MarkDirty();
+            if (SetProperty(ref _editPersonalRating, next) && !_isLoadingDetail)
+                _ = SaveImmediatePropertyAsync();
         }
     }
 
@@ -101,6 +101,22 @@ public sealed partial class MainViewModel
         get => _hasSessionYearFilter;
         private set => SetProperty(ref _hasSessionYearFilter, value);
     }
+
+    public int NotedSessionCount
+    {
+        get => _notedSessionCount;
+        private set
+        {
+            if (SetProperty(ref _notedSessionCount, Math.Max(0, value)))
+            {
+                OnPropertyChanged(nameof(ShowHasNotesFilterPill));
+                OnPropertyChanged(nameof(HasNotesFilterLabel));
+            }
+        }
+    }
+
+    public bool ShowHasNotesFilterPill => SessionLedgerFilter.ShouldShowHasNotesFilter(_notedSessionCount);
+    public string HasNotesFilterLabel => SessionLedgerFilter.FormatNotesFilterLabel(_notedSessionCount);
 
     public bool IsSessionLedgerFilterActive => _selectedSessionYearFilter.Year.HasValue || _sessionFilterHasNotesOnly;
     public bool ShowEmptySessionsMessage => _totalSessionCount == 0;
@@ -149,8 +165,8 @@ public sealed partial class MainViewModel
         get => _editIsHidden;
         set
         {
-            if (SetProperty(ref _editIsHidden, value))
-                MarkDirty();
+            if (SetProperty(ref _editIsHidden, value) && !_isLoadingDetail)
+                _ = SaveImmediatePropertyAsync(refreshSidebarKeepingDossier: true);
         }
     }
 
@@ -159,8 +175,8 @@ public sealed partial class MainViewModel
         get => _editNotes;
         set
         {
-            if (SetProperty(ref _editNotes, value))
-                MarkDirty();
+            if (SetProperty(ref _editNotes, value) && !_isLoadingDetail)
+                ScheduleDebouncedTextSave();
         }
     }
 
@@ -181,8 +197,33 @@ public sealed partial class MainViewModel
     public bool HasPlaytime { get => _hasPlaytime; private set => SetProperty(ref _hasPlaytime, value); }
     public string RecordedPlaytimeText { get => _recordedPlaytimeText; private set => SetProperty(ref _recordedPlaytimeText, value); }
     public string ManualOffsetText { get => _manualOffsetText; private set => SetProperty(ref _manualOffsetText, value); }
+    public bool HasManualOffset { get => _hasManualOffset; private set => SetProperty(ref _hasManualOffset, value); }
+    public long SelectedRecordedSeconds => _baseDetailClosedRecordedSeconds + GetSelectedLiveOpenSeconds();
+    public long SelectedManualOffsetSeconds => _baseDetailManualOffsetSeconds;
     public string FirstPlayedText { get => _firstPlayedText; private set => SetProperty(ref _firstPlayedText, value); }
+    public bool IsFirstPlayedOverridden { get => _isFirstPlayedOverridden; private set => SetProperty(ref _isFirstPlayedOverridden, value); }
+    public DateTimeOffset? SelectedFirstPlayedOverrideUtc => _selectedFirstPlayedOverrideUtc;
+    public DateTimeOffset? SelectedEarliestSessionUtc => _selectedEarliestSessionUtc;
+    public string FirstPlayedToolTip { get => _firstPlayedToolTip; private set => SetProperty(ref _firstPlayedToolTip, value); }
     public string LastPlayedText { get => _lastPlayedText; private set => SetProperty(ref _lastPlayedText, value); }
+
+    private long GetSelectedLiveOpenSeconds()
+    {
+        if (SelectedGameItem is null)
+            return 0;
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        long total = 0;
+        foreach (var open in _activeOpenSessions)
+        {
+            if (open.GameId == SelectedGameItem.Id)
+                total += TactusDb.GetEffectiveSessionDurationSeconds(open.DurationSeconds, open.StartedAtUtc, open.IsOpen, nowUtc);
+        }
+
+        return total;
+    }
+
+    private void NotifyDossierAutoSaved() => DossierAutoSaved?.Invoke(this, EventArgs.Empty);
     public string SessionCountText { get => _sessionCountText; private set => SetProperty(ref _sessionCountText, value); }
     public int TotalSessionCount
     {
@@ -454,7 +495,7 @@ public sealed partial class MainViewModel
 
         try
         {
-            var (stats, sessions, availableYears, weeklyActivity, rules, ruleHealth, openSessions, snapshotUtc) = await Task.Run(() =>
+            var (stats, sessions, availableYears, notedCount, weeklyActivity, rules, ruleHealth, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var nowUtc = DateTimeOffset.UtcNow;
@@ -464,11 +505,12 @@ public sealed partial class MainViewModel
                     : fetchLimit;
                 var recent = _db.GetSessionsForGame(game.Id, limit: effectiveLimit, offset: 0);
                 var years = _db.GetSessionYearsForGame(game.Id);
+                var notesCount = _db.CountSessionsWithNotesForGame(game.Id);
                 var weekly = _db.GetGameWeeklyActivity(game.Id, weeks: 12, utcNow: nowUtc);
                 var gameRules = _db.GetRulesForGame(game.Id);
                 var health = RuleHealthChecker.EvaluateGameRuleHealth(gameRules);
                 var open = _db.GetOpenSessions().ToList();
-                return (detailStats, recent, years, weekly, gameRules, health, open, nowUtc);
+                return (detailStats, recent, years, notesCount, weekly, gameRules, health, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
@@ -493,7 +535,16 @@ public sealed partial class MainViewModel
             HasPlaytime = totalSeconds > 0;
             RecordedPlaytimeText = Formatters.FormatDuration(stats.RecordedSeconds);
             ManualOffsetText = Formatters.FormatDuration(game.ManualOffsetSeconds);
+            HasManualOffset = game.ManualOffsetSeconds > 0;
+            _selectedFirstPlayedOverrideUtc = game.FirstPlayedOverrideUtc;
+            _selectedEarliestSessionUtc = stats.EarliestSessionUtc;
+            IsFirstPlayedOverridden = stats.IsFirstPlayedOverridden;
             FirstPlayedText = Formatters.FormatLocalDateTime(stats.FirstPlayedUtc);
+            FirstPlayedToolTip = stats.IsFirstPlayedOverridden
+                ? stats.EarliestSessionUtc.HasValue
+                    ? $"Custom First Played date (Auto: {Formatters.FormatLocalDateTime(stats.EarliestSessionUtc)}). Click to change or reset."
+                    : "Custom First Played date. Click to change or reset."
+                : "Click to set a custom First Played date";
             LastPlayedText = Formatters.FormatLastPlayed(stats.LastPlayedUtc);
             SessionCountText = stats.SessionCount.ToString();
             AverageSessionText = stats.SessionCount == 0
@@ -511,6 +562,21 @@ public sealed partial class MainViewModel
             _loadedSessions.Clear();
             _loadedSessions.AddRange(sessions);
             _totalSessionCount = stats.SessionCount;
+            NotedSessionCount = notedCount;
+            if (SessionLedgerFilter.ShouldAutoResetHasNotesFilter(_sessionFilterHasNotesOnly, notedCount))
+            {
+                _suppressSessionFilterReload = true;
+                try
+                {
+                    _sessionFilterHasNotesOnly = false;
+                    OnPropertyChanged(nameof(SessionFilterHasNotesOnly));
+                    OnPropertyChanged(nameof(IsSessionLedgerFilterActive));
+                }
+                finally
+                {
+                    _suppressSessionFilterReload = false;
+                }
+            }
             _isAllSessionsLoadedForCurrentGame = _loadedSessions.Count >= _totalSessionCount;
             RebuildSessionYearFilterOptions(availableYears);
             RebuildRecentSessions();
@@ -661,6 +727,92 @@ public sealed partial class MainViewModel
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    public async Task SaveSessionInlineNoteAsync(SessionItemViewModel sessionItem, string? rawNote)
+    {
+        if (SelectedGameItem is null || sessionItem.IsOpen)
+        {
+            sessionItem.CancelEditNote();
+            return;
+        }
+
+        string? normalized;
+        try
+        {
+            normalized = TactusDb.NormalizeSessionNote(rawNote);
+        }
+        catch (ArgumentException ex)
+        {
+            StatusMessage = ex.Message;
+            return;
+        }
+
+        if (string.Equals(normalized, sessionItem.Note, StringComparison.Ordinal))
+        {
+            sessionItem.CancelEditNote();
+            return;
+        }
+
+        var gameId = SelectedGameItem.Id;
+        try
+        {
+            var (updated, newNotedCount) = await Task.Run(() =>
+            {
+                var ok = _db.UpdateClosedSessionNote(sessionItem.SessionId, normalized);
+                var count = _db.CountSessionsWithNotesForGame(gameId);
+                return (ok, count);
+            });
+
+            if (SelectedGameItem?.Id != gameId)
+                return;
+
+            if (!updated)
+            {
+                sessionItem.CancelEditNote();
+                StatusMessage = "Cannot edit note on an active or missing session.";
+                return;
+            }
+
+            for (int i = 0; i < _loadedSessions.Count; i++)
+            {
+                if (_loadedSessions[i].Id == sessionItem.SessionId)
+                {
+                    _loadedSessions[i] = _loadedSessions[i] with { Note = normalized };
+                    break;
+                }
+            }
+
+            sessionItem.ApplyNote(normalized);
+            NotedSessionCount = newNotedCount;
+
+            if (SessionLedgerFilter.ShouldAutoResetHasNotesFilter(_sessionFilterHasNotesOnly, newNotedCount))
+            {
+                _suppressSessionFilterReload = true;
+                try
+                {
+                    _sessionFilterHasNotesOnly = false;
+                    OnPropertyChanged(nameof(SessionFilterHasNotesOnly));
+                }
+                finally
+                {
+                    _suppressSessionFilterReload = false;
+                }
+
+                RebuildRecentSessions();
+                NotifySessionPaginationChanged();
+            }
+            else if (_sessionFilterHasNotesOnly && normalized is null)
+            {
+                RebuildRecentSessions();
+                NotifySessionPaginationChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            sessionItem.CancelEditNote();
+            StatusMessage = $"Failed to save session note: {ex.Message}";
         }
     }
 
@@ -998,7 +1150,12 @@ public sealed partial class MainViewModel
             HasPlaytime = false;
             RecordedPlaytimeText = "0m";
             ManualOffsetText = "0m";
+            HasManualOffset = false;
             FirstPlayedText = "—";
+            IsFirstPlayedOverridden = false;
+            _selectedFirstPlayedOverrideUtc = null;
+            _selectedEarliestSessionUtc = null;
+            FirstPlayedToolTip = "Click to set a custom First Played date";
             LastPlayedText = "Never";
             SessionCountText = "0";
             AverageSessionText = "—";
@@ -1037,6 +1194,7 @@ public sealed partial class MainViewModel
             HasWeeklyActivity = false;
             WeeklyActivityPeakText = "No activity in 12w";
             _totalSessionCount = 0;
+            NotedSessionCount = 0;
             OnPropertyChanged(nameof(TotalSessionCount));
             NotifySessionPaginationChanged();
         }
@@ -1050,6 +1208,240 @@ public sealed partial class MainViewModel
     {
         if (!_isLoadingDetail && HasSelectedGame)
             HasUnsavedChanges = true;
+    }
+
+    private void ScheduleDebouncedTextSave()
+    {
+        if (SelectedGameItem is null || _isLoadingDetail || _isDisposed)
+            return;
+
+        _pendingTextSaveGameId = SelectedGameItem.Id;
+        CancelNotesDebounceTimer();
+        var cts = new CancellationTokenSource();
+        _notesDebounceCts = cts;
+        var token = cts.Token;
+        _ = RunDebouncedTextSaveAsync(cts, token, SelectedGameItem.Id);
+    }
+
+    private async Task RunDebouncedTextSaveAsync(CancellationTokenSource cts, CancellationToken token, long gameId)
+    {
+        try
+        {
+            await Task.Delay(700, token);
+            if (token.IsCancellationRequested || _isDisposed || SelectedGameItem?.Id != gameId)
+                return;
+
+            await SaveImmediatePropertyAsync();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_notesDebounceCts, cts))
+                _notesDebounceCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void CancelNotesDebounceTimer()
+    {
+        var cts = _notesDebounceCts;
+        _notesDebounceCts = null;
+        cts?.Cancel();
+    }
+
+    public void FlushPendingDossierSavesSync()
+    {
+        if (_pendingTextSaveGameId is null || SelectedGameItem is null || SelectedGameItem.Id != _pendingTextSaveGameId.Value)
+        {
+            CancelNotesDebounceTimer();
+            _pendingTextSaveGameId = null;
+            return;
+        }
+
+        CancelNotesDebounceTimer();
+        _pendingTextSaveGameId = null;
+
+        var current = SelectedGameItem.Game;
+        var trimmedName = string.IsNullOrWhiteSpace(EditDisplayName) ? current.DisplayName : EditDisplayName.Trim();
+        var updated = BuildUpdatedGameFromDossierFields(current, trimmedName);
+        if (updated == current)
+            return;
+
+        try
+        {
+            _db.UpdateGame(updated);
+            SelectedGameItem.UpdateGame(updated);
+            _daemonBridge.SignalConfigReload();
+        }
+        catch
+        {
+        }
+    }
+
+    public async Task FlushPendingDossierSavesAsync()
+    {
+        if (_pendingTextSaveGameId is null || SelectedGameItem is null || SelectedGameItem.Id != _pendingTextSaveGameId.Value)
+            return;
+
+        CancelNotesDebounceTimer();
+        await SaveImmediatePropertyAsync();
+    }
+
+    private Game BuildUpdatedGameFromDossierFields(Game current, string trimmedName)
+    {
+        DateTimeOffset? completedAt = EditStatus == GameStatus.Completed
+            ? (current.CompletedAtUtc ?? DateTimeOffset.UtcNow)
+            : null;
+
+        return current with
+        {
+            DisplayName = trimmedName,
+            Developer = string.IsNullOrWhiteSpace(EditDeveloper) ? null : EditDeveloper.Trim(),
+            Status = EditStatus,
+            CompletedAtUtc = completedAt,
+            PersonalRating = EditPersonalRating.Value,
+            TagsCsv = EditTagsCsv.Trim(),
+            IsHidden = EditIsHidden,
+            Notes = EditNotes
+        };
+    }
+
+    private async Task SaveImmediatePropertyAsync(bool refreshSidebarKeepingDossier = false)
+    {
+        var item = SelectedGameItem;
+        if (item is null || _isLoadingDetail || _isDisposed)
+            return;
+
+        CancelNotesDebounceTimer();
+        _pendingTextSaveGameId = null;
+
+        var current = item.Game;
+        var trimmedName = EditDisplayName.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedName))
+            trimmedName = current.DisplayName;
+
+        var updated = BuildUpdatedGameFromDossierFields(current, trimmedName);
+        if (updated == current)
+            return;
+
+        try
+        {
+            await Task.Run(() => _db.UpdateGame(updated));
+            if (_isDisposed)
+                return;
+
+            var refreshed = await Task.Run(() => _db.GetGameById(updated.Id)) ?? updated;
+            item.UpdateGame(refreshed);
+            UpdateCompletedAtBadge(refreshed);
+            OnPropertyChanged(nameof(LibrarySummaryText));
+            _daemonBridge.SignalConfigReload();
+
+            if (refreshSidebarKeepingDossier)
+                RefreshSidebarListKeepingCurrentDossier();
+            else if (SelectedSort == GameSortOption.NameAsc)
+                RefreshSidebarListKeepingCurrentDossier();
+
+            NotifyDossierAutoSaved();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Save failed: {ex.Message}";
+        }
+    }
+
+    private void UpdateCompletedAtBadge(Game game)
+    {
+        if (game.Status == GameStatus.Completed && game.CompletedAtUtc.HasValue)
+        {
+            CompletedAtBadgeText = $"Completed {game.CompletedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+            HasCompletedAt = true;
+        }
+        else
+        {
+            CompletedAtBadgeText = string.Empty;
+            HasCompletedAt = false;
+        }
+    }
+
+    public async Task AdjustGamePlaytimeAsync(long gameId, long newManualOffsetSeconds)
+    {
+        if (newManualOffsetSeconds < 0)
+            return;
+
+        try
+        {
+            await Task.Run(() => _db.SetGameManualOffset(gameId, newManualOffsetSeconds));
+            if (_isDisposed)
+                return;
+
+            var item = _allGames.FirstOrDefault(g => g.Id == gameId);
+            if (item is not null)
+            {
+                var updated = item.Game with { ManualOffsetSeconds = newManualOffsetSeconds };
+                item.UpdateGame(updated);
+            }
+
+            if (SelectedGameItem?.Id == gameId)
+            {
+                _baseDetailManualOffsetSeconds = newManualOffsetSeconds;
+                var liveRecorded = _baseDetailClosedRecordedSeconds + GetSelectedLiveOpenSeconds();
+                var totalSeconds = liveRecorded + newManualOffsetSeconds;
+                TotalPlaytimeText = Formatters.FormatDuration(totalSeconds);
+                HasPlaytime = totalSeconds > 0;
+                ManualOffsetText = Formatters.FormatDuration(newManualOffsetSeconds);
+                HasManualOffset = newManualOffsetSeconds > 0;
+                NotifyDossierAutoSaved();
+            }
+
+            OnPropertyChanged(nameof(LibrarySummaryText));
+            if (SelectedSort == GameSortOption.MostPlayed)
+                RefreshSidebarListKeepingCurrentDossier();
+            if (IsOverviewSelected)
+                _ = LoadOverviewAsync();
+            if (IsOverviewSelected && IsOverviewHallOfFameTab)
+                _ = LoadHallOfFameAsync();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not adjust playtime: {ex.Message}";
+        }
+    }
+
+    public async Task SetSelectedFirstPlayedOverrideAsync(DateTimeOffset? overrideUtc)
+    {
+        var item = SelectedGameItem;
+        if (item is null)
+            return;
+
+        var gameId = item.Id;
+        var normalizedUtc = overrideUtc?.ToUniversalTime();
+        try
+        {
+            await Task.Run(() => _db.SetGameFirstPlayedOverride(gameId, normalizedUtc));
+            if (_isDisposed || SelectedGameItem?.Id != gameId)
+                return;
+
+            var updated = item.Game with { FirstPlayedOverrideUtc = normalizedUtc };
+            item.UpdateGame(updated);
+            _selectedFirstPlayedOverrideUtc = normalizedUtc;
+            IsFirstPlayedOverridden = normalizedUtc.HasValue;
+
+            var effectiveFirst = normalizedUtc ?? _selectedEarliestSessionUtc;
+            FirstPlayedText = Formatters.FormatLocalDateTime(effectiveFirst);
+            FirstPlayedToolTip = normalizedUtc.HasValue
+                ? _selectedEarliestSessionUtc.HasValue
+                    ? $"Custom First Played date (Auto: {Formatters.FormatLocalDateTime(_selectedEarliestSessionUtc)}). Click to change or reset."
+                    : "Custom First Played date. Click to change or reset."
+                : "Click to set a custom First Played date";
+
+            NotifyDossierAutoSaved();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update First Played date: {ex.Message}";
+        }
     }
 
     private void DiscardChanges()
@@ -1612,6 +2004,7 @@ public sealed partial class MainViewModel
         {
             await Task.Run(() => _db.UpdateGame(updatedGame));
             _daemonBridge.SignalConfigReload();
+            NotifyDossierAutoSaved();
         }
         catch (Exception ex)
         {

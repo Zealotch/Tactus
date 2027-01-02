@@ -21,7 +21,6 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
 
     private const uint FadeInTickMs = 20;
     private const int FadeInStepAlpha = 43;
-    private const uint HoldDurationMs = 3500;
     private const uint FadeOutTickMs = 20;
     private const int FadeOutStepAlpha = 24;
     private const byte PeakAlpha = 255;
@@ -46,6 +45,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
     private int _width;
     private int _height;
     private double _dpiScale = 1.0;
+    private uint _holdDurationMs = OverlayCornerHelper.DefaultDurationSeconds * 1000u;
     private int _currentAlpha;
     private bool _fadeInTimerActive;
     private bool _holdTimerActive;
@@ -98,10 +98,14 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         return fgHwnd != 0 ? TryResolveMonitorForHwnd(fgHwnd) : null;
     }
 
-    public void ShowStart(string gameDisplayName, OverlayCorner corner, OverlayMonitorContext? monitorContext)
+    public void ShowStart(
+        string gameDisplayName,
+        OverlayCorner corner,
+        OverlayMonitorContext? monitorContext,
+        int durationSeconds = OverlayCornerHelper.DefaultDurationSeconds)
     {
         var text = OverlayTextFormatter.FormatStartText(gameDisplayName);
-        ShowCore(OverlayPillKind.Start, "TACTUS", text, corner, monitorContext);
+        ShowCore(OverlayPillKind.Start, "TACTUS", text, corner, monitorContext, durationSeconds);
     }
 
     public void ShowSessionSaved(
@@ -109,16 +113,20 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         long sessionSeconds,
         long totalGameSeconds,
         OverlayCorner corner,
-        OverlayMonitorContext? monitorContext)
+        OverlayMonitorContext? monitorContext,
+        int durationSeconds = OverlayCornerHelper.DefaultDurationSeconds)
     {
         var text = OverlayTextFormatter.FormatEndText(gameDisplayName, sessionSeconds, totalGameSeconds);
-        ShowCore(OverlayPillKind.SessionSaved, "SESSION SAVED", text, corner, monitorContext);
+        ShowCore(OverlayPillKind.SessionSaved, "SESSION SAVED", text, corner, monitorContext, durationSeconds);
     }
 
-    public void ShowPreview(OverlayCorner corner, OverlayMonitorContext? monitorContext)
+    public void ShowPreview(
+        OverlayCorner corner,
+        OverlayMonitorContext? monitorContext,
+        int durationSeconds = OverlayCornerHelper.DefaultDurationSeconds)
     {
         var text = OverlayTextFormatter.FormatPreviewText(corner);
-        ShowCore(OverlayPillKind.Start, "TACTUS", text, corner, monitorContext);
+        ShowCore(OverlayPillKind.Start, "TACTUS", text, corner, monitorContext, durationSeconds);
     }
 
     private void ShowCore(
@@ -126,7 +134,8 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         string headerLabel,
         string subtitleText,
         OverlayCorner corner,
-        OverlayMonitorContext? monitorContext)
+        OverlayMonitorContext? monitorContext,
+        int durationSeconds)
     {
         if (_disposed)
             return;
@@ -139,6 +148,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         _headerText = headerLabel;
         _subtitleText = subtitleText;
         _accentColor = kind == OverlayPillKind.SessionSaved ? ColorSavedAccent : ColorAmber;
+        _holdDurationMs = (uint)OverlayCornerHelper.NormalizeDurationSeconds(durationSeconds) * 1000u;
 
         uint exStyle = NativeMethods.WS_EX_TOPMOST
             | NativeMethods.WS_EX_NOACTIVATE
@@ -214,7 +224,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
         {
             _currentAlpha = PeakAlpha;
             NativeMethods.SetLayeredWindowAttributes(_hwnd, 0, PeakAlpha, NativeMethods.LWA_ALPHA);
-            if (NativeMethods.SetTimer(_hwnd, TIMER_ID_HOLD, HoldDurationMs, 0) != 0)
+            if (NativeMethods.SetTimer(_hwnd, TIMER_ID_HOLD, _holdDurationMs, 0) != 0)
                 _holdTimerActive = true;
         }
     }
@@ -596,7 +606,7 @@ internal sealed unsafe class TrackingOverlayHost : IDisposable
                             _fadeInTimerActive = false;
                         }
 
-                        if (NativeMethods.SetTimer(hwnd, TIMER_ID_HOLD, HoldDurationMs, 0) != 0)
+                        if (NativeMethods.SetTimer(hwnd, TIMER_ID_HOLD, _holdDurationMs, 0) != 0)
                             _holdTimerActive = true;
                         else
                             NativeMethods.DestroyWindow(hwnd);

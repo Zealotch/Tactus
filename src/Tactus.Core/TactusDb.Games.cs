@@ -24,12 +24,12 @@ public sealed partial class TactusDb
                 INSERT INTO Games (
                     DisplayName, ExePath, ExeName, TitleRegex, Developer,
                     ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                    InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
+                    InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating, FirstPlayedOverrideUtc
                 )
                 VALUES (
                     @displayName, @exePath, @exeName, @titleRegex, @developer,
                     @manualOffset, @status, @tagsCsv, @notes, @iconCachePath, @isHidden, @createdAt,
-                    @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode, @completedAt, @personalRating
+                    @installSizeBytes, @installSizeUpdatedAt, @isTrackingPaused, @matchMode, @completedAt, @personalRating, @firstPlayedOverride
                 );
                 SELECT last_insert_rowid();
                 """;
@@ -100,7 +100,8 @@ public sealed partial class TactusDb
                     IsTrackingPaused = @isTrackingPaused,
                     MatchMode = @matchMode,
                     CompletedAtUtc = @completedAt,
-                    PersonalRating = @personalRating
+                    PersonalRating = @personalRating,
+                    FirstPlayedOverrideUtc = @firstPlayedOverride
                 WHERE Id = @id;
                 """;
             cmd.Parameters.AddWithValue("@id", game.Id);
@@ -191,6 +192,37 @@ public sealed partial class TactusDb
             """;
         cmd.Parameters.AddWithValue("@id", gameId);
         cmd.Parameters.AddWithValue("@isPaused", isPaused ? 1L : 0L);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public bool SetGameManualOffset(long gameId, long manualOffsetSeconds)
+    {
+        if (manualOffsetSeconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(manualOffsetSeconds), "ManualOffsetSeconds cannot be negative.");
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Games
+            SET ManualOffsetSeconds = @offset
+            WHERE Id = @id;
+            """;
+        cmd.Parameters.AddWithValue("@id", gameId);
+        cmd.Parameters.AddWithValue("@offset", manualOffsetSeconds);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public bool SetGameFirstPlayedOverride(long gameId, DateTimeOffset? firstPlayedOverrideUtc)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Games
+            SET FirstPlayedOverrideUtc = @overrideUtc
+            WHERE Id = @id;
+            """;
+        cmd.Parameters.AddWithValue("@id", gameId);
+        cmd.Parameters.AddWithValue("@overrideUtc", firstPlayedOverrideUtc.HasValue ? FormatUtc(firstPlayedOverrideUtc.Value) : DBNull.Value);
         return cmd.ExecuteNonQuery() > 0;
     }
 
@@ -926,7 +958,7 @@ public sealed partial class TactusDb
         cmd.CommandText = """
             SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                    ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                   InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
+                   InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating, FirstPlayedOverrideUtc
             FROM Games
             WHERE Id = @id;
             """;
@@ -949,14 +981,14 @@ public sealed partial class TactusDb
             ? """
               SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                      ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
+                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating, FirstPlayedOverrideUtc
               FROM Games
               ORDER BY Id ASC;
               """
             : """
               SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                      ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
+                     InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating, FirstPlayedOverrideUtc
               FROM Games
               WHERE IsHidden = 0
               ORDER BY Id ASC;
@@ -990,7 +1022,7 @@ public sealed partial class TactusDb
             loadGames.CommandText = """
                 SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
                        ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
-                       InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating
+                       InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating, FirstPlayedOverrideUtc
                 FROM Games
                 WHERE Id IN (@sourceId, @targetId);
                 """;
@@ -1089,6 +1121,13 @@ public sealed partial class TactusDb
         string mergedNotes = MergeGameNotes(targetGame.Notes, sourceGame.Notes);
         DateTimeOffset? mergedCompletedAt = targetGame.CompletedAtUtc ?? sourceGame.CompletedAtUtc;
         int? mergedRating = targetGame.PersonalRating ?? sourceGame.PersonalRating;
+        DateTimeOffset? mergedFirstPlayedOverride = (targetGame.FirstPlayedOverrideUtc, sourceGame.FirstPlayedOverrideUtc) switch
+        {
+            (DateTimeOffset a, DateTimeOffset b) => a <= b ? a : b,
+            (DateTimeOffset a, null) => a,
+            (null, DateTimeOffset b) => b,
+            _ => null
+        };
 
         using (var updateTarget = conn.CreateCommand())
         {
@@ -1099,7 +1138,8 @@ public sealed partial class TactusDb
                     TagsCsv = @tagsCsv,
                     Notes = @notes,
                     CompletedAtUtc = @completedAt,
-                    PersonalRating = @rating
+                    PersonalRating = @rating,
+                    FirstPlayedOverrideUtc = @firstPlayedOverride
                 WHERE Id = @targetId;
                 """;
             updateTarget.Parameters.AddWithValue("@offset", combinedOffset);
@@ -1107,6 +1147,7 @@ public sealed partial class TactusDb
             updateTarget.Parameters.AddWithValue("@notes", mergedNotes);
             updateTarget.Parameters.AddWithValue("@completedAt", mergedCompletedAt.HasValue ? FormatUtc(mergedCompletedAt.Value) : DBNull.Value);
             updateTarget.Parameters.AddWithValue("@rating", (object?)mergedRating ?? DBNull.Value);
+            updateTarget.Parameters.AddWithValue("@firstPlayedOverride", mergedFirstPlayedOverride.HasValue ? FormatUtc(mergedFirstPlayedOverride.Value) : DBNull.Value);
             updateTarget.Parameters.AddWithValue("@targetId", targetGameId);
             updateTarget.ExecuteNonQuery();
         }
@@ -1279,6 +1320,7 @@ public sealed partial class TactusDb
         cmd.Parameters.AddWithValue("@matchMode", matchMode.ToDbString());
         cmd.Parameters.AddWithValue("@completedAt", completedAtUtc.HasValue ? FormatUtc(completedAtUtc.Value) : DBNull.Value);
         cmd.Parameters.AddWithValue("@personalRating", (object?)game.PersonalRating ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@firstPlayedOverride", game.FirstPlayedOverrideUtc.HasValue ? FormatUtc(game.FirstPlayedOverrideUtc.Value) : DBNull.Value);
         if (createdAtUtc.HasValue)
             cmd.Parameters.AddWithValue("@createdAt", FormatUtc(createdAtUtc.Value));
     }
@@ -1304,7 +1346,8 @@ public sealed partial class TactusDb
         IsTrackingPaused = reader.GetInt64(15) != 0,
         MatchMode = EnumStorage.ParseRuleMatchMode(reader.GetString(16)),
         CompletedAtUtc = reader.IsDBNull(17) ? null : ParseUtc(reader.GetString(17)),
-        PersonalRating = reader.IsDBNull(18) ? null : (int)reader.GetInt64(18)
+        PersonalRating = reader.IsDBNull(18) ? null : (int)reader.GetInt64(18),
+        FirstPlayedOverrideUtc = reader.IsDBNull(19) ? null : ParseUtc(reader.GetString(19))
     };
 
     private static GameRule ReadGameRule(SqliteDataReader reader) => new()

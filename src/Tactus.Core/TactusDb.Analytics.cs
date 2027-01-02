@@ -116,7 +116,7 @@ public sealed partial class TactusDb
             ? """
               SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
                      g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
-                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc, g.PersonalRating,
+                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc, g.PersonalRating, g.FirstPlayedOverrideUtc,
                      COALESCE(SUM(CASE WHEN s.IsOpen = 0 THEN s.DurationSeconds ELSE 0 END), 0),
                      MAX(s.EndedAtUtc),
                      COALESCE(MAX(s.IsOpen), 0)
@@ -128,7 +128,7 @@ public sealed partial class TactusDb
             : """
               SELECT g.Id, g.DisplayName, g.ExePath, g.ExeName, g.TitleRegex, g.Developer,
                      g.ManualOffsetSeconds, g.Status, g.TagsCsv, g.Notes, g.IconCachePath, g.IsHidden, g.CreatedAtUtc,
-                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc, g.PersonalRating,
+                     g.InstallSizeBytes, g.InstallSizeUpdatedAtUtc, g.IsTrackingPaused, g.MatchMode, g.CompletedAtUtc, g.PersonalRating, g.FirstPlayedOverrideUtc,
                      COALESCE(SUM(CASE WHEN s.IsOpen = 0 THEN s.DurationSeconds ELSE 0 END), 0),
                      MAX(s.EndedAtUtc),
                      COALESCE(MAX(s.IsOpen), 0)
@@ -144,10 +144,10 @@ public sealed partial class TactusDb
         while (reader.Read())
         {
             var game = ReadGame(reader);
-            var closedRecorded = reader.GetInt64(19);
-            var isPlaying = reader.GetInt64(21) != 0;
+            var closedRecorded = reader.GetInt64(20);
+            var isPlaying = reader.GetInt64(22) != 0;
             var openRecorded = openSecondsByGame.TryGetValue(game.Id, out var o) ? o : 0L;
-            var lastPlayed = reader.IsDBNull(20) ? (DateTimeOffset?)null : ParseUtc(reader.GetString(20));
+            var lastPlayed = reader.IsDBNull(21) ? (DateTimeOffset?)null : ParseUtc(reader.GetString(21));
             if (isPlaying && liveNowUtc.HasValue && (!lastPlayed.HasValue || liveNowUtc.Value > lastPlayed.Value))
                 lastPlayed = liveNowUtc.Value;
 
@@ -170,6 +170,17 @@ public sealed partial class TactusDb
         var cutoff30 = nowUtc.AddDays(-30);
 
         using var conn = OpenConnection();
+
+        DateTimeOffset? firstPlayedOverrideUtc = null;
+        using (var overrideCmd = conn.CreateCommand())
+        {
+            overrideCmd.CommandText = "SELECT FirstPlayedOverrideUtc FROM Games WHERE Id = @gameId;";
+            overrideCmd.Parameters.AddWithValue("@gameId", gameId);
+            var scalar = overrideCmd.ExecuteScalar();
+            if (scalar is string str && !string.IsNullOrWhiteSpace(str))
+                firstPlayedOverrideUtc = ParseUtc(str);
+        }
+
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT StartedAtUtc, EndedAtUtc, DurationSeconds, IsOpen
@@ -179,7 +190,7 @@ public sealed partial class TactusDb
         cmd.Parameters.AddWithValue("@gameId", gameId);
 
         long recorded = 0;
-        DateTimeOffset? firstPlayedUtc = null;
+        DateTimeOffset? earliestSessionUtc = null;
         DateTimeOffset? lastPlayedUtc = null;
         int count = 0;
         long longest = 0;
@@ -203,8 +214,8 @@ public sealed partial class TactusDb
                 count++;
                 if (effectiveDuration > longest)
                     longest = effectiveDuration;
-                if (!firstPlayedUtc.HasValue || startedAtUtc < firstPlayedUtc.Value)
-                    firstPlayedUtc = startedAtUtc;
+                if (!earliestSessionUtc.HasValue || startedAtUtc < earliestSessionUtc.Value)
+                    earliestSessionUtc = startedAtUtc;
                 if (!lastPlayedUtc.HasValue || effectiveEndedUtc > lastPlayedUtc.Value)
                     lastPlayedUtc = effectiveEndedUtc;
                 if (effectiveEndedUtc >= cutoff7)
@@ -217,11 +228,14 @@ public sealed partial class TactusDb
         }
 
         var isPossibleBootstrapper = EvaluatePossibleBootstrapper(conn, gameId);
+        var effectiveFirstPlayedUtc = firstPlayedOverrideUtc ?? earliestSessionUtc;
 
         return new GameDetailStats
         {
             RecordedSeconds = recorded,
-            FirstPlayedUtc = firstPlayedUtc,
+            FirstPlayedUtc = effectiveFirstPlayedUtc,
+            EarliestSessionUtc = earliestSessionUtc,
+            IsFirstPlayedOverridden = firstPlayedOverrideUtc.HasValue,
             LastPlayedUtc = lastPlayedUtc,
             SessionCount = count,
             AverageSessionSeconds = count > 0 ? recorded / count : 0,
@@ -684,6 +698,7 @@ public sealed partial class TactusDb
 
         var hourlyTotals = new (long Seconds, int Count)[24];
         var gameTotals = new Dictionary<long, (string DisplayName, string? IconCachePath, long Seconds, int Count)>();
+        var todBucketGames = CreateTimeOfDayGameMaps();
 
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
@@ -741,6 +756,8 @@ public sealed partial class TactusDb
             var hour = localDt.Hour;
             var ht = hourlyTotals[hour];
             hourlyTotals[hour] = (ht.Seconds + duration, ht.Count + 1);
+
+            AccumulateTimeOfDayGame(todBucketGames[GetTimeOfDayBucketIndex(hour)], gameId, gameName, iconPath, duration);
 
             if (gameTotals.TryGetValue(gameId, out var gt))
                 gameTotals[gameId] = (gt.DisplayName, gt.IconCachePath, gt.Seconds + duration, gt.Count + 1);
@@ -829,7 +846,7 @@ public sealed partial class TactusDb
             timeOfDayCounts[todIdx] += cnt;
         }
 
-        var timeOfDay = BuildTimeOfDayProfile(timeOfDaySeconds, timeOfDayCounts);
+        var timeOfDay = BuildTimeOfDayProfile(timeOfDaySeconds, timeOfDayCounts, todBucketGames);
 
         var topGames = gameTotals
             .Where(static kvp => kvp.Value.Seconds > 0)
@@ -879,7 +896,31 @@ public sealed partial class TactusDb
         _ => 3
     };
 
-    private static TimeOfDayProfile BuildTimeOfDayProfile(long[] bucketSeconds, int[] bucketCounts)
+    private static Dictionary<long, (string DisplayName, string? IconCachePath, long Seconds, int Count)>[] CreateTimeOfDayGameMaps() =>
+    [
+        new Dictionary<long, (string, string?, long, int)>(),
+        new Dictionary<long, (string, string?, long, int)>(),
+        new Dictionary<long, (string, string?, long, int)>(),
+        new Dictionary<long, (string, string?, long, int)>()
+    ];
+
+    private static void AccumulateTimeOfDayGame(
+        Dictionary<long, (string DisplayName, string? IconCachePath, long Seconds, int Count)> map,
+        long gameId,
+        string displayName,
+        string? iconCachePath,
+        long duration)
+    {
+        if (map.TryGetValue(gameId, out var acc))
+            map[gameId] = (acc.DisplayName, acc.IconCachePath ?? iconCachePath, acc.Seconds + duration, acc.Count + 1);
+        else
+            map[gameId] = (displayName, iconCachePath, duration, 1);
+    }
+
+    private static TimeOfDayProfile BuildTimeOfDayProfile(
+        long[] bucketSeconds,
+        int[] bucketCounts,
+        Dictionary<long, (string DisplayName, string? IconCachePath, long Seconds, int Count)>[]? perBucketGames = null)
     {
         ReadOnlySpan<string> labels = ["Morning", "Afternoon", "Evening", "Late Night"];
         ReadOnlySpan<string> ranges = ["06:00–11:59", "12:00–17:59", "18:00–23:59", "00:00–05:59"];
@@ -903,6 +944,33 @@ public sealed partial class TactusDb
         var buckets = new List<TimeOfDayBucket>(4);
         for (int i = 0; i < 4; i++)
         {
+            var topGames = new List<TimeOfDayBucketGame>();
+            if (perBucketGames is not null && perBucketGames[i].Count > 0)
+            {
+                var ranked = perBucketGames[i]
+                    .Where(static kvp => kvp.Value.Seconds > 0 || kvp.Value.Count > 0)
+                    .OrderByDescending(static kvp => kvp.Value.Seconds)
+                    .ThenByDescending(static kvp => kvp.Value.Count)
+                    .ThenBy(static kvp => kvp.Value.DisplayName, StringComparer.OrdinalIgnoreCase)
+                    .Take(8)
+                    .ToList();
+
+                long bucketMaxGame = ranked.Count > 0 ? ranked[0].Value.Seconds : 0;
+                foreach (var kvp in ranked)
+                {
+                    topGames.Add(new TimeOfDayBucketGame
+                    {
+                        GameId = kvp.Key,
+                        DisplayName = kvp.Value.DisplayName,
+                        IconCachePath = kvp.Value.IconCachePath,
+                        DurationSeconds = kvp.Value.Seconds,
+                        SessionCount = kvp.Value.Count,
+                        SharePercent = bucketSeconds[i] > 0 ? (double)kvp.Value.Seconds * 100.0 / bucketSeconds[i] : 0.0,
+                        BarRatio = bucketMaxGame > 0 ? (double)kvp.Value.Seconds / bucketMaxGame : 0.0
+                    });
+                }
+            }
+
             buckets.Add(new TimeOfDayBucket
             {
                 Label = labels[i],
@@ -910,7 +978,8 @@ public sealed partial class TactusDb
                 TotalSeconds = bucketSeconds[i],
                 SessionCount = bucketCounts[i],
                 SharePercent = totalSeconds > 0 ? (double)bucketSeconds[i] * 100.0 / totalSeconds : 0.0,
-                BarRatio = maxSeconds > 0 ? (double)bucketSeconds[i] / maxSeconds : 0.0
+                BarRatio = maxSeconds > 0 ? (double)bucketSeconds[i] / maxSeconds : 0.0,
+                TopGames = topGames
             });
         }
 
@@ -940,11 +1009,12 @@ public sealed partial class TactusDb
 
         var bucketSeconds = new long[4];
         var bucketCounts = new int[4];
+        var perBucketGames = CreateTimeOfDayGameMaps();
 
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+            SELECT s.StartedAtUtc, s.DurationSeconds, s.IsOpen, s.GameId, g.DisplayName, g.IconCachePath
             FROM Sessions s
             INNER JOIN Games g ON g.Id = s.GameId
             WHERE (@includeHidden = 1 OR g.IsHidden = 0)
@@ -961,6 +1031,9 @@ public sealed partial class TactusDb
             var startedUtc = ParseUtc(reader.GetString(0));
             var storedDuration = reader.GetInt64(1);
             var isOpen = reader.GetInt64(2) != 0;
+            var gameId = reader.GetInt64(3);
+            var gameName = reader.GetString(4);
+            var iconPath = reader.IsDBNull(5) ? null : reader.GetString(5);
             var duration = liveNowUtc.HasValue
                 ? GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen, liveNowUtc.Value)
                 : Math.Max(0L, storedDuration);
@@ -973,9 +1046,10 @@ public sealed partial class TactusDb
             var idx = GetTimeOfDayBucketIndex(localDt.Hour);
             bucketSeconds[idx] += duration;
             bucketCounts[idx]++;
+            AccumulateTimeOfDayGame(perBucketGames[idx], gameId, gameName, iconPath, duration);
         }
 
-        return BuildTimeOfDayProfile(bucketSeconds, bucketCounts);
+        return BuildTimeOfDayProfile(bucketSeconds, bucketCounts, perBucketGames);
     }
 
     public MonthlyCalendarReport GetMonthlyCalendar(
@@ -1004,6 +1078,7 @@ public sealed partial class TactusDb
         var endBoundUtc = new DateTimeOffset(gridEnd.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
         var sessionsByDate = new Dictionary<DateOnly, List<CalendarDaySessionEntry>>();
+        var gameMetaById = new Dictionary<long, (string DisplayName, string? IconCachePath, string? ExePath)>();
         long monthTotalSeconds = 0;
         int monthTotalSessions = 0;
         var monthActiveDays = new HashSet<DateOnly>();
@@ -1011,7 +1086,8 @@ public sealed partial class TactusDb
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT s.Id, s.GameId, g.DisplayName, s.StartedAtUtc, s.EndedAtUtc, s.DurationSeconds, s.IsOpen, s.EndReason, s.Note
+            SELECT s.Id, s.GameId, g.DisplayName, s.StartedAtUtc, s.EndedAtUtc, s.DurationSeconds, s.IsOpen, s.EndReason, s.Note,
+                   g.IconCachePath, g.ExePath
             FROM Sessions s
             INNER JOIN Games g ON g.Id = s.GameId
             WHERE (@includeHidden = 1 OR g.IsHidden = 0)
@@ -1035,11 +1111,15 @@ public sealed partial class TactusDb
             var isOpen = reader.GetInt64(6) != 0;
             var endReason = reader.IsDBNull(7) ? (SessionEndReason?)null : EnumStorage.ParseSessionEndReason(reader.GetString(7));
             var note = reader.IsDBNull(8) ? null : reader.GetString(8);
+            var iconCachePath = reader.IsDBNull(9) ? null : reader.GetString(9);
+            var exePath = reader.IsDBNull(10) ? null : reader.GetString(10);
 
             var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, tz);
             var localDate = DateOnly.FromDateTime(startedLocal.DateTime);
             if (localDate < gridStart || localDate > gridEnd)
                 continue;
+
+            gameMetaById.TryAdd(gameId, (gameName, iconCachePath, exePath));
 
             var duration = GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen, nowUtc);
             var effectiveEndedUtc = isOpen ? startedUtc.AddSeconds(duration) : endedUtc;
@@ -1081,8 +1161,41 @@ public sealed partial class TactusDb
             if (sessionsByDate.TryGetValue(date, out var daySessions))
             {
                 long daySeconds = 0;
+                var perGame = new Dictionary<long, (long Seconds, int Count, string Name)>();
                 foreach (var s in daySessions)
+                {
                     daySeconds += s.DurationSeconds;
+                    if (perGame.TryGetValue(s.GameId, out var acc))
+                        perGame[s.GameId] = (acc.Seconds + s.DurationSeconds, acc.Count + 1, acc.Name);
+                    else
+                        perGame[s.GameId] = (s.DurationSeconds, 1, s.GameDisplayName);
+                }
+
+                long? topGameId = null;
+                string? topGameName = null;
+                string? topGameIconCachePath = null;
+                string? topGameExePath = null;
+                if (perGame.Count > 0)
+                {
+                    var top = perGame
+                        .OrderByDescending(static kvp => kvp.Value.Seconds)
+                        .ThenByDescending(static kvp => kvp.Value.Count)
+                        .ThenBy(static kvp => kvp.Value.Name, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(static kvp => kvp.Key)
+                        .First();
+
+                    topGameId = top.Key;
+                    if (gameMetaById.TryGetValue(top.Key, out var meta))
+                    {
+                        topGameName = meta.DisplayName;
+                        topGameIconCachePath = meta.IconCachePath;
+                        topGameExePath = meta.ExePath;
+                    }
+                    else
+                    {
+                        topGameName = top.Value.Name;
+                    }
+                }
 
                 days.Add(new CalendarDayCell
                 {
@@ -1092,6 +1205,11 @@ public sealed partial class TactusDb
                     TotalSeconds = daySeconds,
                     SessionCount = daySessions.Count,
                     IntensityLevel = ComputeCalendarIntensityLevel(daySeconds),
+                    TopGameId = topGameId,
+                    TopGameName = topGameName,
+                    TopGameIconCachePath = topGameIconCachePath,
+                    TopGameExePath = topGameExePath,
+                    DistinctGameCount = perGame.Count,
                     Sessions = daySessions
                 });
             }
@@ -1105,6 +1223,7 @@ public sealed partial class TactusDb
                     TotalSeconds = 0,
                     SessionCount = 0,
                     IntensityLevel = 0,
+                    DistinctGameCount = 0,
                     Sessions = []
                 });
             }
@@ -1441,6 +1560,7 @@ public sealed partial class TactusDb
         var monthlyCounts = new int[12];
         var timeOfDaySeconds = new long[4];
         var timeOfDayCounts = new int[4];
+        var timeOfDayGames = CreateTimeOfDayGameMaps();
         var weekdayTotals = new Dictionary<DayOfWeek, (long Seconds, int Count)>(7);
         foreach (var dow in OrderedWeekdays)
             weekdayTotals[dow] = (0, 0);
@@ -1499,6 +1619,7 @@ public sealed partial class TactusDb
                 var todIdx = GetTimeOfDayBucketIndex(startedLocal.Hour);
                 timeOfDaySeconds[todIdx] += duration;
                 timeOfDayCounts[todIdx]++;
+                AccumulateTimeOfDayGame(timeOfDayGames[todIdx], gameId, displayName, iconPath, duration);
 
                 var dow = localDate.DayOfWeek;
                 var wd = weekdayTotals[dow];
@@ -1510,6 +1631,7 @@ public sealed partial class TactusDb
                     {
                         GameId = gameId,
                         GameDisplayName = displayName,
+                        IconPath = iconPath,
                         DurationSeconds = duration,
                         StartedAtLocal = startedLocal
                     };
@@ -1626,7 +1748,7 @@ public sealed partial class TactusDb
         using (var compCmd = conn.CreateCommand())
         {
             compCmd.CommandText = """
-                SELECT Id, DisplayName, CompletedAtUtc, PersonalRating
+                SELECT Id, DisplayName, CompletedAtUtc, PersonalRating, IconCachePath
                 FROM Games
                 WHERE Status = @completed
                   AND CompletedAtUtc IS NOT NULL
@@ -1646,12 +1768,14 @@ public sealed partial class TactusDb
                 var gameId = reader.GetInt64(0);
                 var displayName = reader.GetString(1);
                 int? rating = reader.IsDBNull(3) ? null : (int)reader.GetInt64(3);
+                string? iconPath = reader.IsDBNull(4) ? null : reader.GetString(4);
                 long yearPlaytime = gameTotals.TryGetValue(gameId, out var gt) ? gt.Seconds : 0L;
 
                 completedGames.Add(new AnnualCompletedGame
                 {
                     GameId = gameId,
                     DisplayName = displayName,
+                    IconPath = iconPath,
                     CompletedAtLocal = completedLocal,
                     PersonalRating = rating,
                     YearPlaytimeSeconds = yearPlaytime
@@ -1665,7 +1789,7 @@ public sealed partial class TactusDb
             return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName);
         });
 
-        var timeOfDay = BuildTimeOfDayProfile(timeOfDaySeconds, timeOfDayCounts);
+        var timeOfDay = BuildTimeOfDayProfile(timeOfDaySeconds, timeOfDayCounts, timeOfDayGames);
         var weekendSeconds = weekdayTotals[DayOfWeek.Saturday].Seconds + weekdayTotals[DayOfWeek.Sunday].Seconds;
         var archetypes = ComputePlaystyleArchetypes(
             totalSeconds,
@@ -1842,6 +1966,251 @@ public sealed partial class TactusDb
         }
 
         return list;
+    }
+
+    public HallOfFameReport GetHallOfFame(
+        bool includeHidden = false,
+        int leaderboardLimit = 10,
+        int classicsLimit = 8,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? localTimeZone = null)
+    {
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var includeHiddenParam = includeHidden ? 1L : 0L;
+
+        using var conn = OpenConnection();
+
+        var games = new Dictionary<long, Game>();
+        using (var gameCmd = conn.CreateCommand())
+        {
+            gameCmd.CommandText = """
+                SELECT Id, DisplayName, ExePath, ExeName, TitleRegex, Developer,
+                       ManualOffsetSeconds, Status, TagsCsv, Notes, IconCachePath, IsHidden, CreatedAtUtc,
+                       InstallSizeBytes, InstallSizeUpdatedAtUtc, IsTrackingPaused, MatchMode, CompletedAtUtc, PersonalRating, FirstPlayedOverrideUtc
+                FROM Games
+                WHERE (@includeHidden = 1 OR IsHidden = 0)
+                ORDER BY Id ASC;
+                """;
+            gameCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = gameCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var g = ReadGame(reader);
+                games[g.Id] = g;
+            }
+        }
+
+        var recordedByGame = new Dictionary<long, (long RecordedSeconds, int SessionCount, DateTimeOffset? EarliestUtc, DateTimeOffset? LatestUtc)>();
+        var dailyTotals = new Dictionary<DateOnly, (long Seconds, int Sessions, Dictionary<long, (long Seconds, string Name, string? IconCachePath)> ByGame)>();
+        HallOfFameLongestSession? longestSession = null;
+
+        using (var sessCmd = conn.CreateCommand())
+        {
+            sessCmd.CommandText = """
+                SELECT s.GameId, g.DisplayName, s.StartedAtUtc, s.EndedAtUtc, s.DurationSeconds, s.IsOpen, g.IconCachePath
+                FROM Sessions s
+                INNER JOIN Games g ON g.Id = s.GameId
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+                ORDER BY s.StartedAtUtc ASC, s.Id ASC;
+                """;
+            sessCmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = sessCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var gameId = reader.GetInt64(0);
+                var displayName = reader.GetString(1);
+                var startedUtc = ParseUtc(reader.GetString(2));
+                var endedUtc = ParseUtc(reader.GetString(3));
+                var storedDuration = reader.GetInt64(4);
+                var isOpen = reader.GetInt64(5) != 0;
+                var iconCachePath = reader.IsDBNull(6) ? null : reader.GetString(6);
+
+                var duration = GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen, nowUtc);
+                var effectiveEndedUtc = isOpen && nowUtc > endedUtc ? nowUtc : endedUtc;
+                var startedLocal = TimeZoneInfo.ConvertTime(startedUtc, tz);
+                var localDate = DateOnly.FromDateTime(startedLocal.DateTime);
+
+                if (recordedByGame.TryGetValue(gameId, out var acc))
+                {
+                    var earliest = acc.EarliestUtc.HasValue && acc.EarliestUtc.Value <= startedUtc ? acc.EarliestUtc : startedUtc;
+                    var latest = acc.LatestUtc.HasValue && acc.LatestUtc.Value >= effectiveEndedUtc ? acc.LatestUtc : effectiveEndedUtc;
+                    recordedByGame[gameId] = (acc.RecordedSeconds + duration, acc.SessionCount + 1, earliest, latest);
+                }
+                else
+                {
+                    recordedByGame[gameId] = (duration, 1, startedUtc, effectiveEndedUtc);
+                }
+
+                if (longestSession is null || duration > longestSession.DurationSeconds)
+                {
+                    longestSession = new HallOfFameLongestSession
+                    {
+                        GameId = gameId,
+                        GameDisplayName = displayName,
+                        IconCachePath = iconCachePath,
+                        DurationSeconds = duration,
+                        StartedAtLocal = startedLocal
+                    };
+                }
+
+                if (!dailyTotals.TryGetValue(localDate, out var dayAcc))
+                    dayAcc = (0L, 0, new Dictionary<long, (long Seconds, string Name, string? IconCachePath)>());
+
+                if (dayAcc.ByGame.TryGetValue(gameId, out var gDay))
+                    dayAcc.ByGame[gameId] = (gDay.Seconds + duration, gDay.Name, gDay.IconCachePath ?? iconCachePath);
+                else
+                    dayAcc.ByGame[gameId] = (duration, displayName, iconCachePath);
+
+                dailyTotals[localDate] = (dayAcc.Seconds + duration, dayAcc.Sessions + 1, dayAcc.ByGame);
+            }
+        }
+
+        long totalPlaytime = 0;
+        var rankedCandidates = new List<HallOfFameLeaderboardEntry>(games.Count);
+        foreach (var game in games.Values)
+        {
+            recordedByGame.TryGetValue(game.Id, out var rec);
+            var total = rec.RecordedSeconds + game.ManualOffsetSeconds;
+            totalPlaytime += total;
+
+            if (total <= 0)
+                continue;
+
+            rankedCandidates.Add(new HallOfFameLeaderboardEntry
+            {
+                GameId = game.Id,
+                DisplayName = game.DisplayName,
+                Developer = game.Developer,
+                IconCachePath = game.IconCachePath,
+                ExePath = game.ExePath,
+                RecordedSeconds = rec.RecordedSeconds,
+                ManualOffsetSeconds = game.ManualOffsetSeconds,
+                SessionCount = rec.SessionCount,
+                Status = game.Status,
+                PersonalRating = game.PersonalRating,
+                FirstPlayedUtc = game.FirstPlayedOverrideUtc ?? rec.EarliestUtc,
+                IsFirstPlayedOverridden = game.FirstPlayedOverrideUtc.HasValue,
+                LastPlayedUtc = rec.LatestUtc
+            });
+        }
+
+        var orderedLeaderboard = rankedCandidates
+            .OrderByDescending(static e => e.TotalSeconds)
+            .ThenByDescending(static e => e.RecordedSeconds)
+            .ThenBy(static e => e.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Take(Math.Max(1, leaderboardLimit))
+            .Select(static (e, idx) => e with { Rank = idx + 1 })
+            .ToList();
+
+        HallOfFameMostActiveDay? mostActiveDay = null;
+        if (dailyTotals.Count > 0)
+        {
+            var bestDay = dailyTotals
+                .OrderByDescending(static kvp => kvp.Value.Seconds)
+                .ThenByDescending(static kvp => kvp.Value.Sessions)
+                .ThenByDescending(static kvp => kvp.Key)
+                .First();
+
+            if (bestDay.Value.Seconds > 0)
+            {
+                var topDayGame = bestDay.Value.ByGame
+                    .OrderByDescending(static kvp => kvp.Value.Seconds)
+                    .ThenBy(static kvp => kvp.Value.Name, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(static kvp => kvp.Key)
+                    .FirstOrDefault();
+
+                mostActiveDay = new HallOfFameMostActiveDay
+                {
+                    DateLocal = bestDay.Key,
+                    TotalSeconds = bestDay.Value.Seconds,
+                    SessionCount = bestDay.Value.Sessions,
+                    TopGameId = topDayGame.Key > 0 ? topDayGame.Key : null,
+                    TopGameName = topDayGame.Key > 0 ? topDayGame.Value.Name : null,
+                    TopGameIconCachePath = topDayGame.Key > 0 ? topDayGame.Value.IconCachePath : null
+                };
+            }
+        }
+
+        HallOfFameLongestStreak? longestStreak = null;
+        var activeDates = dailyTotals
+            .Where(static kvp => kvp.Value.Seconds > 0 || kvp.Value.Sessions > 0)
+            .Select(static kvp => kvp.Key)
+            .OrderBy(static d => d)
+            .ToList();
+        if (activeDates.Count > 0)
+        {
+            int bestLen = 1;
+            DateOnly bestStart = activeDates[0];
+            DateOnly bestEnd = activeDates[0];
+
+            int curLen = 1;
+            DateOnly curStart = activeDates[0];
+            for (int i = 1; i < activeDates.Count; i++)
+            {
+                if (activeDates[i].DayNumber == activeDates[i - 1].DayNumber + 1)
+                {
+                    curLen++;
+                }
+                else
+                {
+                    curLen = 1;
+                    curStart = activeDates[i];
+                }
+
+                if (curLen > bestLen || (curLen == bestLen && activeDates[i] > bestEnd))
+                {
+                    bestLen = curLen;
+                    bestStart = curStart;
+                    bestEnd = activeDates[i];
+                }
+            }
+
+            longestStreak = new HallOfFameLongestStreak
+            {
+                Days = bestLen,
+                StartDateLocal = bestStart,
+                EndDateLocal = bestEnd
+            };
+        }
+
+        var classics = games.Values
+            .Where(static g => g.PersonalRating.HasValue || g.Status == GameStatus.Completed)
+            .Select(g =>
+            {
+                recordedByGame.TryGetValue(g.Id, out var rec);
+                return new HallOfFameClassicEntry
+                {
+                    GameId = g.Id,
+                    DisplayName = g.DisplayName,
+                    Developer = g.Developer,
+                    IconCachePath = g.IconCachePath,
+                    Status = g.Status,
+                    PersonalRating = g.PersonalRating,
+                    TotalSeconds = rec.RecordedSeconds + g.ManualOffsetSeconds,
+                    CompletedAtLocal = g.CompletedAtUtc.HasValue ? TimeZoneInfo.ConvertTime(g.CompletedAtUtc.Value, tz) : null
+                };
+            })
+            .OrderByDescending(static c => c.PersonalRating ?? -1)
+            .ThenByDescending(static c => c.Status == GameStatus.Completed ? 1 : 0)
+            .ThenByDescending(static c => c.TotalSeconds)
+            .ThenBy(static c => c.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Take(Math.Max(1, classicsLimit))
+            .ToList();
+
+        return new HallOfFameReport
+        {
+            IncludeHidden = includeHidden,
+            TotalGames = games.Count,
+            TotalPlaytimeSeconds = totalPlaytime,
+            Leaderboard = orderedLeaderboard,
+            LongestSession = longestSession,
+            MostActiveDay = mostActiveDay,
+            LongestStreak = longestStreak,
+            TopRatedClassics = classics
+        };
     }
 
 }

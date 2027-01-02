@@ -7,12 +7,15 @@ namespace Tactus.Core;
 
 public sealed partial class TactusDb : IDisposable
 {
-    public const int CurrentSchemaVersion = 8;
+    public const int CurrentSchemaVersion = 9;
     public const string GlobalTrackingPausedSettingKey = "GlobalTrackingPaused";
     public const string ShowTrackingOverlaySettingKey = "ShowTrackingOverlay";
     public const string ShowSessionEndOverlaySettingKey = "ShowSessionEndOverlay";
     public const string OverlayCornerSettingKey = "OverlayCorner";
+    public const string OverlayDurationSecondsSettingKey = "OverlayDurationSeconds";
+    public const string HallOfFameIncludeHiddenSettingKey = "HallOfFameIncludeHidden";
     public const string WatchedFoldersSettingKey = "watched_folders";
+    public const string ScreenshotFoldersSettingKey = "screenshot_folders";
     public const string AutoBackupConfigSettingKey = "auto_backup_config";
     public const long MaxManualSessionDurationSeconds = 86400;
     public const int MaxSessionNoteLength = 240;
@@ -68,6 +71,13 @@ public sealed partial class TactusDb : IDisposable
             walCmd.CommandText = "PRAGMA journal_mode=WAL;";
             walCmd.ExecuteNonQuery();
         }
+
+        var preCheckVersion = GetSchemaVersion(conn, null);
+        if (preCheckVersion > CurrentSchemaVersion)
+            throw new InvalidOperationException($"Unsupported schema version {preCheckVersion}.");
+
+        if (preCheckVersion > 0 && preCheckVersion < 9)
+            CreatePreMigrationBackup(conn, "pre-v9");
 
         using var tx = conn.BeginTransaction(deferred: false);
 
@@ -289,7 +299,116 @@ public sealed partial class TactusDb : IDisposable
             bumpCmd.ExecuteNonQuery();
         }
 
+        if (version < 9)
+        {
+            var gameCols = GetTableColumnNames(conn, tx, "Games");
+            if (!gameCols.Contains("FirstPlayedOverrideUtc"))
+            {
+                using var alterFirstPlayed = conn.CreateCommand();
+                alterFirstPlayed.Transaction = tx;
+                alterFirstPlayed.CommandText = "ALTER TABLE Games ADD COLUMN FirstPlayedOverrideUtc TEXT NULL;";
+                alterFirstPlayed.ExecuteNonQuery();
+            }
+
+            using var v9Cmd = conn.CreateCommand();
+            v9Cmd.Transaction = tx;
+            v9Cmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS ScreenshotCache (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    FilePath TEXT UNIQUE NOT NULL,
+                    RootFolder TEXT NOT NULL,
+                    FileSizeBytes INTEGER NOT NULL,
+                    LastWriteUtc TEXT NOT NULL,
+                    CapturedUtc TEXT NOT NULL,
+                    MatchedGameId INTEGER NULL REFERENCES Games(Id) ON DELETE SET NULL,
+                    MatchedSessionId INTEGER NULL REFERENCES Sessions(Id) ON DELETE SET NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS IX_ScreenshotCache_CapturedUtc
+                ON ScreenshotCache(CapturedUtc);
+
+                CREATE INDEX IF NOT EXISTS IX_ScreenshotCache_MatchedSessionId
+                ON ScreenshotCache(MatchedSessionId);
+
+                CREATE TABLE IF NOT EXISTS TierLists (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Name TEXT NOT NULL,
+                    CreatedAtUtc TEXT NOT NULL,
+                    UpdatedAtUtc TEXT NOT NULL,
+                    TiersMetadataJson TEXT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS TierListEntries (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    TierListId INTEGER NOT NULL REFERENCES TierLists(Id) ON DELETE CASCADE,
+                    GameId INTEGER NOT NULL REFERENCES Games(Id) ON DELETE CASCADE,
+                    TierKey TEXT NOT NULL,
+                    SortOrder INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE INDEX IF NOT EXISTS IX_TierListEntries_TierListId
+                ON TierListEntries(TierListId);
+
+                PRAGMA user_version = 9;
+                """;
+            v9Cmd.ExecuteNonQuery();
+        }
+
         tx.Commit();
+    }
+
+    private void CreatePreMigrationBackup(SqliteConnection sourceConn, string label)
+    {
+        var dbDir = Path.GetDirectoryName(DatabasePath);
+        if (string.IsNullOrEmpty(dbDir))
+            throw new InvalidOperationException("Cannot determine database directory for pre-migration backup.");
+
+        var backupsDir = Path.Combine(dbDir, DataPaths.BackupsFolderName);
+        Directory.CreateDirectory(backupsDir);
+
+        var stamp = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var backupPath = Path.Combine(backupsDir, $"tactus-{label}-{stamp}.db");
+        if (File.Exists(backupPath))
+            backupPath = Path.Combine(backupsDir, $"tactus-{label}-{stamp}-{Guid.NewGuid().ToString("N")[..6]}.db");
+
+        var tempBackupPath = $"{backupPath}.{Guid.NewGuid():N}.tmp";
+
+        try
+        {
+            using (var checkpointCmd = sourceConn.CreateCommand())
+            {
+                checkpointCmd.CommandText = "PRAGMA wal_checkpoint(PASSIVE);";
+                checkpointCmd.ExecuteNonQuery();
+            }
+
+            var destConnStr = new SqliteConnectionStringBuilder
+            {
+                DataSource = tempBackupPath,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                Pooling = false
+            }.ToString();
+
+            using (var destConn = new SqliteConnection(destConnStr))
+            {
+                destConn.Open();
+                sourceConn.BackupDatabase(destConn);
+            }
+
+            File.Move(tempBackupPath, backupPath);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempBackupPath))
+                    File.Delete(tempBackupPath);
+            }
+            catch
+            {
+            }
+
+            throw;
+        }
     }
 
     public string? GetSetting(string key)
@@ -353,6 +472,102 @@ public sealed partial class TactusDb : IDisposable
     {
         using var conn = OpenConnection();
         SetOverlayCorner(conn, null, corner, updatedAtUtc);
+    }
+
+    public int GetOverlayDurationSeconds()
+    {
+        using var conn = OpenConnection();
+        return GetOverlayDurationSeconds(conn, null);
+    }
+
+    public void SetOverlayDurationSeconds(int seconds, DateTimeOffset? updatedAtUtc = null)
+    {
+        using var conn = OpenConnection();
+        SetOverlayDurationSeconds(conn, null, seconds, updatedAtUtc);
+    }
+
+    public bool GetHallOfFameIncludeHidden()
+    {
+        using var conn = OpenConnection();
+        return GetHallOfFameIncludeHidden(conn, null);
+    }
+
+    public void SetHallOfFameIncludeHidden(bool includeHidden, DateTimeOffset? updatedAtUtc = null)
+    {
+        using var conn = OpenConnection();
+        SetHallOfFameIncludeHidden(conn, null, includeHidden, updatedAtUtc);
+    }
+
+    public IReadOnlyList<string> GetScreenshotFolders()
+    {
+        using var conn = OpenConnection();
+        return GetFolderListSetting(conn, null, ScreenshotFoldersSettingKey);
+    }
+
+    public void SetScreenshotFolders(IEnumerable<string> folders, DateTimeOffset? updatedAtUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(folders);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var normalized = new List<string>();
+        foreach (var entry in folders)
+        {
+            var norm = NormalizeWatchedFolderPath(entry);
+            if (norm is not null && seen.Add(norm))
+                normalized.Add(norm);
+        }
+
+        var json = JsonSerializer.Serialize(normalized, TactusJsonContext.Default.ListString);
+        using var conn = OpenConnection();
+        SetSetting(conn, null, ScreenshotFoldersSettingKey, json, updatedAtUtc);
+    }
+
+    public bool AddScreenshotFolder(string folderPath, DateTimeOffset? updatedAtUtc = null)
+    {
+        var normalized = NormalizeWatchedFolderPath(folderPath);
+        if (normalized is null)
+            throw new ArgumentException("Folder path cannot be empty.", nameof(folderPath));
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        var folders = GetFolderListSetting(conn, tx, ScreenshotFoldersSettingKey);
+        foreach (var existing in folders)
+        {
+            if (string.Equals(existing, normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                tx.Commit();
+                return false;
+            }
+        }
+
+        folders.Add(normalized);
+        var json = JsonSerializer.Serialize(folders, TactusJsonContext.Default.ListString);
+        SetSetting(conn, tx, ScreenshotFoldersSettingKey, json, updatedAtUtc);
+        tx.Commit();
+        return true;
+    }
+
+    public bool RemoveScreenshotFolder(string folderPath, DateTimeOffset? updatedAtUtc = null)
+    {
+        var normalized = NormalizeWatchedFolderPath(folderPath);
+        if (normalized is null)
+            return false;
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction(deferred: false);
+
+        var folders = GetFolderListSetting(conn, tx, ScreenshotFoldersSettingKey);
+        var removed = folders.RemoveAll(f => string.Equals(f, normalized, StringComparison.OrdinalIgnoreCase));
+        if (removed == 0)
+        {
+            tx.Commit();
+            return false;
+        }
+
+        var json = JsonSerializer.Serialize(folders, TactusJsonContext.Default.ListString);
+        SetSetting(conn, tx, ScreenshotFoldersSettingKey, json, updatedAtUtc);
+        tx.Commit();
+        return true;
     }
 
     public IReadOnlyList<string> GetWatchedFolders()
@@ -458,9 +673,12 @@ public sealed partial class TactusDb : IDisposable
         return true;
     }
 
-    internal static List<string> GetWatchedFolders(SqliteConnection conn, SqliteTransaction? tx)
+    internal static List<string> GetWatchedFolders(SqliteConnection conn, SqliteTransaction? tx) =>
+        GetFolderListSetting(conn, tx, WatchedFoldersSettingKey);
+
+    internal static List<string> GetFolderListSetting(SqliteConnection conn, SqliteTransaction? tx, string settingKey)
     {
-        var raw = GetSetting(conn, tx, WatchedFoldersSettingKey);
+        var raw = GetSetting(conn, tx, settingKey);
         if (string.IsNullOrWhiteSpace(raw))
             return [];
 
@@ -560,6 +778,18 @@ public sealed partial class TactusDb : IDisposable
 
     internal static void SetOverlayCorner(SqliteConnection conn, SqliteTransaction? tx, OverlayCorner corner, DateTimeOffset? updatedAtUtc = null) =>
         SetSetting(conn, tx, OverlayCornerSettingKey, OverlayCornerHelper.ToStorageString(corner), updatedAtUtc);
+
+    internal static int GetOverlayDurationSeconds(SqliteConnection conn, SqliteTransaction? tx) =>
+        OverlayCornerHelper.ParseDurationSeconds(GetSetting(conn, tx, OverlayDurationSecondsSettingKey));
+
+    internal static void SetOverlayDurationSeconds(SqliteConnection conn, SqliteTransaction? tx, int seconds, DateTimeOffset? updatedAtUtc = null) =>
+        SetSetting(conn, tx, OverlayDurationSecondsSettingKey, OverlayCornerHelper.NormalizeDurationSeconds(seconds).ToString(CultureInfo.InvariantCulture), updatedAtUtc);
+
+    internal static bool GetHallOfFameIncludeHidden(SqliteConnection conn, SqliteTransaction? tx) =>
+        string.Equals(GetSetting(conn, tx, HallOfFameIncludeHiddenSettingKey), "1", StringComparison.Ordinal);
+
+    internal static void SetHallOfFameIncludeHidden(SqliteConnection conn, SqliteTransaction? tx, bool includeHidden, DateTimeOffset? updatedAtUtc = null) =>
+        SetSetting(conn, tx, HallOfFameIncludeHiddenSettingKey, includeHidden ? "1" : "0", updatedAtUtc);
 
     private static HashSet<string> GetTableColumnNames(SqliteConnection conn, SqliteTransaction tx, string tableName)
     {

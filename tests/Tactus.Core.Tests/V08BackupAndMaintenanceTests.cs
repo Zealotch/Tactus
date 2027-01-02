@@ -20,7 +20,7 @@ public sealed class V08BackupAndMaintenanceTests
     public void AutoBackupConfig_RoundTripsInAppSettings_WithoutChangingSchemaVersion()
     {
         using var scope = new TempDbScope();
-        Assert.Equal(8, scope.Db.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, scope.Db.GetSchemaVersion());
 
         var lastUtc = new DateTimeOffset(2026, 12, 20, 14, 30, 0, TimeSpan.Zero);
         var cfg = new AutoBackupConfig
@@ -42,7 +42,7 @@ public sealed class V08BackupAndMaintenanceTests
         Assert.Equal(@"D:\Backups\Tactus", loaded.DestinationFolder);
         Assert.Equal(lastUtc, loaded.LastBackupUtc);
         Assert.Null(loaded.LastError);
-        Assert.Equal(8, scope.Db.GetSchemaVersion());
+        Assert.Equal(TactusDb.CurrentSchemaVersion, scope.Db.GetSchemaVersion());
     }
 
     [Fact]

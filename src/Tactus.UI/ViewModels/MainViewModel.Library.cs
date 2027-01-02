@@ -229,6 +229,257 @@ public sealed partial class MainViewModel
     }
 
 
+    private void RefreshSidebarListKeepingCurrentDossier()
+    {
+        var criteria = new LibraryFilterCriteria(
+            SearchQuery: SearchQuery,
+            StatusFilter: _selectedStatusFilter.Value,
+            TagFilter: _selectedTagFilter.Value,
+            IncludeHidden: ShowHidden);
+
+        var filtered = _allGames.Where(g => LibraryFilter.Matches(
+            g.DisplayName,
+            g.Developer,
+            g.TagsCsv,
+            g.Game.Status,
+            g.IsHidden,
+            criteria,
+            g.ExeName));
+
+        filtered = SelectedSort switch
+        {
+            GameSortOption.MostPlayed => filtered
+                .OrderByDescending(g => g.TotalSeconds)
+                .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase),
+            GameSortOption.NameAsc => filtered
+                .OrderBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase),
+            _ => filtered
+                .OrderByDescending(g => g.IsCurrentlyPlaying)
+                .ThenByDescending(g => g.LastPlayedUtc.HasValue)
+                .ThenByDescending(g => g.LastPlayedUtc ?? DateTimeOffset.MinValue)
+                .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
+        };
+
+        var ordered = filtered.ToList();
+        _preserveSelectionDuringListRefresh = true;
+        try
+        {
+            FilteredGames.Clear();
+            foreach (var item in ordered)
+                FilteredGames.Add(item);
+        }
+        finally
+        {
+            _preserveSelectionDuringListRefresh = false;
+        }
+
+        OnPropertyChanged(nameof(HasFilteredGames));
+        OnPropertyChanged(nameof(HasNoFilterMatches));
+        OnPropertyChanged(nameof(LibrarySummaryText));
+    }
+
+    public async Task SetGameStatusFromContextMenuAsync(long gameId, GameStatus status)
+    {
+        var item = _allGames.FirstOrDefault(g => g.Id == gameId);
+        if (item is null)
+            return;
+
+        var current = item.Game;
+        if (current.Status == status)
+            return;
+
+        var completedAt = status == GameStatus.Completed
+            ? (current.CompletedAtUtc ?? DateTimeOffset.UtcNow)
+            : (DateTimeOffset?)null;
+        var updated = current with { Status = status, CompletedAtUtc = completedAt };
+
+        try
+        {
+            await Task.Run(() => _db.UpdateGame(updated));
+            if (_isDisposed)
+                return;
+
+            var refreshed = await Task.Run(() => _db.GetGameById(gameId)) ?? updated;
+            item.UpdateGame(refreshed);
+            _daemonBridge.SignalConfigReload();
+
+            if (SelectedGameItem?.Id == gameId)
+            {
+                _isLoadingDetail = true;
+                try
+                {
+                    EditStatus = refreshed.Status;
+                    UpdateCompletedAtBadge(refreshed);
+                }
+                finally
+                {
+                    _isLoadingDetail = false;
+                }
+                NotifyDossierAutoSaved();
+            }
+
+            RefreshSidebarListKeepingCurrentDossier();
+            if (IsOverviewSelected && IsOverviewHallOfFameTab)
+                _ = LoadHallOfFameAsync();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update status: {ex.Message}";
+        }
+    }
+
+    public async Task ToggleGameTrackingPausedFromContextMenuAsync(long gameId)
+    {
+        var item = _allGames.FirstOrDefault(g => g.Id == gameId);
+        if (item is null)
+            return;
+
+        var nextPaused = !item.IsTrackingPaused;
+        try
+        {
+            await Task.Run(() => _db.SetGameTrackingPaused(gameId, nextPaused));
+            if (_isDisposed)
+                return;
+
+            var updated = item.Game with { IsTrackingPaused = nextPaused };
+            item.UpdateGame(updated);
+            _daemonBridge.SignalConfigReload();
+
+            if (SelectedGameItem?.Id == gameId)
+            {
+                IsSelectedTrackingPaused = nextPaused;
+                NotifyDossierAutoSaved();
+            }
+
+            StatusMessage = nextPaused
+                ? $"Tracking paused for {item.DisplayName}."
+                : $"Tracking resumed for {item.DisplayName}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update tracking state: {ex.Message}";
+        }
+    }
+
+    public async Task ToggleGameHiddenFromContextMenuAsync(long gameId)
+    {
+        var item = _allGames.FirstOrDefault(g => g.Id == gameId);
+        if (item is null)
+            return;
+
+        var nextHidden = !item.IsHidden;
+        var updated = item.Game with { IsHidden = nextHidden };
+
+        try
+        {
+            await Task.Run(() => _db.UpdateGame(updated));
+            if (_isDisposed)
+                return;
+
+            item.UpdateGame(updated);
+            _daemonBridge.SignalConfigReload();
+
+            bool isCurrentlyOpen = !IsOverviewSelected && SelectedGameItem?.Id == gameId;
+            if (PlaytimeOffsetCalculator.ShouldNavigateToOverviewAfterHide(
+                isCurrentlyOpenInDossier: isCurrentlyOpen,
+                isNowHidden: nextHidden,
+                showHiddenChecked: ShowHidden,
+                triggeredFromSidebarContextMenu: true))
+            {
+                SelectOverview();
+                RefreshSidebarListKeepingCurrentDossier();
+            }
+            else
+            {
+                if (SelectedGameItem?.Id == gameId)
+                {
+                    _isLoadingDetail = true;
+                    try
+                    {
+                        EditIsHidden = nextHidden;
+                    }
+                    finally
+                    {
+                        _isLoadingDetail = false;
+                    }
+                    NotifyDossierAutoSaved();
+                }
+
+                RefreshSidebarListKeepingCurrentDossier();
+            }
+
+            if (IsOverviewSelected)
+            {
+                _ = LoadOverviewAsync();
+                if (IsOverviewHallOfFameTab)
+                    _ = LoadHallOfFameAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update hidden state: {ex.Message}";
+        }
+    }
+
+    public void OpenInstallFolderForGame(long gameId)
+    {
+        var item = _allGames.FirstOrDefault(g => g.Id == gameId);
+        var path = item?.Game.ExePath;
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        var folder = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            StatusMessage = "Install folder not found on disk.";
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not open folder: {ex.Message}";
+        }
+    }
+
+    public async Task DeleteGameByIdAsync(long gameId)
+    {
+        var item = _allGames.FirstOrDefault(g => g.Id == gameId);
+        if (item is null)
+            return;
+
+        var target = item.Game;
+        var keepSelectedId = SelectedGameItem is not null && SelectedGameItem.Id != gameId
+            ? SelectedGameItem.Id
+            : (long?)null;
+
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() =>
+            {
+                _db.DeleteGame(target.Id);
+                _iconCacheService.TryDeleteIcon(target.IconCachePath);
+                _iconCacheService.DeleteCustomGameIcon(target.Id);
+            });
+
+            _daemonBridge.SignalConfigReload();
+            StatusMessage = $"Deleted '{target.DisplayName}'.";
+            await RefreshAsync(keepSelectedId);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Delete failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     public void ClearAllFilters()
     {
         var hadAny = HasAnyActiveFilter;

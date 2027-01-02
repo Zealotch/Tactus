@@ -32,7 +32,8 @@ public partial class DiagnosticsDialog : Window
         var overlaySummary = OverlayTextFormatter.FormatDiagnosticsSummary(
             _db.IsTrackingOverlayEnabled(),
             _db.IsSessionEndOverlayEnabled(),
-            _db.GetOverlayCorner());
+            _db.GetOverlayCorner(),
+            _db.GetOverlayDurationSeconds());
         var runtime = _daemonBridge.GetDaemonRuntimeInfo();
         var autoBackupConfig = _db.GetAutoBackupConfig();
         var autoBackupDir = AutoBackupService.ResolveDestinationFolder(autoBackupConfig, runtime.DataDirectory);

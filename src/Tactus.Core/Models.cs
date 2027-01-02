@@ -155,6 +155,7 @@ public sealed record Game
     public DateTimeOffset? InstallSizeUpdatedAtUtc { get; init; }
     public DateTimeOffset? CompletedAtUtc { get; init; }
     public int? PersonalRating { get; init; }
+    public DateTimeOffset? FirstPlayedOverrideUtc { get; init; }
 }
 
 public sealed record Session
@@ -182,6 +183,8 @@ public sealed record GameDetailStats
 {
     public long RecordedSeconds { get; init; }
     public DateTimeOffset? FirstPlayedUtc { get; init; }
+    public DateTimeOffset? EarliestSessionUtc { get; init; }
+    public bool IsFirstPlayedOverridden { get; init; }
     public DateTimeOffset? LastPlayedUtc { get; init; }
     public int SessionCount { get; init; }
     public long AverageSessionSeconds { get; init; }
@@ -341,14 +344,27 @@ public sealed record PeriodRecap
     public IReadOnlyList<TopGameEntry> TopGames { get; init; } = [];
 }
 
+public sealed record TimeOfDayBucketGame
+{
+    public long GameId { get; init; }
+    public required string DisplayName { get; init; }
+    public string? IconCachePath { get; init; }
+    public long DurationSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public double SharePercent { get; init; }
+    public double BarRatio { get; init; }
+}
+
 public sealed record TimeOfDayBucket
 {
     public required string Label { get; init; }
     public required string RangeText { get; init; }
     public long TotalSeconds { get; init; }
     public int SessionCount { get; init; }
+    public long AverageSessionSeconds => SessionCount > 0 ? TotalSeconds / SessionCount : 0;
     public double SharePercent { get; init; }
     public double BarRatio { get; init; }
+    public IReadOnlyList<TimeOfDayBucketGame> TopGames { get; init; } = [];
 }
 
 public sealed record TimeOfDayProfile
@@ -392,6 +408,11 @@ public sealed record CalendarDayCell
     public long TotalSeconds { get; init; }
     public int SessionCount { get; init; }
     public int IntensityLevel { get; init; }
+    public long? TopGameId { get; init; }
+    public string? TopGameName { get; init; }
+    public string? TopGameIconCachePath { get; init; }
+    public string? TopGameExePath { get; init; }
+    public int DistinctGameCount { get; init; }
     public IReadOnlyList<CalendarDaySessionEntry> Sessions { get; init; } = [];
 }
 
@@ -468,6 +489,7 @@ public sealed record AnnualLongestSession
 {
     public long GameId { get; init; }
     public required string GameDisplayName { get; init; }
+    public string? IconPath { get; init; }
     public long DurationSeconds { get; init; }
     public DateTimeOffset StartedAtLocal { get; init; }
 }
@@ -498,6 +520,7 @@ public sealed record AnnualCompletedGame
 {
     public long GameId { get; init; }
     public required string DisplayName { get; init; }
+    public string? IconPath { get; init; }
     public DateTimeOffset CompletedAtLocal { get; init; }
     public int? PersonalRating { get; init; }
     public long YearPlaytimeSeconds { get; init; }
@@ -520,4 +543,73 @@ public sealed record AnnualRecapReport
     public TimeOfDayProfile TimeOfDay { get; init; } = TimeOfDayProfile.Empty;
     public IReadOnlyList<PlaystyleArchetype> Archetypes { get; init; } = [];
     public AnnualYoYComparison? YearOverYear { get; init; }
+}
+
+public sealed record HallOfFameLeaderboardEntry
+{
+    public int Rank { get; init; }
+    public long GameId { get; init; }
+    public required string DisplayName { get; init; }
+    public string? Developer { get; init; }
+    public string? IconCachePath { get; init; }
+    public string? ExePath { get; init; }
+    public long RecordedSeconds { get; init; }
+    public long ManualOffsetSeconds { get; init; }
+    public long TotalSeconds => RecordedSeconds + ManualOffsetSeconds;
+    public int SessionCount { get; init; }
+    public GameStatus Status { get; init; }
+    public int? PersonalRating { get; init; }
+    public DateTimeOffset? FirstPlayedUtc { get; init; }
+    public bool IsFirstPlayedOverridden { get; init; }
+    public DateTimeOffset? LastPlayedUtc { get; init; }
+}
+
+public sealed record HallOfFameLongestSession
+{
+    public long GameId { get; init; }
+    public required string GameDisplayName { get; init; }
+    public string? IconCachePath { get; init; }
+    public long DurationSeconds { get; init; }
+    public DateTimeOffset StartedAtLocal { get; init; }
+}
+
+public sealed record HallOfFameMostActiveDay
+{
+    public DateOnly DateLocal { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public long? TopGameId { get; init; }
+    public string? TopGameName { get; init; }
+    public string? TopGameIconCachePath { get; init; }
+}
+
+public sealed record HallOfFameLongestStreak
+{
+    public int Days { get; init; }
+    public DateOnly StartDateLocal { get; init; }
+    public DateOnly EndDateLocal { get; init; }
+}
+
+public sealed record HallOfFameClassicEntry
+{
+    public long GameId { get; init; }
+    public required string DisplayName { get; init; }
+    public string? Developer { get; init; }
+    public string? IconCachePath { get; init; }
+    public GameStatus Status { get; init; }
+    public int? PersonalRating { get; init; }
+    public long TotalSeconds { get; init; }
+    public DateTimeOffset? CompletedAtLocal { get; init; }
+}
+
+public sealed record HallOfFameReport
+{
+    public bool IncludeHidden { get; init; }
+    public int TotalGames { get; init; }
+    public long TotalPlaytimeSeconds { get; init; }
+    public IReadOnlyList<HallOfFameLeaderboardEntry> Leaderboard { get; init; } = [];
+    public HallOfFameLongestSession? LongestSession { get; init; }
+    public HallOfFameMostActiveDay? MostActiveDay { get; init; }
+    public HallOfFameLongestStreak? LongestStreak { get; init; }
+    public IReadOnlyList<HallOfFameClassicEntry> TopRatedClassics { get; init; } = [];
 }

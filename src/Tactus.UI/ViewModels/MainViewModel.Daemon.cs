@@ -82,18 +82,43 @@ public sealed partial class MainViewModel
         {
             if (SetProperty(ref _overlayCorner, value))
             {
-                OnPropertyChanged(nameof(IsOverlayCornerTopRight));
                 OnPropertyChanged(nameof(IsOverlayCornerTopLeft));
-                OnPropertyChanged(nameof(IsOverlayCornerBottomRight));
+                OnPropertyChanged(nameof(IsOverlayCornerTopCenter));
+                OnPropertyChanged(nameof(IsOverlayCornerTopRight));
                 OnPropertyChanged(nameof(IsOverlayCornerBottomLeft));
+                OnPropertyChanged(nameof(IsOverlayCornerBottomCenter));
+                OnPropertyChanged(nameof(IsOverlayCornerBottomRight));
             }
         }
     }
 
-    public bool IsOverlayCornerTopRight => OverlayCorner == OverlayCorner.TopRight;
     public bool IsOverlayCornerTopLeft => OverlayCorner == OverlayCorner.TopLeft;
-    public bool IsOverlayCornerBottomRight => OverlayCorner == OverlayCorner.BottomRight;
+    public bool IsOverlayCornerTopCenter => OverlayCorner == OverlayCorner.TopCenter;
+    public bool IsOverlayCornerTopRight => OverlayCorner == OverlayCorner.TopRight;
     public bool IsOverlayCornerBottomLeft => OverlayCorner == OverlayCorner.BottomLeft;
+    public bool IsOverlayCornerBottomCenter => OverlayCorner == OverlayCorner.BottomCenter;
+    public bool IsOverlayCornerBottomRight => OverlayCorner == OverlayCorner.BottomRight;
+
+    public int OverlayDurationSeconds
+    {
+        get => _overlayDurationSeconds;
+        private set
+        {
+            var normalized = OverlayCornerHelper.NormalizeDurationSeconds(value);
+            if (SetProperty(ref _overlayDurationSeconds, normalized))
+            {
+                OnPropertyChanged(nameof(IsOverlayDuration3s));
+                OnPropertyChanged(nameof(IsOverlayDuration5s));
+                OnPropertyChanged(nameof(IsOverlayDuration8s));
+            }
+        }
+    }
+
+    public bool IsOverlayDuration3s => OverlayDurationSeconds == 3;
+    public bool IsOverlayDuration5s => OverlayDurationSeconds == 5;
+    public bool IsOverlayDuration8s => OverlayDurationSeconds == 8;
+
+    private void NotifySettingsAutoSaved() => SettingsAutoSaved?.Invoke(this, EventArgs.Empty);
 
     public bool HasWatchedFolders => WatchedFolders.Count > 0;
 
@@ -131,6 +156,8 @@ public sealed partial class MainViewModel
         {
             var added = await Task.Run(() => _db.AddWatchedFolder(folderPath));
             RefreshWatchedFolders();
+            if (added)
+                NotifySettingsAutoSaved();
             StatusMessage = added ? "Watched folder added." : "Folder is already watched.";
         }
         catch (Exception ex)
@@ -149,7 +176,10 @@ public sealed partial class MainViewModel
             var removed = await Task.Run(() => _db.RemoveWatchedFolder(folderPath));
             RefreshWatchedFolders();
             if (removed)
+            {
+                NotifySettingsAutoSaved();
                 StatusMessage = "Watched folder removed.";
+            }
         }
         catch (Exception ex)
         {
@@ -298,6 +328,7 @@ public sealed partial class MainViewModel
             await Task.Run(() => _db.SetAutoBackupConfig(updated));
             ApplyAutoBackupConfigToUi(TactusDb.NormalizeAutoBackupConfig(updated));
             _daemonBridge.SignalConfigReload();
+            NotifySettingsAutoSaved();
         }
         catch (Exception ex)
         {
@@ -319,6 +350,7 @@ public sealed partial class MainViewModel
             await Task.Run(() => _db.SetAutoBackupConfig(updated));
             ApplyAutoBackupConfigToUi(TactusDb.NormalizeAutoBackupConfig(updated));
             _daemonBridge.SignalConfigReload();
+            NotifySettingsAutoSaved();
             StatusMessage = normalizedDest is null
                 ? "Auto-backup folder reset to default."
                 : "Auto-backup destination updated.";
@@ -393,6 +425,7 @@ public sealed partial class MainViewModel
             IsTrackingOverlayEnabled = _db.IsTrackingOverlayEnabled();
             IsSessionEndOverlayEnabled = _db.IsSessionEndOverlayEnabled();
             OverlayCorner = _db.GetOverlayCorner();
+            OverlayDurationSeconds = _db.GetOverlayDurationSeconds();
             RefreshWatchedFolders();
             RefreshAutoBackupConfig();
         }
@@ -409,10 +442,7 @@ public sealed partial class MainViewModel
             await Task.Run(() => _db.SetTrackingOverlayEnabled(nextEnabled));
             IsTrackingOverlayEnabled = nextEnabled;
             _daemonBridge.SignalConfigReload();
-
-            var message = nextEnabled ? "Start notification enabled." : "Start notification disabled.";
-            StatusMessage = message;
-            ShowToast(message);
+            NotifySettingsAutoSaved();
         }
         catch (Exception ex)
         {
@@ -428,10 +458,7 @@ public sealed partial class MainViewModel
             await Task.Run(() => _db.SetSessionEndOverlayEnabled(nextEnabled));
             IsSessionEndOverlayEnabled = nextEnabled;
             _daemonBridge.SignalConfigReload();
-
-            var message = nextEnabled ? "End summary enabled." : "End summary disabled.";
-            StatusMessage = message;
-            ShowToast(message);
+            NotifySettingsAutoSaved();
         }
         catch (Exception ex)
         {
@@ -454,14 +481,39 @@ public sealed partial class MainViewModel
             await Task.Run(() => _db.SetOverlayCorner(corner));
             OverlayCorner = corner;
             _daemonBridge.SignalConfigReload();
-
-            var message = $"Overlay position: {OverlayCornerHelper.ToDisplayLabel(corner)}.";
-            StatusMessage = message;
-            ShowToast(message);
+            NotifySettingsAutoSaved();
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Could not update overlay corner: {ex.Message}";
+            StatusMessage = $"Could not update overlay position: {ex.Message}";
+        }
+    }
+
+    private void SetOverlayDurationParameter(object? parameter)
+    {
+        int seconds = parameter switch
+        {
+            int i => i,
+            string s => OverlayCornerHelper.ParseDurationSeconds(s),
+            _ => OverlayCornerHelper.DefaultDurationSeconds
+        };
+
+        _ = SetOverlayDurationAsync(seconds);
+    }
+
+    private async Task SetOverlayDurationAsync(int seconds)
+    {
+        var normalized = OverlayCornerHelper.NormalizeDurationSeconds(seconds);
+        try
+        {
+            await Task.Run(() => _db.SetOverlayDurationSeconds(normalized));
+            OverlayDurationSeconds = normalized;
+            _daemonBridge.SignalConfigReload();
+            NotifySettingsAutoSaved();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not update overlay duration: {ex.Message}";
         }
     }
 
@@ -520,15 +572,16 @@ public sealed partial class MainViewModel
         _isSyncingDaemonState = true;
         try
         {
-            var (daemonRunning, globalPaused, overlayEnabled, endOverlayEnabled, overlayCorner, openCount) = await Task.Run(() =>
+            var (daemonRunning, globalPaused, overlayEnabled, endOverlayEnabled, overlayCorner, overlayDuration, openCount) = await Task.Run(() =>
             {
                 var running = _daemonBridge.IsDaemonRunning();
                 var paused = _db.IsGlobalTrackingPaused();
                 var overlay = _db.IsTrackingOverlayEnabled();
                 var endOverlay = _db.IsSessionEndOverlayEnabled();
                 var corner = _db.GetOverlayCorner();
+                var duration = _db.GetOverlayDurationSeconds();
                 var open = _db.GetOpenSessions().Count;
-                return (running, paused, overlay, endOverlay, corner, open);
+                return (running, paused, overlay, endOverlay, corner, duration, open);
             });
 
             if (_isDisposed)
@@ -540,6 +593,7 @@ public sealed partial class MainViewModel
             IsTrackingOverlayEnabled = overlayEnabled;
             IsSessionEndOverlayEnabled = endOverlayEnabled;
             OverlayCorner = overlayCorner;
+            OverlayDurationSeconds = overlayDuration;
 
             if ((pausedChanged && (_activeOpenSessions.Count > 0 || openCount > 0)) ||
                 (!_liveTimer.IsEnabled && openCount > 0))
@@ -590,9 +644,7 @@ public sealed partial class MainViewModel
 
         if (ok)
         {
-            StatusMessage = _isStartupEnabled
-                ? "Daemon enabled on Windows startup."
-                : "Daemon removed from Windows startup.";
+            NotifySettingsAutoSaved();
         }
         else
         {
