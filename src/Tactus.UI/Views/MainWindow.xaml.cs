@@ -258,7 +258,12 @@ public partial class MainWindow : Window
 
         if (_viewModel.IsOverviewSelected)
         {
-            if (_viewModel.IsOverviewHallOfFameTab)
+            if (_viewModel.IsOverviewTierListTab)
+            {
+                target = OverviewControl.TierListPanel;
+                key = "overview:tierlist";
+            }
+            else if (_viewModel.IsOverviewHallOfFameTab)
             {
                 target = OverviewControl.HallOfFamePanel;
                 key = "overview:halloffame";
@@ -1117,5 +1122,119 @@ public partial class MainWindow : Window
                 TactusMessageDialog.ShowError(this, "Export Annual Recap Poster", $"Poster export failed:\n{ex.Message}");
             }
         }
+    }
+
+    private async void ViewSessionScreenshots_Requested(object? sender, SessionItemViewModel session)
+    {
+        if (_viewModel.SelectedGameItem is null)
+            return;
+
+        try
+        {
+            var shots = await _viewModel.GetScreenshotsForSessionAsync(session.SessionId);
+            if (shots.Count == 0)
+            {
+                _viewModel.ShowToast("No screenshots found for this session.");
+                return;
+            }
+
+            var meta = $"{session.StartedDateText}  {session.StartedTimeRangeText}  •  {session.DurationText}";
+            var dialog = new ScreenshotLightboxDialog(
+                _viewModel.SelectedGameItem.DisplayName,
+                _viewModel.DetailIcon,
+                meta,
+                shots,
+                initialIndex: 0)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Session Screenshots", $"Could not open screenshots:\n{ex.Message}");
+        }
+    }
+
+    private void OnThisDayScreenshot_Requested(object? sender, OnThisDayScreenshotThumbViewModel thumb)
+    {
+        try
+        {
+            var meta = $"On This Day • {thumb.DateLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}";
+            var dialog = new ScreenshotLightboxDialog(
+                thumb.GameDisplayName,
+                thumb.GameIcon,
+                meta,
+                thumb.GroupScreenshots,
+                initialIndex: thumb.IndexInGroup)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "On This Day Screenshot", $"Could not open screenshot:\n{ex.Message}");
+        }
+    }
+
+    private void CopyTierListImage_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var bmp = _viewModel.RenderCurrentTierListCardBitmap();
+            if (bmp is null)
+                return;
+
+            Clipboard.SetImage(bmp);
+            _viewModel.ShowToast("Tier list image copied to clipboard.");
+        }
+        catch (Exception ex)
+        {
+            TactusMessageDialog.ShowError(this, "Copy Tier List Image", $"Copy failed:\n{ex.Message}");
+        }
+    }
+
+    private void ExportTierListPng_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.HasSelectedTierList)
+            return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save Tier List (PNG)",
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = _viewModel.GetSuggestedTierListExportFileName()
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                _viewModel.ExportCurrentTierListPng(dialog.FileName);
+                _viewModel.ShowToast($"Saved {Path.GetFileName(dialog.FileName)}.");
+            }
+            catch (Exception ex)
+            {
+                TactusMessageDialog.ShowError(this, "Save Tier List PNG", $"Export failed:\n{ex.Message}");
+            }
+        }
+    }
+
+    private async void DeleteTierList_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedTierList is null || !_viewModel.CanDeleteSelectedTierList)
+            return;
+
+        var confirmed = TactusMessageDialog.ShowConfirm(
+            this,
+            "Delete Tier List",
+            $"Delete '{_viewModel.SelectedTierList.Name}'?\n\nAll game placements in this tier list will be permanently removed.",
+            confirmText: "Delete List",
+            cancelText: "Cancel",
+            isDestructive: true);
+
+        if (confirmed)
+            await _viewModel.DeleteSelectedTierListAsync();
     }
 }

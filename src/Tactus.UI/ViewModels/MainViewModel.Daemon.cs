@@ -205,6 +205,286 @@ public sealed partial class MainViewModel
         }
     }
 
+    private bool _screenshotScanCancelledByRemoval;
+
+    public bool HasScreenshotFolders => ScreenshotFolders.Count > 0;
+    public bool CanRescanScreenshots => HasScreenshotFolders && !IsScanningScreenshots;
+    public bool CanExecuteScreenshotAction => IsScanningScreenshots || HasScreenshotFolders;
+    public string ScreenshotActionButtonText => IsScanningScreenshots ? "Cancel" : "Rescan Now";
+
+    public bool IsScanningScreenshots
+    {
+        get => _isScanningScreenshots;
+        private set
+        {
+            if (SetProperty(ref _isScanningScreenshots, value))
+            {
+                OnPropertyChanged(nameof(CanRescanScreenshots));
+                OnPropertyChanged(nameof(CanExecuteScreenshotAction));
+                OnPropertyChanged(nameof(ScreenshotActionButtonText));
+            }
+        }
+    }
+
+    public string ScreenshotStatusText
+    {
+        get => _screenshotStatusText;
+        private set => SetProperty(ref _screenshotStatusText, value);
+    }
+
+    public void RefreshScreenshotFolders()
+    {
+        try
+        {
+            var folders = _db.GetScreenshotFolders();
+            ScreenshotFolders.Clear();
+            foreach (var folder in folders)
+                ScreenshotFolders.Add(new WatchedFolderItem(folder, Directory.Exists(folder)));
+            OnPropertyChanged(nameof(HasScreenshotFolders));
+            OnPropertyChanged(nameof(CanRescanScreenshots));
+            OnPropertyChanged(nameof(CanExecuteScreenshotAction));
+
+            if (!IsScanningScreenshots)
+            {
+                var stats = _db.GetScreenshotCacheStats();
+                UpdateScreenshotStatusFromStats(stats);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void UpdateScreenshotStatusFromStats(ScreenshotCacheStats stats)
+    {
+        if (ScreenshotFolders.Count == 0 && stats.TotalIndexed == 0)
+        {
+            ScreenshotStatusText = "Read-only — files are never modified";
+            return;
+        }
+
+        if (stats.TotalIndexed == 0)
+        {
+            ScreenshotStatusText = stats.LastScanUtc.HasValue
+                ? "0 screenshots indexed • Read-only"
+                : "Ready to scan • Read-only — files are never modified";
+            return;
+        }
+
+        ScreenshotStatusText = $"{stats.TotalIndexed} indexed • {stats.MatchedCount} matched to sessions • Read-only";
+    }
+
+    public async Task AddScreenshotFolderAsync(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+            return;
+
+        try
+        {
+            var added = await Task.Run(() => _db.AddScreenshotFolder(folderPath));
+            RefreshScreenshotFolders();
+            if (added)
+            {
+                NotifySettingsAutoSaved();
+                StatusMessage = "Screenshot folder added.";
+                _ = ScanScreenshotsAsync(silent: true);
+            }
+            else
+            {
+                StatusMessage = "Screenshot folder is already configured.";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not add screenshot folder: {ex.Message}";
+        }
+    }
+
+    public async Task<int> AutoDetectScreenshotFoldersAsync()
+    {
+        try
+        {
+            var detected = await Task.Run(ScreenshotMatcherService.DetectStandardScreenshotFolders);
+            var addedCount = 0;
+            foreach (var folder in detected)
+            {
+                if (await Task.Run(() => _db.AddScreenshotFolder(folder)))
+                    addedCount++;
+            }
+
+            RefreshScreenshotFolders();
+            if (addedCount > 0)
+            {
+                NotifySettingsAutoSaved();
+                StatusMessage = addedCount == 1
+                    ? "Added 1 detected screenshot folder."
+                    : $"Added {addedCount} detected screenshot folders.";
+                _ = ScanScreenshotsAsync(silent: true);
+            }
+
+            return addedCount;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Auto-detect failed: {ex.Message}";
+            return 0;
+        }
+    }
+
+    public void CancelScreenshotScan()
+    {
+        _screenshotScanCancelledByRemoval = false;
+        var cts = _screenshotScanCts;
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            if (IsScanningScreenshots)
+                ScreenshotStatusText = "Cancelling scan...";
+        }
+    }
+
+    private async Task RemoveScreenshotFolderParameterAsync(object? parameter)
+    {
+        if (parameter is not string folderPath || string.IsNullOrWhiteSpace(folderPath))
+            return;
+
+        try
+        {
+            _screenshotScanCancelledByRemoval = true;
+            var activeCts = _screenshotScanCts;
+            if (activeCts is not null)
+            {
+                try
+                {
+                    activeCts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+
+            var (removed, pruned) = await Task.Run(() =>
+            {
+                var didRemove = _db.RemoveScreenshotFolder(folderPath);
+                var deletedRows = _db.PruneScreenshotsForRootFolder(folderPath);
+                return (didRemove, deletedRows);
+            });
+
+            RefreshScreenshotFolders();
+            var stats = await Task.Run(() => _db.GetScreenshotCacheStats());
+            UpdateScreenshotStatusFromStats(stats);
+
+            if (removed || pruned > 0)
+            {
+                NotifySettingsAutoSaved();
+                StatusMessage = "Screenshot folder removed.";
+
+                if (SelectedGameItem is not null && !IsOverviewSelected)
+                    await RefreshSelectedSessionScreenshotCountsAsync(SelectedGameItem.Id);
+                if (IsOverviewSelected && IsOverviewActivityTab)
+                    await LoadOnThisDayAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not remove screenshot folder: {ex.Message}";
+        }
+    }
+
+    public async Task SyncScreenshotsInBackgroundAsync(bool silent = true)
+    {
+        if (_isDisposed)
+            return;
+
+        try
+        {
+            var folders = await Task.Run(() => _db.GetScreenshotFolders());
+            if (folders.Count == 0)
+                return;
+
+            await ScanScreenshotsAsync(silent);
+        }
+        catch
+        {
+        }
+    }
+
+    public async Task ScanScreenshotsAsync(bool silent = false)
+    {
+        if (_isDisposed || IsScanningScreenshots)
+            return;
+
+        _screenshotScanCancelledByRemoval = false;
+        _screenshotScanCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _screenshotScanCts = cts;
+        var token = cts.Token;
+
+        IsScanningScreenshots = true;
+        ScreenshotStatusText = "Scanning... 0 files checked • 0 matched";
+        var progress = new Progress<ScreenshotScanProgress>(p =>
+        {
+            if (token.IsCancellationRequested || _isDisposed || !IsScanningScreenshots)
+                return;
+
+            ScreenshotStatusText = $"Scanning... {p.CheckedFiles.ToString("N0", CultureInfo.InvariantCulture)} files checked • {p.MatchedCount.ToString("N0", CultureInfo.InvariantCulture)} matched";
+        });
+
+        try
+        {
+            var service = new ScreenshotMatcherService(_db);
+            var result = await service.ScanAndSyncAsync(token, progress: progress);
+            if (token.IsCancellationRequested || _isDisposed)
+                return;
+
+            ScreenshotStatusText = $"{result.TotalIndexed} indexed • {result.MatchedCount} matched to sessions • Read-only";
+            if (!silent)
+                ShowToast($"Screenshots synced: {result.TotalIndexed} indexed, {result.MatchedCount} matched.");
+
+            if (result.AddedOrUpdatedCount > 0 || result.RemovedCount > 0 || !silent)
+            {
+                if (SelectedGameItem is not null && !IsOverviewSelected)
+                    await RefreshSelectedSessionScreenshotCountsAsync(SelectedGameItem.Id);
+                if (IsOverviewSelected && IsOverviewActivityTab)
+                    await LoadOnThisDayAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_isDisposed)
+            {
+                var stats = await Task.Run(() => _db.GetScreenshotCacheStats());
+                if (_screenshotScanCancelledByRemoval)
+                    UpdateScreenshotStatusFromStats(stats);
+                else
+                    ScreenshotStatusText = $"Scan cancelled — {stats.TotalIndexed} indexed • {stats.MatchedCount} matched";
+            }
+        }
+        catch (Exception ex)
+        {
+            ScreenshotStatusText = $"Scan failed: {ex.Message}";
+            if (!silent)
+                StatusMessage = $"Screenshot scan failed: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_screenshotScanCts, cts))
+            {
+                _screenshotScanCts = null;
+                IsScanningScreenshots = false;
+            }
+
+            cts.Dispose();
+        }
+    }
+
 
     public AutoBackupScheduleOption SelectedAutoBackupSchedule
     {
@@ -427,6 +707,7 @@ public sealed partial class MainViewModel
             OverlayCorner = _db.GetOverlayCorner();
             OverlayDurationSeconds = _db.GetOverlayDurationSeconds();
             RefreshWatchedFolders();
+            RefreshScreenshotFolders();
             RefreshAutoBackupConfig();
         }
         catch

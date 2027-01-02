@@ -2213,4 +2213,138 @@ public sealed partial class TactusDb
         };
     }
 
+    public OnThisDayReport GetOnThisDayMemories(
+        bool includeHidden = false,
+        DateOnly? todayLocal = null,
+        TimeZoneInfo? localTimeZone = null,
+        DateTimeOffset? utcNow = null)
+    {
+        var tz = localTimeZone ?? TimeZoneInfo.Local;
+        var nowUtc = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var today = todayLocal ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(nowUtc, tz).DateTime);
+        var includeHiddenParam = includeHidden ? 1 : 0;
+
+        var matchingSessions = new List<(long SessionId, long GameId, string DisplayName, string? IconCachePath, string? ExePath, int Year, DateOnly DateLocal, long DurationSeconds)>();
+
+        using var conn = OpenConnection();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT s.Id, s.GameId, g.DisplayName, g.IconCachePath, g.ExePath,
+                       s.StartedAtUtc, s.DurationSeconds, s.IsOpen
+                FROM Sessions s
+                INNER JOIN Games g ON g.Id = s.GameId
+                WHERE (@includeHidden = 1 OR g.IsHidden = 0)
+                ORDER BY s.StartedAtUtc ASC, s.Id ASC;
+                """;
+            cmd.Parameters.AddWithValue("@includeHidden", includeHiddenParam);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var sessionId = reader.GetInt64(0);
+                var gameId = reader.GetInt64(1);
+                var displayName = reader.GetString(2);
+                var iconCachePath = reader.IsDBNull(3) ? null : reader.GetString(3);
+                var exePath = reader.IsDBNull(4) ? null : reader.GetString(4);
+                var startedUtc = ParseUtc(reader.GetString(5));
+                var storedDuration = reader.GetInt64(6);
+                var isOpen = reader.GetInt64(7) != 0;
+
+                var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(startedUtc, tz).DateTime);
+                if (localDate.Year >= today.Year || localDate.Month != today.Month || localDate.Day != today.Day)
+                    continue;
+
+                var duration = GetEffectiveSessionDurationSeconds(storedDuration, startedUtc, isOpen, nowUtc);
+                matchingSessions.Add((sessionId, gameId, displayName, iconCachePath, exePath, localDate.Year, localDate, duration));
+            }
+        }
+
+        if (matchingSessions.Count == 0)
+        {
+            return new OnThisDayReport
+            {
+                TodayLocal = today,
+                Years = []
+            };
+        }
+
+        var screenshotsBySession = GetScreenshotsForSessions(
+            conn,
+            null,
+            matchingSessions.Select(static s => s.SessionId).Distinct().ToList());
+
+        var yearGroups = new List<OnThisDayYearGroup>();
+        foreach (var yearBucket in matchingSessions
+            .GroupBy(static s => s.Year)
+            .OrderByDescending(static g => g.Key))
+        {
+            var year = yearBucket.Key;
+            var dateLocal = yearBucket.First().DateLocal;
+            long yearTotalSeconds = 0;
+            int yearSessionCount = 0;
+
+            var gamesList = new List<OnThisDayGameEntry>();
+            foreach (var gameBucket in yearBucket.GroupBy(static s => s.GameId))
+            {
+                long gameSeconds = 0;
+                int gameSessions = 0;
+                var first = gameBucket.First();
+                var gameScreenshots = new List<CachedScreenshot>();
+
+                foreach (var item in gameBucket)
+                {
+                    gameSeconds += item.DurationSeconds;
+                    gameSessions++;
+                    if (screenshotsBySession.TryGetValue(item.SessionId, out var shots))
+                    {
+                        foreach (var shot in shots)
+                        {
+                            if (gameScreenshots.Count < 3)
+                                gameScreenshots.Add(shot);
+                        }
+                    }
+                }
+
+                yearTotalSeconds += gameSeconds;
+                yearSessionCount += gameSessions;
+
+                gamesList.Add(new OnThisDayGameEntry
+                {
+                    GameId = first.GameId,
+                    DisplayName = first.DisplayName,
+                    IconCachePath = first.IconCachePath,
+                    ExePath = first.ExePath,
+                    TotalSeconds = gameSeconds,
+                    SessionCount = gameSessions,
+                    Screenshots = gameScreenshots
+                });
+            }
+
+            gamesList.Sort(static (a, b) =>
+            {
+                var cmp = b.TotalSeconds.CompareTo(a.TotalSeconds);
+                if (cmp != 0)
+                    return cmp;
+                return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+            });
+
+            yearGroups.Add(new OnThisDayYearGroup
+            {
+                Year = year,
+                DateLocal = dateLocal,
+                YearsAgo = Math.Max(1, today.Year - year),
+                TotalSeconds = yearTotalSeconds,
+                SessionCount = yearSessionCount,
+                Games = gamesList
+            });
+        }
+
+        return new OnThisDayReport
+        {
+            TodayLocal = today,
+            Years = yearGroups
+        };
+    }
+
 }

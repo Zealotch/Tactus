@@ -613,3 +613,151 @@ public sealed record HallOfFameReport
     public HallOfFameLongestStreak? LongestStreak { get; init; }
     public IReadOnlyList<HallOfFameClassicEntry> TopRatedClassics { get; init; } = [];
 }
+
+public sealed record CachedScreenshot
+{
+    public long Id { get; init; }
+    public required string FilePath { get; init; }
+    public required string RootFolder { get; init; }
+    public long FileSizeBytes { get; init; }
+    public DateTimeOffset LastWriteUtc { get; init; }
+    public DateTimeOffset CapturedUtc { get; init; }
+    public long? MatchedGameId { get; init; }
+    public long? MatchedSessionId { get; init; }
+}
+
+public sealed record ScreenshotCacheStats
+{
+    public int TotalIndexed { get; init; }
+    public int MatchedCount { get; init; }
+    public int UnmatchedCount => Math.Max(0, TotalIndexed - MatchedCount);
+    public DateTimeOffset? LastScanUtc { get; init; }
+}
+
+public sealed record ScreenshotScanProgress(int CheckedFiles, int MatchedCount);
+
+public sealed record ScreenshotScanResult
+{
+    public int TotalIndexed { get; init; }
+    public int AddedOrUpdatedCount { get; init; }
+    public int RemovedCount { get; init; }
+    public int MatchedCount { get; init; }
+    public int SkippedFoldersCount { get; init; }
+    public int ExifReadsAttempted { get; init; }
+    public DateTimeOffset CompletedAtUtc { get; init; }
+}
+
+public sealed record OnThisDayGameEntry
+{
+    public long GameId { get; init; }
+    public required string DisplayName { get; init; }
+    public string? IconCachePath { get; init; }
+    public string? ExePath { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public IReadOnlyList<CachedScreenshot> Screenshots { get; init; } = [];
+}
+
+public sealed record OnThisDayYearGroup
+{
+    public int Year { get; init; }
+    public DateOnly DateLocal { get; init; }
+    public int YearsAgo { get; init; }
+    public long TotalSeconds { get; init; }
+    public int SessionCount { get; init; }
+    public IReadOnlyList<OnThisDayGameEntry> Games { get; init; } = [];
+}
+
+public sealed record OnThisDayReport
+{
+    public DateOnly TodayLocal { get; init; }
+    public IReadOnlyList<OnThisDayYearGroup> Years { get; init; } = [];
+    public bool HasMemories => Years.Count > 0;
+}
+
+public sealed record TierDefinition
+{
+    public required string Key { get; init; }
+    public required string Label { get; init; }
+    public required string ColorHex { get; init; }
+}
+
+public static class TierListDefaults
+{
+    private static readonly Dictionary<string, string> LegacyDefaultColorMap = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["#D4A048"] = "#E0A84B",
+        ["#C46D5E"] = "#CF7262",
+        ["#5B9A8B"] = "#5FA696",
+        ["#6A8CAF"] = "#6D92B8",
+        ["#7A7A7A"] = "#8E8E93"
+    };
+
+    public static IReadOnlyList<TierDefinition> CreateDefaultTiers() =>
+    [
+        new TierDefinition { Key = "S", Label = "S", ColorHex = "#E0A84B" },
+        new TierDefinition { Key = "A", Label = "A", ColorHex = "#CF7262" },
+        new TierDefinition { Key = "B", Label = "B", ColorHex = "#5FA696" },
+        new TierDefinition { Key = "C", Label = "C", ColorHex = "#6D92B8" },
+        new TierDefinition { Key = "D", Label = "D", ColorHex = "#8E8E93" }
+    ];
+
+    public static IReadOnlyList<TierDefinition> NormalizeTiers(IReadOnlyList<TierDefinition>? tiers)
+    {
+        var defaults = CreateDefaultTiers();
+        if (tiers is null || tiers.Count == 0)
+            return defaults;
+
+        var byKey = new Dictionary<string, TierDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tier in tiers)
+        {
+            if (string.IsNullOrWhiteSpace(tier.Key))
+                continue;
+            byKey[tier.Key.Trim().ToUpperInvariant()] = tier;
+        }
+
+        var result = new List<TierDefinition>(defaults.Count);
+        foreach (var def in defaults)
+        {
+            if (byKey.TryGetValue(def.Key, out var custom))
+            {
+                var label = string.IsNullOrWhiteSpace(custom.Label) ? def.Label : custom.Label.Trim();
+                if (label.Length > 24)
+                    label = label[..24];
+                var rawColor = string.IsNullOrWhiteSpace(custom.ColorHex) ? def.ColorHex : custom.ColorHex.Trim();
+                var color = LegacyDefaultColorMap.TryGetValue(rawColor, out var upgraded) ? upgraded : rawColor;
+                result.Add(new TierDefinition { Key = def.Key, Label = label, ColorHex = color });
+            }
+            else
+            {
+                result.Add(def);
+            }
+        }
+
+        return result;
+    }
+}
+
+public sealed record TierListRecord
+{
+    public long Id { get; init; }
+    public required string Name { get; init; }
+    public DateTimeOffset CreatedAtUtc { get; init; }
+    public DateTimeOffset UpdatedAtUtc { get; init; }
+    public IReadOnlyList<TierDefinition> Tiers { get; init; } = [];
+}
+
+public sealed record TierListEntryRecord
+{
+    public long Id { get; init; }
+    public long TierListId { get; init; }
+    public long GameId { get; init; }
+    public required string TierKey { get; init; }
+    public int SortOrder { get; init; }
+}
+
+public sealed record TierListDetail
+{
+    public required TierListRecord List { get; init; }
+    public IReadOnlyList<TierListEntryRecord> Entries { get; init; } = [];
+}

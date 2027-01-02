@@ -23,7 +23,8 @@ public enum OverviewSubTab
     PeriodRecap,
     AnnualRecap,
     Calendar,
-    HallOfFame
+    HallOfFame,
+    TierList
 }
 
 public enum RecapPeriodMode
@@ -164,13 +165,15 @@ public sealed class SessionItemViewModel : ObservableObject
     private string? _note;
     private bool _isEditingNote;
     private string _editingNoteText = string.Empty;
+    private int _screenshotCount;
 
-    public SessionItemViewModel(Session session, long maxDurationSeconds)
+    public SessionItemViewModel(Session session, long maxDurationSeconds, int screenshotCount = 0)
     {
         SessionId = session.Id;
         StartedAtUtc = session.StartedAtUtc;
         EndedAtUtc = session.EndedAtUtc;
         DurationSeconds = session.DurationSeconds;
+        _screenshotCount = Math.Max(0, screenshotCount);
         StartedText = Formatters.FormatLocalDateTime(session.StartedAtUtc);
         var (dateText, rangeText) = SessionLedgerFilter.FormatSessionStartedRange(
             session.StartedAtUtc,
@@ -229,6 +232,25 @@ public sealed class SessionItemViewModel : ObservableObject
     public string? Note => _note;
     public bool HasNote => !string.IsNullOrWhiteSpace(_note);
     public string NoteMenuHeader => HasNote ? "Edit Note" : "Add Note";
+    public int ScreenshotCount => _screenshotCount;
+    public bool HasScreenshots => _screenshotCount > 0;
+    public string ScreenshotBadgeToolTip => _screenshotCount == 1
+        ? "View 1 session screenshot"
+        : $"View {_screenshotCount} session screenshots";
+    public string ViewScreenshotsMenuHeader => $"View Screenshots ({_screenshotCount})";
+
+    public void SetScreenshotCount(int count)
+    {
+        var clamped = Math.Max(0, count);
+        if (_screenshotCount == clamped)
+            return;
+
+        _screenshotCount = clamped;
+        OnPropertyChanged(nameof(ScreenshotCount));
+        OnPropertyChanged(nameof(HasScreenshots));
+        OnPropertyChanged(nameof(ScreenshotBadgeToolTip));
+        OnPropertyChanged(nameof(ViewScreenshotsMenuHeader));
+    }
     public bool ShowNoteDisplay => HasNote && !_isEditingNote;
     public bool ShowAddNoteTrigger => CanEdit && !HasNote && !_isEditingNote;
 
@@ -447,6 +469,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _selectedLiveSessionDurationText = "LIVE 0s";
     private bool _isSelectedTrackingPaused;
     private bool _isRescanningWatchedFolders;
+    private bool _isScanningScreenshots;
+    private string _screenshotStatusText = "Read-only — files are never modified";
+    private CancellationTokenSource? _screenshotScanCts;
+    private Dictionary<long, int> _sessionScreenshotCounts = [];
+    private string _onThisDayHeaderDateText = string.Empty;
+    private CancellationTokenSource? _onThisDayCts;
+    private TierListOptionViewModel? _selectedTierList;
+    private bool _suppressTierListReload;
+    private string _tierPoolSearchText = string.Empty;
+    private TierPoolFilterMode _tierPoolFilterMode = TierPoolFilterMode.All;
+    private bool _tierPoolIncludeHidden;
+    private CancellationTokenSource? _tierListCts;
     private AutoBackupConfig _autoBackupConfig = new();
     private AutoBackupScheduleOption _selectedAutoBackupSchedule;
     private string _autoBackupCustomDaysText = "7";
@@ -663,6 +697,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ToggleSessionHasNotesFilterCommand = new RelayCommand(() => SessionFilterHasNotesOnly = !SessionFilterHasNotesOnly);
         ResetSessionFilterCommand = new RelayCommand(ResetSessionFilters);
         RemoveWatchedFolderCommand = new AsyncRelayCommand(RemoveWatchedFolderParameterAsync, _ => !IsBusy && !IsRescanningWatchedFolders);
+        RemoveScreenshotFolderCommand = new AsyncRelayCommand(RemoveScreenshotFolderParameterAsync);
+        JumpToCalendarDateCommand = new RelayCommand(JumpToCalendarDateParameter);
+        SetTierPoolFilterCommand = new RelayCommand(SetTierPoolFilter);
         BulkSetStatusCommand = new AsyncRelayCommand(BulkSetStatusParameterAsync, _ => HasBulkSelection && !IsBusy);
         BulkToggleHiddenCommand = new AsyncRelayCommand(BulkToggleHiddenAsync, () => HasBulkSelection && !IsBusy);
         ToggleBulkTagInputCommand = new RelayCommand(() =>
@@ -719,10 +756,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<HallOfFameLeaderboardItemViewModel> HallOfFameLeaderboard { get; } = [];
     public ObservableCollection<HallOfFameClassicItemViewModel> HallOfFameClassics { get; } = [];
     public ObservableCollection<WatchedFolderItem> WatchedFolders { get; } = [];
+    public ObservableCollection<WatchedFolderItem> ScreenshotFolders { get; } = [];
+    public ObservableCollection<OnThisDayYearGroupViewModel> OnThisDayYears { get; } = [];
+    public ObservableCollection<TierListOptionViewModel> TierLists { get; } = [];
+    public ObservableCollection<TierRowViewModel> TierRows { get; } = [];
+    public ObservableCollection<TierGameTileViewModel> UnrankedTierGames { get; } = [];
 
     public event EventHandler? BulkSelectionClearRequested;
     public event EventHandler? SettingsAutoSaved;
     public event EventHandler? DossierAutoSaved;
+    public event EventHandler? TierListAutoSaved;
 
     public IReadOnlyList<GameStatus> StatusOptions { get; } = Enum.GetValues<GameStatus>();
     public IReadOnlyList<RatingOption> RatingOptions { get; }
@@ -773,6 +816,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand ToggleSessionHasNotesFilterCommand { get; }
     public RelayCommand ResetSessionFilterCommand { get; }
     public AsyncRelayCommand RemoveWatchedFolderCommand { get; }
+    public AsyncRelayCommand RemoveScreenshotFolderCommand { get; }
+    public RelayCommand JumpToCalendarDateCommand { get; }
+    public RelayCommand SetTierPoolFilterCommand { get; }
     public AsyncRelayCommand BulkSetStatusCommand { get; }
     public AsyncRelayCommand BulkToggleHiddenCommand { get; }
     public RelayCommand ToggleBulkTagInputCommand { get; }
@@ -899,6 +945,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         await RefreshAsync();
         _ = RunAutoBackupInBackgroundAsync();
+        _ = SyncScreenshotsInBackgroundAsync(silent: true);
 
         if (!autoStartDaemon || _autoStartAttempted || IsDaemonRunning)
             return;
@@ -983,6 +1030,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _activeOpenSessions = openSessions;
             RebuildAvailableTagFilters();
             RefreshWatchedFolders();
+            RefreshScreenshotFolders();
             OnPropertyChanged(nameof(HasGames));
             OnPropertyChanged(nameof(CanMergeSelectedGame));
             OnPropertyChanged(nameof(LibrarySummaryText));
@@ -1035,6 +1083,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     await LoadCalendarAsync();
                 else if (IsOverviewSelected && IsOverviewHallOfFameTab)
                     await LoadHallOfFameAsync();
+                else if (IsOverviewSelected && IsOverviewTierListTab)
+                    await LoadTierListsAsync();
             }
 
             ApplyLiveTickInMemory();
@@ -1351,5 +1401,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var hofCts = _hallOfFameCts;
         _hallOfFameCts = null;
         hofCts?.Cancel();
+
+        var screenshotScanCts = _screenshotScanCts;
+        _screenshotScanCts = null;
+        screenshotScanCts?.Cancel();
+
+        var onThisDayCts = _onThisDayCts;
+        _onThisDayCts = null;
+        onThisDayCts?.Cancel();
+
+        var tierListCts = _tierListCts;
+        _tierListCts = null;
+        tierListCts?.Cancel();
     }
 }

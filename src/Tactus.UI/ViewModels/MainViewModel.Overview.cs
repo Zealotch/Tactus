@@ -41,6 +41,7 @@ public sealed partial class MainViewModel
                 OnPropertyChanged(nameof(IsOverviewAnnualTab));
                 OnPropertyChanged(nameof(IsOverviewCalendarTab));
                 OnPropertyChanged(nameof(IsOverviewHallOfFameTab));
+                OnPropertyChanged(nameof(IsOverviewTierListTab));
                 if (value == OverviewSubTab.PeriodRecap)
                     _ = LoadRecapAsync();
                 else if (value == OverviewSubTab.AnnualRecap)
@@ -49,6 +50,8 @@ public sealed partial class MainViewModel
                     _ = LoadCalendarAsync();
                 else if (value == OverviewSubTab.HallOfFame)
                     _ = LoadHallOfFameAsync();
+                else if (value == OverviewSubTab.TierList)
+                    _ = LoadTierListsAsync();
             }
         }
     }
@@ -58,6 +61,10 @@ public sealed partial class MainViewModel
     public bool IsOverviewAnnualTab => _selectedOverviewTab == OverviewSubTab.AnnualRecap;
     public bool IsOverviewCalendarTab => _selectedOverviewTab == OverviewSubTab.Calendar;
     public bool IsOverviewHallOfFameTab => _selectedOverviewTab == OverviewSubTab.HallOfFame;
+    public bool IsOverviewTierListTab => _selectedOverviewTab == OverviewSubTab.TierList;
+
+    public bool HasOnThisDayMemories => OnThisDayYears.Count > 0;
+    public string OnThisDayHeaderDateText { get => _onThisDayHeaderDateText; private set => SetProperty(ref _onThisDayHeaderDateText, value); }
 
     public bool HallOfFameIncludeHidden
     {
@@ -390,6 +397,8 @@ public sealed partial class MainViewModel
             _ = LoadCalendarAsync();
         else if (IsOverviewHallOfFameTab)
             _ = LoadHallOfFameAsync();
+        else if (IsOverviewTierListTab)
+            _ = LoadTierListsAsync();
     }
 
     public void OpenOverviewActivity()
@@ -436,6 +445,7 @@ public sealed partial class MainViewModel
         var tab = parameter switch
         {
             OverviewSubTab t => t,
+            string s when s.Equals("TierList", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.TierList,
             string s when s.Equals("HallOfFame", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.HallOfFame,
             string s when s.Equals("Calendar", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.Calendar,
             string s when s.Equals("Annual", StringComparison.OrdinalIgnoreCase) => OverviewSubTab.AnnualRecap,
@@ -445,6 +455,110 @@ public sealed partial class MainViewModel
         };
 
         SelectedOverviewTab = tab;
+    }
+
+    private void JumpToCalendarDateParameter(object? parameter)
+    {
+        if (parameter is DateOnly date)
+            JumpToCalendarDate(date);
+    }
+
+    public void JumpToCalendarDate(DateOnly date)
+    {
+        if (!HasGames)
+            return;
+
+        _calendarYear = date.Year;
+        _calendarMonth = date.Month;
+        _selectedCalendarDate = date;
+        OnPropertyChanged(nameof(CalendarMonthLabel));
+        IsOverviewSelected = true;
+        if (SelectedOverviewTab != OverviewSubTab.Calendar)
+            SelectedOverviewTab = OverviewSubTab.Calendar;
+        else
+            _ = LoadCalendarAsync();
+    }
+
+    public async Task LoadOnThisDayAsync()
+    {
+        _onThisDayCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _onThisDayCts = cts;
+        var token = cts.Token;
+
+        var includeHidden = ShowHidden;
+        var iconsById = _allGames.ToDictionary(static g => g.Id, static g => g.Icon);
+
+        try
+        {
+            var (report, thumbsByPath) = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var rep = _db.GetOnThisDayMemories(includeHidden, utcNow: DateTimeOffset.UtcNow);
+                var thumbs = new Dictionary<string, BitmapImage?>(StringComparer.OrdinalIgnoreCase);
+                foreach (var year in rep.Years)
+                {
+                    foreach (var game in year.Games)
+                    {
+                        foreach (var shot in game.Screenshots)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            if (!thumbs.ContainsKey(shot.FilePath))
+                                thumbs[shot.FilePath] = SafeImageLoader.LoadBitmapFrozen(shot.FilePath, decodePixelWidth: 140);
+                        }
+                    }
+                }
+
+                return (rep, thumbs);
+            }, token);
+
+            if (token.IsCancellationRequested)
+                return;
+
+            OnThisDayHeaderDateText = report.TodayLocal.ToString("MMM d", CultureInfo.InvariantCulture).ToUpperInvariant();
+            OnThisDayYears.Clear();
+            foreach (var year in report.Years)
+            {
+                var gameVms = new List<OnThisDayGameItemViewModel>(year.Games.Count);
+                foreach (var game in year.Games)
+                {
+                    var icon = ResolveOverviewIcon(iconsById, game.GameId, game.IconCachePath);
+                    var shotVms = new List<OnThisDayScreenshotThumbViewModel>(game.Screenshots.Count);
+                    for (int i = 0; i < game.Screenshots.Count; i++)
+                    {
+                        var shot = game.Screenshots[i];
+                        thumbsByPath.TryGetValue(shot.FilePath, out var thumb);
+                        shotVms.Add(new OnThisDayScreenshotThumbViewModel(
+                            shot,
+                            thumb,
+                            game.GameId,
+                            game.DisplayName,
+                            icon,
+                            year.DateLocal,
+                            game.Screenshots,
+                            i));
+                    }
+
+                    gameVms.Add(new OnThisDayGameItemViewModel(game, icon, year.DateLocal, shotVms));
+                }
+
+                OnThisDayYears.Add(new OnThisDayYearGroupViewModel(year, gameVms));
+            }
+
+            OnPropertyChanged(nameof(HasOnThisDayMemories));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_onThisDayCts, cts))
+                _onThisDayCts = null;
+            cts.Dispose();
+        }
     }
 
     public Task LoadHallOfFameAsync() => LoadHallOfFameCoreAsync(overrideIncludeHidden: null);
@@ -1373,6 +1487,7 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(HasOverviewTopGames));
             OnPropertyChanged(nameof(HasOverviewRecentActivity));
             ApplyLiveTickInMemory();
+            _ = LoadOnThisDayAsync();
         }
         catch (OperationCanceledException)
         {

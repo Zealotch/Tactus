@@ -996,7 +996,11 @@
                                                Visibility="{Binding IsOverviewSelected, Converter={StaticResource BoolToVis}}"
                                                ExportRecapRequested="ExportRecapMarkdown_Click"
                                                ExportAnnualPosterRequested="ExportAnnualPoster_Click"
-                                               CompareVsRequested="CompareVsFromHallOfFame_Click" />
+                                               CompareVsRequested="CompareVsFromHallOfFame_Click"
+                                               OnThisDayScreenshotRequested="OnThisDayScreenshot_Requested"
+                                               CopyTierListImageRequested="CopyTierListImage_Click"
+                                               ExportTierListPngRequested="ExportTierListPng_Click"
+                                               DeleteTierListRequested="DeleteTierList_Click" />
 
                         <controls:GameDossierView x:Name="GameDossierControl"
                                                   Visibility="{Binding IsDossierVisible, Converter={StaticResource BoolToVis}}"
@@ -1015,6 +1019,7 @@
                                                   TrimSplitSessionRequested="TrimSplitSession_Requested"
                                                   EditSessionRequested="EditSession_Requested"
                                                   DeleteSessionRequested="DeleteSession_Requested"
+                                                  ViewSessionScreenshotsRequested="ViewSessionScreenshots_Requested"
                                                   CopyPathRequested="CopyExePath_Click" />
 
                         <TextBlock Text="No game selected"

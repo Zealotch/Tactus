@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Windows.Media.Imaging;
 using Tactus.Core;
 using Tactus.UI.Services;
@@ -740,4 +741,293 @@ public sealed class HallOfFameClassicItemViewModel
 public sealed record PosterAspectOption(PosterAspectPreset Preset, string Label, string FileSuffix)
 {
     public override string ToString() => Label;
+}
+
+public sealed class OnThisDayScreenshotThumbViewModel
+{
+    public OnThisDayScreenshotThumbViewModel(
+        CachedScreenshot screenshot,
+        BitmapSource? thumbnail,
+        long gameId,
+        string gameDisplayName,
+        BitmapSource? gameIcon,
+        DateOnly dateLocal,
+        IReadOnlyList<CachedScreenshot> groupScreenshots,
+        int indexInGroup)
+    {
+        Screenshot = screenshot;
+        Thumbnail = thumbnail;
+        GameId = gameId;
+        GameDisplayName = gameDisplayName;
+        GameIcon = gameIcon;
+        DateLocal = dateLocal;
+        GroupScreenshots = groupScreenshots;
+        IndexInGroup = indexInGroup;
+        ToolTipText = $"{Path.GetFileName(screenshot.FilePath)} • {screenshot.CapturedUtc.ToLocalTime():HH:mm}";
+    }
+
+    public CachedScreenshot Screenshot { get; }
+    public BitmapSource? Thumbnail { get; }
+    public long GameId { get; }
+    public string GameDisplayName { get; }
+    public BitmapSource? GameIcon { get; }
+    public DateOnly DateLocal { get; }
+    public IReadOnlyList<CachedScreenshot> GroupScreenshots { get; }
+    public int IndexInGroup { get; }
+    public string ToolTipText { get; }
+}
+
+public sealed class OnThisDayGameItemViewModel
+{
+    public OnThisDayGameItemViewModel(
+        OnThisDayGameEntry entry,
+        BitmapSource? icon,
+        DateOnly dateLocal,
+        IReadOnlyList<OnThisDayScreenshotThumbViewModel> screenshots)
+    {
+        GameId = entry.GameId;
+        DisplayName = entry.DisplayName;
+        Icon = icon;
+        DateLocal = dateLocal;
+        DurationText = Formatters.FormatDuration(entry.TotalSeconds);
+        SessionCountText = entry.SessionCount == 1 ? "1 session" : $"{entry.SessionCount} sessions";
+        MetaText = $"{DurationText} • {SessionCountText}";
+        Screenshots = screenshots;
+        HasScreenshots = screenshots.Count > 0;
+    }
+
+    public long GameId { get; }
+    public string DisplayName { get; }
+    public BitmapSource? Icon { get; }
+    public DateOnly DateLocal { get; }
+    public string DurationText { get; }
+    public string SessionCountText { get; }
+    public string MetaText { get; }
+    public IReadOnlyList<OnThisDayScreenshotThumbViewModel> Screenshots { get; }
+    public bool HasScreenshots { get; }
+}
+
+public sealed class OnThisDayYearGroupViewModel
+{
+    public OnThisDayYearGroupViewModel(
+        OnThisDayYearGroup group,
+        IReadOnlyList<OnThisDayGameItemViewModel> games)
+    {
+        Year = group.Year;
+        DateLocal = group.DateLocal;
+        YearsAgoText = group.YearsAgo == 1 ? "1 year ago" : $"{group.YearsAgo} years ago";
+        DateText = group.DateLocal.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
+        HeaderText = $"{YearsAgoText}  •  {DateText}";
+        SummaryText = $"{Formatters.FormatDuration(group.TotalSeconds)} • {(group.SessionCount == 1 ? "1 session" : $"{group.SessionCount} sessions")}";
+        Games = games;
+    }
+
+    public int Year { get; }
+    public DateOnly DateLocal { get; }
+    public string YearsAgoText { get; }
+    public string DateText { get; }
+    public string HeaderText { get; }
+    public string SummaryText { get; }
+    public IReadOnlyList<OnThisDayGameItemViewModel> Games { get; }
+}
+
+public enum TierPoolFilterMode
+{
+    All,
+    Completed,
+    Played
+}
+
+public sealed class TierListOptionViewModel : ObservableObject
+{
+    private string _name;
+
+    public TierListOptionViewModel(TierListRecord record)
+    {
+        Id = record.Id;
+        _name = record.Name;
+        Record = record;
+    }
+
+    public long Id { get; }
+    public TierListRecord Record { get; set; }
+
+    public string Name
+    {
+        get => _name;
+        set => SetProperty(ref _name, value);
+    }
+
+    public override string ToString() => Name;
+}
+
+public sealed class TierGameTileViewModel : ObservableObject
+{
+    private string? _tierKey;
+
+    public TierGameTileViewModel(GameListItemViewModel source, string? tierKey = null)
+    {
+        GameId = source.Id;
+        DisplayName = source.DisplayName;
+        Icon = source.Icon;
+        TotalSeconds = source.TotalSeconds;
+        PlaytimeText = source.TotalPlaytimeText;
+        PersonalRating = source.Game.PersonalRating;
+        Status = source.Status;
+        IsHidden = source.IsHidden;
+        _tierKey = tierKey;
+        ToolTipText = PersonalRating.HasValue
+            ? $"{DisplayName}  •  {PlaytimeText}  •  {PersonalRating.Value}/10"
+            : $"{DisplayName}  •  {PlaytimeText}";
+    }
+
+    public long GameId { get; }
+    public string DisplayName { get; }
+    public BitmapSource? Icon { get; }
+    public long TotalSeconds { get; }
+    public string PlaytimeText { get; }
+    public int? PersonalRating { get; }
+    public GameStatus Status { get; }
+    public bool IsHidden { get; }
+    public string ToolTipText { get; }
+
+    public string? TierKey
+    {
+        get => _tierKey;
+        set
+        {
+            if (SetProperty(ref _tierKey, value))
+                OnPropertyChanged(nameof(IsRanked));
+        }
+    }
+
+    public bool IsRanked => !string.IsNullOrEmpty(_tierKey);
+}
+
+public sealed class TierRowViewModel : ObservableObject
+{
+    private string _label;
+    private bool _isEditingLabel;
+    private string _editingLabelText;
+    private bool _isDropTarget;
+
+    public TierRowViewModel(TierDefinition definition)
+    {
+        Key = definition.Key;
+        _label = definition.Label;
+        _editingLabelText = definition.Label;
+        ColorHex = definition.ColorHex;
+        var accentColor = ParseColor(definition.ColorHex);
+        ColorBrush = FreezeBrush(accentColor);
+        BadgeBackgroundBrush = BuildTintedBadgeBrush(accentColor);
+    }
+
+    public string Key { get; }
+    public string ColorHex { get; }
+    public System.Windows.Media.SolidColorBrush ColorBrush { get; }
+    public System.Windows.Media.SolidColorBrush BadgeBackgroundBrush { get; }
+    public System.Collections.ObjectModel.ObservableCollection<TierGameTileViewModel> Games { get; } = [];
+    public bool IsEmpty => Games.Count == 0;
+    public bool HasGames => Games.Count > 0;
+    public string CountText => Games.Count == 0 ? string.Empty : Games.Count.ToString(CultureInfo.InvariantCulture);
+    public double LabelFontSize => _label.Length <= 2 ? 18.0 : (_label.Length <= 6 ? 12.0 : 10.0);
+
+    public string Label
+    {
+        get => _label;
+        set
+        {
+            if (SetProperty(ref _label, value))
+            {
+                OnPropertyChanged(nameof(MoveMenuHeader));
+                OnPropertyChanged(nameof(LabelFontSize));
+            }
+        }
+    }
+
+    public string MoveMenuHeader => string.Equals(_label, Key, StringComparison.OrdinalIgnoreCase)
+        ? $"Move to {Key}"
+        : $"Move to {Key} ({_label})";
+
+    public bool IsEditingLabel
+    {
+        get => _isEditingLabel;
+        private set => SetProperty(ref _isEditingLabel, value);
+    }
+
+    public string EditingLabelText
+    {
+        get => _editingLabelText;
+        set => SetProperty(ref _editingLabelText, value);
+    }
+
+    public bool IsDropTarget
+    {
+        get => _isDropTarget;
+        set => SetProperty(ref _isDropTarget, value);
+    }
+
+    public void BeginEditLabel()
+    {
+        EditingLabelText = _label;
+        IsEditingLabel = true;
+    }
+
+    public void CancelEditLabel()
+    {
+        EditingLabelText = _label;
+        IsEditingLabel = false;
+    }
+
+    public void ApplyLabel(string newLabel)
+    {
+        Label = newLabel;
+        EditingLabelText = newLabel;
+        IsEditingLabel = false;
+    }
+
+    public void NotifyCountChanged()
+    {
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(HasGames));
+        OnPropertyChanged(nameof(CountText));
+    }
+
+    public TierDefinition ToDefinition() => new()
+    {
+        Key = Key,
+        Label = Label,
+        ColorHex = ColorHex
+    };
+
+    private static System.Windows.Media.Color ParseColor(string hex)
+    {
+        try
+        {
+            if (System.Windows.Media.ColorConverter.ConvertFromString(hex) is System.Windows.Media.Color c)
+                return c;
+        }
+        catch
+        {
+        }
+
+        return System.Windows.Media.Color.FromRgb(0xE0, 0xA8, 0x4B);
+    }
+
+    private static System.Windows.Media.SolidColorBrush FreezeBrush(System.Windows.Media.Color c)
+    {
+        var b = new System.Windows.Media.SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    private static System.Windows.Media.SolidColorBrush BuildTintedBadgeBrush(System.Windows.Media.Color accent)
+    {
+        // ~11% opacity tint of tier accent blended onto #161618
+        const double alpha = 0.11;
+        byte r = (byte)Math.Clamp(Math.Round((0x16 * (1.0 - alpha)) + (accent.R * alpha)), 0, 255);
+        byte g = (byte)Math.Clamp(Math.Round((0x16 * (1.0 - alpha)) + (accent.G * alpha)), 0, 255);
+        byte b = (byte)Math.Clamp(Math.Round((0x18 * (1.0 - alpha)) + (accent.B * alpha)), 0, 255);
+        return FreezeBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+    }
 }

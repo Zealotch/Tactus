@@ -1,0 +1,375 @@
+<Window x:Class="Tactus.UI.Views.ScreenshotLightboxDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Session Screenshots"
+        Icon="pack://application:,,,/Assets/tactus.ico"
+        Width="1020"
+        Height="700"
+        MinWidth="760"
+        MinHeight="520"
+        ResizeMode="CanResize"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="#0B0B0A"
+        WindowStartupLocation="CenterOwner"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="42"
+                      ResizeBorderThickness="5"
+                      GlassFrameThickness="0"
+                      CornerRadius="0" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="LightboxNavButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="54" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="#B8121210"
+                                BorderBrush="#44383834"
+                                BorderThickness="1"
+                                CornerRadius="5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#E01D1D1A" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.25" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="#0B0B0A"
+            BorderBrush="#2E2E2B"
+            BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="42" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <Border Grid.Row="0"
+                    Background="#131312"
+                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                    BorderThickness="0,0,0,1">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                WindowChrome.IsHitTestVisibleInChrome="True">
+                        <TextBlock x:Name="IndexText"
+                                   Text="1 / 1"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,12,0" />
+
+                        <Button x:Name="ZoomToggleButton"
+                                Content="1:1 Actual"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="10.5"
+                                Padding="9,3"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center"
+                                ToolTip="Toggle Fit to Window / 1:1 Actual Size (Z)"
+                                Click="ZoomToggle_Click" />
+
+                        <Button Style="{StaticResource ChromeCloseButtonStyle}"
+                                IsCancel="True"
+                                Height="42"
+                                ToolTip="Close (Esc)">
+                            <Path Data="M 0.5,0.5 L 9.5,9.5 M 9.5,0.5 L 0.5,9.5"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.2"
+                                  Width="10"
+                                  Height="10" />
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,12,0">
+                        <Border x:Name="GameIconFrame"
+                                Width="24"
+                                Height="24"
+                                CornerRadius="4"
+                                Background="#1C1C19"
+                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center">
+                            <Image x:Name="GameIconImage"
+                                   Width="20"
+                                   Height="20"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Border>
+
+                        <TextBlock x:Name="GameTitleText"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="360" />
+
+                        <TextBlock Text="  •  "
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   FontSize="11.5"
+                                   VerticalAlignment="Center" />
+
+                        <TextBlock x:Name="SessionMetaText"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Main Image Stage -->
+            <Grid Grid.Row="1" Background="#0A0A09" ClipToBounds="True">
+                <!-- Fit Mode -->
+                <Grid x:Name="FitStage"
+                      Margin="22,16"
+                      Cursor="Hand"
+                      MouseLeftButtonUp="ImageStage_MouseLeftButtonUp"
+                      ToolTip="Click to toggle 1:1 Actual Size">
+                    <Image x:Name="FitImage"
+                           Stretch="Uniform"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                </Grid>
+
+                <!-- 1:1 Actual Size Scrollable Mode -->
+                <ScrollViewer x:Name="ActualStage"
+                              Visibility="Collapsed"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              Background="#0A0A09"
+                              Cursor="Hand"
+                              MouseLeftButtonUp="ImageStage_MouseLeftButtonUp"
+                              ToolTip="Click to fit window">
+                    <Image x:Name="ActualImage"
+                           Stretch="None"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                </ScrollViewer>
+
+                <!-- Missing File Placeholder -->
+                <StackPanel x:Name="MissingPlaceholder"
+                            Visibility="Collapsed"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="32">
+                    <Path Data="M 4,6 L 20,6 C 21.1,6 22,6.9 22,8 L 22,18 C 22,19.1 21.1,20 20,20 L 4,20 C 2.9,20 2,19.1 2,18 L 2,8 C 2,6.9 2.9,6 4,6 Z M 7,6 L 8.5,3.5 L 15.5,3.5 L 17,6 M 2,2 L 22,22"
+                          Stroke="{StaticResource TextMutedBrush}"
+                          StrokeThickness="1.4"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          Width="28"
+                          Height="28"
+                          Stretch="Uniform"
+                          HorizontalAlignment="Center"
+                          Margin="0,0,0,12" />
+                    <TextBlock Text="File no longer exists on disk"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               HorizontalAlignment="Center" />
+                    <TextBlock x:Name="MissingPathText"
+                               FontFamily="{StaticResource FontMono}"
+                               FontSize="11"
+                               Foreground="{StaticResource TextMutedBrush}"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               MaxWidth="560"
+                               Margin="0,6,0,0" />
+                </StackPanel>
+
+                <!-- Left / Right Nav Arrows -->
+                <Button x:Name="PrevButton"
+                        Style="{StaticResource LightboxNavButtonStyle}"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Margin="14,0,0,0"
+                        ToolTip="Previous (Left / A)"
+                        Click="Prev_Click">
+                    <Path Data="M 7,1 L 1,7 L 7,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeThickness="1.7"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
+                          Width="9"
+                          Height="14" />
+                </Button>
+
+                <Button x:Name="NextButton"
+                        Style="{StaticResource LightboxNavButtonStyle}"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Margin="0,0,14,0"
+                        ToolTip="Next (Right / D)"
+                        Click="Next_Click">
+                    <Path Data="M 1,1 L 7,7 L 1,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeThickness="1.7"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
+                          Width="9"
+                          Height="14" />
+                </Button>
+            </Grid>
+
+            <!-- Filmstrip (visible only when > 1 screenshot) -->
+            <Border x:Name="FilmstripBorder"
+                    Grid.Row="2"
+                    Background="#10100F"
+                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="12,8"
+                    Visibility="Collapsed">
+                <ScrollViewer x:Name="FilmstripScroll"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="FilmstripItems">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Click="Thumbnail_Click"
+                                        Tag="{Binding Index}"
+                                        Margin="0,0,7,0"
+                                        Cursor="Hand"
+                                        FocusVisualStyle="{x:Null}"
+                                        ToolTip="{Binding FileName}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Bd"
+                                                    Width="92"
+                                                    Height="52"
+                                                    CornerRadius="4"
+                                                    Background="#181816"
+                                                    BorderThickness="1.5"
+                                                    ClipToBounds="True">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="BorderBrush" Value="#2D2D29" />
+                                                        <Setter Property="Opacity" Value="0.68" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                <Setter Property="Opacity" Value="1.0" />
+                                                            </DataTrigger>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter Property="Opacity" Value="1.0" />
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <Grid>
+                                                    <Image Source="{Binding Thumbnail}"
+                                                           Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           Visibility="{Binding Thumbnail, Converter={StaticResource NullToVis}}" />
+                                                    <TextBlock Text="Missing"
+                                                               FontFamily="{StaticResource FontMono}"
+                                                               FontSize="9"
+                                                               Foreground="{StaticResource TextMutedBrush}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"
+                                                               Visibility="{Binding Thumbnail, Converter={StaticResource InverseNullToVis}}" />
+                                                </Grid>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Footer Metadata + Actions -->
+            <Border Grid.Row="3"
+                    Background="#131312"
+                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="16,10">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="ActionStatusText"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="10.5"
+                                   Foreground="{StaticResource SignalLiveBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0"
+                                   Visibility="Collapsed" />
+
+                        <Button x:Name="CopyImageButton"
+                                Content="Copy Image"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                FontSize="11"
+                                Padding="10,4"
+                                Margin="0,0,6,0"
+                                Click="CopyImage_Click" />
+
+                        <Button x:Name="OpenExplorerButton"
+                                Content="Open in Explorer"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                FontSize="11"
+                                Padding="10,4"
+                                Margin="0,0,6,0"
+                                Click="OpenExplorer_Click" />
+
+                        <Button x:Name="OpenDefaultButton"
+                                Content="Open Default Viewer"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                FontSize="11"
+                                Padding="10,4"
+                                Click="OpenDefaultViewer_Click" />
+                    </StackPanel>
+
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock x:Name="FileNameText"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="CaptureInfoText"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="10.5"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

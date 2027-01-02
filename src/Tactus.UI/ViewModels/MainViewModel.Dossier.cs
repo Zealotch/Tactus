@@ -495,7 +495,7 @@ public sealed partial class MainViewModel
 
         try
         {
-            var (stats, sessions, availableYears, notedCount, weeklyActivity, rules, ruleHealth, openSessions, snapshotUtc) = await Task.Run(() =>
+            var (stats, sessions, availableYears, notedCount, screenshotCounts, weeklyActivity, rules, ruleHealth, openSessions, snapshotUtc) = await Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var nowUtc = DateTimeOffset.UtcNow;
@@ -506,11 +506,12 @@ public sealed partial class MainViewModel
                 var recent = _db.GetSessionsForGame(game.Id, limit: effectiveLimit, offset: 0);
                 var years = _db.GetSessionYearsForGame(game.Id);
                 var notesCount = _db.CountSessionsWithNotesForGame(game.Id);
+                var shotCounts = _db.GetScreenshotCountsBySessionForGame(game.Id);
                 var weekly = _db.GetGameWeeklyActivity(game.Id, weeks: 12, utcNow: nowUtc);
                 var gameRules = _db.GetRulesForGame(game.Id);
                 var health = RuleHealthChecker.EvaluateGameRuleHealth(gameRules);
                 var open = _db.GetOpenSessions().ToList();
-                return (detailStats, recent, years, notesCount, weekly, gameRules, health, open, nowUtc);
+                return (detailStats, recent, years, notesCount, shotCounts, weekly, gameRules, health, open, nowUtc);
             }, token);
 
             if (token.IsCancellationRequested || SelectedGameItem?.Id != game.Id)
@@ -561,6 +562,7 @@ public sealed partial class MainViewModel
 
             _loadedSessions.Clear();
             _loadedSessions.AddRange(sessions);
+            _sessionScreenshotCounts = screenshotCounts;
             _totalSessionCount = stats.SessionCount;
             NotedSessionCount = notedCount;
             if (SessionLedgerFilter.ShouldAutoResetHasNotesFilter(_sessionFilterHasNotesOnly, notedCount))
@@ -975,7 +977,10 @@ public sealed partial class MainViewModel
 
         var items = new List<SessionItemViewModel>(evaluated.Count);
         foreach (var entry in evaluated)
-            items.Add(new SessionItemViewModel(entry.Session, maxDuration));
+        {
+            var shotCount = _sessionScreenshotCounts.TryGetValue(entry.Session.Id, out var c) ? c : 0;
+            items.Add(new SessionItemViewModel(entry.Session, maxDuration, shotCount));
+        }
 
         for (int i = 0; i < evaluated.Count; i++)
         {
@@ -990,6 +995,26 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ShowEmptySessionsMessage));
         OnPropertyChanged(nameof(ShowFilteredEmptySessionsMessage));
     }
+
+    public async Task RefreshSelectedSessionScreenshotCountsAsync(long gameId)
+    {
+        try
+        {
+            var counts = await Task.Run(() => _db.GetScreenshotCountsBySessionForGame(gameId));
+            if (SelectedGameItem?.Id != gameId)
+                return;
+
+            _sessionScreenshotCounts = counts;
+            foreach (var row in RecentSessions)
+                row.SetScreenshotCount(counts.TryGetValue(row.SessionId, out var c) ? c : 0);
+        }
+        catch
+        {
+        }
+    }
+
+    public Task<IReadOnlyList<CachedScreenshot>> GetScreenshotsForSessionAsync(long sessionId) =>
+        Task.Run(() => _db.GetScreenshotsForSession(sessionId));
 
     private void RebuildSessionYearFilterOptions(IReadOnlyList<int> years)
     {

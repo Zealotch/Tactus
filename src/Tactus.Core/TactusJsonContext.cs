@@ -97,6 +97,7 @@ public sealed record OpenDataArchivePayload
 [JsonSerializable(typeof(OpenDataArchivePayload))]
 [JsonSerializable(typeof(AutoBackupConfig))]
 [JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(List<TierDefinition>))]
 internal partial class TactusJsonContext : JsonSerializerContext
 {
 }

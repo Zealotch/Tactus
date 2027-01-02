@@ -110,6 +110,47 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private async void AddScreenshotFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Choose Screenshot Folder (Read-Only)"
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+            await _viewModel.AddScreenshotFolderAsync(dialog.FolderName);
+    }
+
+    private async void AutoDetectScreenshotFolders_Click(object sender, RoutedEventArgs e)
+    {
+        AutoDetectScreenshotsButton.IsEnabled = false;
+        try
+        {
+            var addedCount = await _viewModel.AutoDetectScreenshotFoldersAsync();
+            if (addedCount == 0)
+                _viewModel.ShowToast("No additional standard screenshot folders found.");
+        }
+        finally
+        {
+            if (IsLoaded)
+                AutoDetectScreenshotsButton.IsEnabled = true;
+        }
+    }
+
+    private async void RescanScreenshots_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.IsScanningScreenshots)
+        {
+            _viewModel.CancelScreenshotScan();
+            return;
+        }
+
+        if (!_viewModel.HasScreenshotFolders)
+            return;
+
+        await _viewModel.ScanScreenshotsAsync(silent: false);
+    }
+
     private async void AutoBackupNumber_LostFocus(object sender, RoutedEventArgs e)
     {
         await _viewModel.SaveAutoBackupConfigAsync();

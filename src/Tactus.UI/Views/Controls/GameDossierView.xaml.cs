@@ -97,6 +97,7 @@ public partial class GameDossierView : UserControl
     public event EventHandler<SessionItemViewModel>? TrimSplitSessionRequested;
     public event EventHandler<SessionItemViewModel>? EditSessionRequested;
     public event EventHandler<SessionItemViewModel>? DeleteSessionRequested;
+    public event EventHandler<SessionItemViewModel>? ViewSessionScreenshotsRequested;
     public event RoutedEventHandler? CopyPathRequested;
 
     private void OverflowMenuButton_Click(object sender, RoutedEventArgs e)
@@ -133,6 +134,12 @@ public partial class GameDossierView : UserControl
             e.Handled = true;
             session.BeginEditNote();
         }
+    }
+
+    private void ViewSessionScreenshots_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SessionItemViewModel session } && session.HasScreenshots)
+            ViewSessionScreenshotsRequested?.Invoke(this, session);
     }
 
     private void InlineNoteBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)

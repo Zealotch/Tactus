@@ -24,7 +24,7 @@
                             <Button Command="{Binding SelectOverviewTabCommand}"
                                     CommandParameter="Activity"
                                     FontSize="11.5"
-                                    Padding="10,4"
+                                    Padding="8,4"
                                     Margin="0,0,2,0">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
@@ -59,7 +59,7 @@
                             <Button Command="{Binding SelectOverviewTabCommand}"
                                     CommandParameter="Recap"
                                     FontSize="11.5"
-                                    Padding="10,4"
+                                    Padding="8,4"
                                     Margin="0,0,2,0">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
@@ -93,7 +93,7 @@
                             <Button Command="{Binding SelectOverviewTabCommand}"
                                     CommandParameter="Annual"
                                     FontSize="11.5"
-                                    Padding="10,4"
+                                    Padding="8,4"
                                     Margin="0,0,2,0">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
@@ -128,7 +128,7 @@
                             <Button Command="{Binding SelectOverviewTabCommand}"
                                     CommandParameter="Calendar"
                                     FontSize="11.5"
-                                    Padding="10,4">
+                                    Padding="8,4">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
                                         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
@@ -162,7 +162,7 @@
                             <Button Command="{Binding SelectOverviewTabCommand}"
                                     CommandParameter="HallOfFame"
                                     FontSize="11.5"
-                                    Padding="10,4"
+                                    Padding="8,4"
                                     Margin="2,0,0,0">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
@@ -185,8 +185,42 @@
                                           Height="13"
                                           SnapsToDevicePixels="True"
                                           VerticalAlignment="Center"
-                                          Margin="0,0,6,0" />
+                                          Margin="0,0,5,0" />
                                     <TextBlock Text="Hall of Fame"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                               FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Button}}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding SelectOverviewTabCommand}"
+                                    CommandParameter="TierList"
+                                    FontSize="11.5"
+                                    Padding="8,4"
+                                    Margin="2,0,0,0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsOverviewTierListTab}" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="M 1.2,2.8 L 11.8,2.8 M 1.2,6.5 L 9.4,6.5 M 1.2,10.2 L 6.8,10.2"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.35"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          Width="13"
+                                          Height="13"
+                                          SnapsToDevicePixels="True"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,5,0" />
+                                    <TextBlock Text="Tier List"
                                                Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                                FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Button}}"
                                                VerticalAlignment="Center" />
@@ -349,6 +383,185 @@
                     </Grid.RowDefinitions>
 
                     <StackPanel Grid.Row="0">
+                        <!-- ON THIS DAY MEMORY CARD (STRICTLY AUTO-HIDDEN WHEN EMPTY) -->
+                        <Border Background="#151513"
+                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Margin="0,0,0,20"
+                                ClipToBounds="True"
+                                Visibility="{Binding HasOnThisDayMemories, Converter={StaticResource BoolToVis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Background="#88E09F3E" />
+
+                                <StackPanel Grid.Column="1" Margin="16,12,16,12">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
+                                        <TextBlock Text="ON THIS DAY"
+                                                   Style="{StaticResource MicroHeaderStyle}"
+                                                   Foreground="{StaticResource AccentPrimaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <Border Background="{StaticResource AccentSoftBgBrush}"
+                                                BorderBrush="#44E09F3E"
+                                                BorderThickness="1"
+                                                CornerRadius="3"
+                                                Padding="6,1"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding OnThisDayHeaderDateText}"
+                                                       FontFamily="{StaticResource FontMono}"
+                                                       FontSize="9.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource AccentPrimaryBrush}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <ItemsControl ItemsSource="{Binding OnThisDayYears}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,0,10">
+                                                    <DockPanel Margin="0,0,0,6">
+                                                        <Button DockPanel.Dock="Right"
+                                                                Content="Open in Calendar →"
+                                                                Command="{Binding DataContext.JumpToCalendarDateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding DateLocal}"
+                                                                Style="{StaticResource GhostButtonStyle}"
+                                                                Foreground="{StaticResource TextSecondaryBrush}"
+                                                                FontFamily="{StaticResource FontMono}"
+                                                                FontSize="10"
+                                                                Padding="6,2"
+                                                                VerticalAlignment="Center" />
+
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding HeaderText}"
+                                                                       FontFamily="{StaticResource FontMono}"
+                                                                       FontSize="11.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                                       VerticalAlignment="Center" />
+                                                            <TextBlock Text="{Binding SummaryText}"
+                                                                       FontFamily="{StaticResource FontMono}"
+                                                                       FontSize="10.5"
+                                                                       Foreground="{StaticResource TextMutedBrush}"
+                                                                       Margin="10,0,0,0"
+                                                                       VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+
+                                                    <ItemsControl ItemsSource="{Binding Games}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <WrapPanel Orientation="Horizontal" />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border Background="#1B1B18"
+                                                                        BorderBrush="#2A2A26"
+                                                                        BorderThickness="1"
+                                                                        CornerRadius="5"
+                                                                        Padding="8,6"
+                                                                        Margin="0,0,8,6">
+                                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <Button Command="{Binding DataContext.JumpToGameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                CommandParameter="{Binding GameId}"
+                                                                                Cursor="Hand"
+                                                                                FocusVisualStyle="{x:Null}"
+                                                                                ToolTip="Open Game Dossier">
+                                                                            <Button.Template>
+                                                                                <ControlTemplate TargetType="Button">
+                                                                                    <Border Background="Transparent">
+                                                                                        <ContentPresenter />
+                                                                                    </Border>
+                                                                                </ControlTemplate>
+                                                                            </Button.Template>
+                                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                                <Border Width="24"
+                                                                                        Height="24"
+                                                                                        CornerRadius="4"
+                                                                                        Background="{StaticResource BgCanvasBrush}"
+                                                                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                                                        BorderThickness="1"
+                                                                                        Margin="0,0,8,0">
+                                                                                    <Image Source="{Binding Icon}"
+                                                                                           Width="20"
+                                                                                           Height="20"
+                                                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                                                           Visibility="{Binding Icon, Converter={StaticResource NullToVis}}" />
+                                                                                </Border>
+                                                                                <StackPanel VerticalAlignment="Center">
+                                                                                    <TextBlock Text="{Binding DisplayName}"
+                                                                                               FontSize="12"
+                                                                                               FontWeight="SemiBold"
+                                                                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                                                                               MaxWidth="210"
+                                                                                               TextTrimming="CharacterEllipsis" />
+                                                                                    <TextBlock Text="{Binding MetaText}"
+                                                                                               FontFamily="{StaticResource FontMono}"
+                                                                                               FontSize="10"
+                                                                                               Foreground="{StaticResource TextSecondaryBrush}" />
+                                                                                </StackPanel>
+                                                                            </StackPanel>
+                                                                        </Button>
+
+                                                                        <ItemsControl ItemsSource="{Binding Screenshots}"
+                                                                                      Margin="10,0,0,0"
+                                                                                      VerticalAlignment="Center"
+                                                                                      Visibility="{Binding HasScreenshots, Converter={StaticResource BoolToVis}}">
+                                                                            <ItemsControl.ItemsPanel>
+                                                                                <ItemsPanelTemplate>
+                                                                                    <StackPanel Orientation="Horizontal" />
+                                                                                </ItemsPanelTemplate>
+                                                                            </ItemsControl.ItemsPanel>
+                                                                            <ItemsControl.ItemTemplate>
+                                                                                <DataTemplate>
+                                                                                    <Button Click="OnThisDayScreenshot_Click"
+                                                                                            Margin="0,0,4,0"
+                                                                                            Cursor="Hand"
+                                                                                            FocusVisualStyle="{x:Null}"
+                                                                                            ToolTip="{Binding ToolTipText}">
+                                                                                        <Button.Template>
+                                                                                            <ControlTemplate TargetType="Button">
+                                                                                                <Border x:Name="Bd"
+                                                                                                        Width="56"
+                                                                                                        Height="32"
+                                                                                                        CornerRadius="3"
+                                                                                                        Background="#121210"
+                                                                                                        BorderBrush="#33332F"
+                                                                                                        BorderThickness="1"
+                                                                                                        ClipToBounds="True">
+                                                                                                    <Image Source="{Binding Thumbnail}"
+                                                                                                           Stretch="UniformToFill"
+                                                                                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                                                </Border>
+                                                                                                <ControlTemplate.Triggers>
+                                                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                                                    </Trigger>
+                                                                                                </ControlTemplate.Triggers>
+                                                                                            </ControlTemplate>
+                                                                                        </Button.Template>
+                                                                                    </Button>
+                                                                                </DataTemplate>
+                                                                            </ItemsControl.ItemTemplate>
+                                                                        </ItemsControl>
+                                                                    </StackPanel>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
                         <DockPanel Margin="0,0,0,10">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="Less" FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -3445,6 +3658,530 @@
                             </Grid>
                         </Border>
                     </Grid>
+                </Grid>
+            </Grid>
+
+            <!-- TIER LIST STUDIO TAB -->
+            <Grid x:Name="OverviewTierListPanel"
+                  Grid.Row="1"
+                  Visibility="{Binding IsOverviewTierListTab, Converter={StaticResource BoolToVis}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Tier List Management Header -->
+                <Border Grid.Row="0"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="26,12,26,12">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="TierListSavedIndicator"
+                                       Text="Saved"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="10.5"
+                                       Foreground="{StaticResource SignalLiveBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,12,0"
+                                       Opacity="0"
+                                       IsHitTestVisible="False" />
+
+                            <TextBlock Text="{Binding TierListSummaryText}"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,14,0" />
+
+                            <Button Content="Copy Image"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    FontSize="11"
+                                    Padding="10,4"
+                                    Margin="0,0,6,0"
+                                    Click="CopyTierListImage_Click" />
+
+                            <Button Content="Save PNG..."
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    FontSize="11"
+                                    Padding="11,4"
+                                    Click="ExportTierListPng_Click" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ComboBox x:Name="TierListSelector"
+                                      ItemsSource="{Binding TierLists}"
+                                      SelectedItem="{Binding SelectedTierList}"
+                                      MinWidth="210"
+                                      MaxWidth="300"
+                                      FontSize="12"
+                                      Padding="9,4"
+                                      VerticalAlignment="Center">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Name}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+
+                            <Button x:Name="NewTierListButton"
+                                    Content="+ New"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    FontSize="11"
+                                    Padding="9,4"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Click="NewTierList_Click" />
+
+                            <Button x:Name="RenameTierListButton"
+                                    Content="Rename"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Foreground="{StaticResource TextSecondaryBrush}"
+                                    FontSize="11"
+                                    Padding="8,4"
+                                    Margin="4,0,0,0"
+                                    VerticalAlignment="Center"
+                                    IsEnabled="{Binding HasSelectedTierList}"
+                                    Click="RenameTierList_Click" />
+
+                            <Button Content="Delete"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Foreground="#E07D7D"
+                                    FontSize="11"
+                                    Padding="8,4"
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    IsEnabled="{Binding CanDeleteSelectedTierList}"
+                                    Click="DeleteTierList_Click" />
+
+                            <Popup x:Name="TierListNamePopup"
+                                   Placement="Bottom"
+                                   VerticalOffset="4"
+                                   AllowsTransparency="True"
+                                   StaysOpen="False"
+                                   PopupAnimation="Fade">
+                                <Border Width="268"
+                                        Background="#151514"
+                                        BorderBrush="{StaticResource BorderDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock x:Name="TierListNamePopupHeader"
+                                                   Text="NEW TIER LIST"
+                                                   Style="{StaticResource MicroHeaderStyle}"
+                                                   Margin="0,0,0,8" />
+                                        <TextBox x:Name="TierListNameBox"
+                                                 MaxLength="80"
+                                                 FontSize="12"
+                                                 Padding="8,5"
+                                                 Margin="0,0,0,10"
+                                                 PreviewKeyDown="TierListNameBox_PreviewKeyDown" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Content="Cancel"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    FontSize="11"
+                                                    Padding="8,4"
+                                                    Margin="0,0,6,0"
+                                                    Click="CloseTierListNamePopup_Click" />
+                                            <Button x:Name="TierListNameConfirmButton"
+                                                    Content="Create"
+                                                    Style="{StaticResource PrimaryButtonStyle}"
+                                                    FontSize="11"
+                                                    Padding="12,4"
+                                                    Click="ConfirmTierListName_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Tier Rows Board (Matte Chronograph Obsidian Cards) -->
+                <ItemsControl Grid.Row="1"
+                              ItemsSource="{Binding TierRows}"
+                              Margin="26,18,26,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border MinHeight="62"
+                                    Margin="0,0,0,8"
+                                    CornerRadius="8"
+                                    BorderThickness="1"
+                                    ClipToBounds="True"
+                                    AllowDrop="True"
+                                    DragEnter="TierRow_DragEnter"
+                                    DragOver="TierRow_DragOver"
+                                    DragLeave="TierRow_DragLeave"
+                                    Drop="TierRow_Drop">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="#131315" />
+                                        <Setter Property="BorderBrush" Value="#242428" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                                <Setter Property="Background" Value="#1C1914" />
+                                                <Setter Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="58" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Left Tier Badge: 3px accent stripe + subtle dark tint + colored label -->
+                                    <Border Grid.Column="0"
+                                            Background="{Binding BadgeBackgroundBrush}"
+                                            BorderBrush="#232327"
+                                            BorderThickness="0,0,1,0"
+                                            Cursor="Hand"
+                                            ToolTip="Double-click to edit tier label"
+                                            MouseLeftButtonDown="TierLabelBadge_MouseLeftButtonDown">
+                                        <Grid>
+                                            <Border HorizontalAlignment="Left"
+                                                    Width="3"
+                                                    Background="{Binding ColorBrush}" />
+
+                                            <StackPanel Margin="6,8,5,8"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        Visibility="{Binding IsEditingLabel, Converter={StaticResource InverseBoolToVis}}">
+                                                <TextBlock Text="{Binding Label}"
+                                                           FontFamily="{StaticResource FontMono}"
+                                                           FontSize="{Binding LabelFontSize}"
+                                                           FontWeight="Bold"
+                                                           Foreground="{Binding ColorBrush}"
+                                                           TextAlignment="Center"
+                                                           TextWrapping="Wrap"
+                                                           HorizontalAlignment="Center" />
+                                                <TextBlock Text="{Binding CountText}"
+                                                           FontFamily="{StaticResource FontMono}"
+                                                           FontSize="9.5"
+                                                           Foreground="#6E6E74"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Visibility="{Binding HasGames, Converter={StaticResource BoolToVis}}" />
+                                            </StackPanel>
+
+                                            <TextBox Text="{Binding EditingLabelText, UpdateSourceTrigger=PropertyChanged}"
+                                                     MaxLength="24"
+                                                     FontFamily="{StaticResource FontMono}"
+                                                     FontSize="11"
+                                                     FontWeight="Bold"
+                                                     TextAlignment="Center"
+                                                     Padding="2,3"
+                                                     Margin="5,6,4,6"
+                                                     VerticalAlignment="Center"
+                                                     Visibility="{Binding IsEditingLabel, Converter={StaticResource BoolToVis}}"
+                                                     IsVisibleChanged="TierLabelEditBox_IsVisibleChanged"
+                                                     PreviewKeyDown="TierLabelEditBox_PreviewKeyDown"
+                                                     LostFocus="TierLabelEditBox_LostFocus" />
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Tier Drop Stage + Ranked Tiles -->
+                                    <Grid Grid.Column="1" Margin="12,8,10,0">
+                                        <TextBlock Text="Drop games here or right-click a tile"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="10.5"
+                                                   Foreground="#4E4E54"
+                                                   VerticalAlignment="Center"
+                                                   Margin="4,0,0,8"
+                                                   IsHitTestVisible="False"
+                                                   Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}" />
+
+                                        <ItemsControl ItemsSource="{Binding Games}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Width="78"
+                                                            Margin="0,0,8,8"
+                                                            CornerRadius="6"
+                                                            Padding="6,7,6,6"
+                                                            Cursor="Hand"
+                                                            AllowDrop="True"
+                                                            ToolTip="{Binding ToolTipText}"
+                                                            PreviewMouseLeftButtonDown="TierTile_PreviewMouseLeftButtonDown"
+                                                            PreviewMouseMove="TierTile_PreviewMouseMove"
+                                                            MouseRightButtonUp="TierTile_MouseRightButtonUp"
+                                                            DragOver="TierTile_DragOver"
+                                                            Drop="TierTile_Drop">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#1A1A1E" />
+                                                                <Setter Property="BorderBrush" Value="#2A2A30" />
+                                                                <Setter Property="BorderThickness" Value="1" />
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="Background" Value="#222227" />
+                                                                        <Setter Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <Border Width="46"
+                                                                    Height="46"
+                                                                    CornerRadius="6"
+                                                                    Background="#111113"
+                                                                    BorderBrush="#26262B"
+                                                                    BorderThickness="1"
+                                                                    ClipToBounds="True"
+                                                                    HorizontalAlignment="Center">
+                                                                <Grid>
+                                                                    <Image Source="{Binding Icon}"
+                                                                           Width="40"
+                                                                           Height="40"
+                                                                           Stretch="Uniform"
+                                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                                           Visibility="{Binding Icon, Converter={StaticResource NullToVis}}" />
+                                                                    <Canvas Width="16"
+                                                                            Height="16"
+                                                                            HorizontalAlignment="Center"
+                                                                            VerticalAlignment="Center"
+                                                                            Visibility="{Binding Icon, Converter={StaticResource InverseNullToVis}}">
+                                                                        <Ellipse Width="12" Height="12" Canvas.Left="2" Canvas.Top="2"
+                                                                                 Stroke="{StaticResource TextMutedBrush}" StrokeThickness="1.2" />
+                                                                    </Canvas>
+                                                                </Grid>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding DisplayName}"
+                                                                       FontSize="10.5"
+                                                                       Foreground="#D6D6DA"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       TextAlignment="Center"
+                                                                       Width="64"
+                                                                       Margin="0,5,0,0" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Unranked Games Pool -->
+                <Grid Grid.Row="2" Margin="26,18,26,24">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Grid Width="190" Margin="0,0,10,0">
+                                <TextBox Text="{Binding TierPoolSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         FontSize="11.5"
+                                         Padding="8,4" />
+                                <TextBlock Text="Filter unranked games..."
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           Margin="9,0,0,0"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TierPoolSearchText}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+
+                            <Border Background="{StaticResource BgSurfaceBrush}"
+                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="2"
+                                    Margin="0,0,10,0"
+                                    VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="All"
+                                            Command="{Binding SetTierPoolFilterCommand}"
+                                            CommandParameter="All"
+                                            FontFamily="{StaticResource FontMono}"
+                                            FontSize="10"
+                                            Padding="8,3"
+                                            Margin="0,0,2,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsTierPoolFilterAll}" Value="True">
+                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="Completed"
+                                            Command="{Binding SetTierPoolFilterCommand}"
+                                            CommandParameter="Completed"
+                                            FontFamily="{StaticResource FontMono}"
+                                            FontSize="10"
+                                            Padding="8,3"
+                                            Margin="0,0,2,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsTierPoolFilterCompleted}" Value="True">
+                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="Played &gt; 0m"
+                                            Command="{Binding SetTierPoolFilterCommand}"
+                                            CommandParameter="Played"
+                                            FontFamily="{StaticResource FontMono}"
+                                            FontSize="10"
+                                            Padding="8,3">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsTierPoolFilterPlayed}" Value="True">
+                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+
+                            <CheckBox Content="Include Hidden"
+                                      IsChecked="{Binding TierPoolIncludeHidden, Mode=TwoWay}"
+                                      FontSize="11.5"
+                                      Foreground="{StaticResource TextSecondaryBrush}"
+                                      VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <TextBlock Text="UNRANKED GAMES POOL"
+                                   Style="{StaticResource MicroHeaderStyle}"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <Border x:Name="UnrankedPoolDropBorder"
+                            Grid.Row="1"
+                            MinHeight="110"
+                            Background="#131315"
+                            BorderBrush="#242428"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,12,12,4"
+                            AllowDrop="True"
+                            DragEnter="UnrankedPool_DragEnter"
+                            DragOver="UnrankedPool_DragOver"
+                            DragLeave="UnrankedPool_DragLeave"
+                            Drop="UnrankedPool_Drop">
+                        <Grid>
+                            <ItemsControl ItemsSource="{Binding UnrankedTierGames}"
+                                          Visibility="{Binding HasUnrankedTierGames, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="78"
+                                                Margin="0,0,8,8"
+                                                CornerRadius="6"
+                                                Padding="6,7,6,6"
+                                                Cursor="Hand"
+                                                ToolTip="{Binding ToolTipText}"
+                                                PreviewMouseLeftButtonDown="TierTile_PreviewMouseLeftButtonDown"
+                                                PreviewMouseMove="TierTile_PreviewMouseMove"
+                                                MouseRightButtonUp="TierTile_MouseRightButtonUp">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#1A1A1E" />
+                                                    <Setter Property="BorderBrush" Value="#2A2A30" />
+                                                    <Setter Property="BorderThickness" Value="1" />
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="Background" Value="#222227" />
+                                                            <Setter Property="BorderBrush" Value="{StaticResource AccentPrimaryBrush}" />
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Border Width="46"
+                                                        Height="46"
+                                                        CornerRadius="6"
+                                                        Background="#111113"
+                                                        BorderBrush="#26262B"
+                                                        BorderThickness="1"
+                                                        ClipToBounds="True"
+                                                        HorizontalAlignment="Center">
+                                                    <Grid>
+                                                        <Image Source="{Binding Icon}"
+                                                               Width="40"
+                                                               Height="40"
+                                                               Stretch="Uniform"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                               Visibility="{Binding Icon, Converter={StaticResource NullToVis}}" />
+                                                        <Canvas Width="16"
+                                                                Height="16"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding Icon, Converter={StaticResource InverseNullToVis}}">
+                                                            <Ellipse Width="12" Height="12" Canvas.Left="2" Canvas.Top="2"
+                                                                     Stroke="{StaticResource TextMutedBrush}" StrokeThickness="1.2" />
+                                                        </Canvas>
+                                                    </Grid>
+                                                </Border>
+                                                <TextBlock Text="{Binding DisplayName}"
+                                                           FontSize="10.5"
+                                                           Foreground="#D6D6DA"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           TextAlignment="Center"
+                                                           Width="64"
+                                                           Margin="0,5,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="All matching library games are ranked! Drag any tile back here to unrank it."
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="12"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Margin="16,24"
+                                       Visibility="{Binding HasUnrankedTierGames, Converter={StaticResource InverseBoolToVis}}" />
+                        </Grid>
+                    </Border>
                 </Grid>
             </Grid>
         </Grid>

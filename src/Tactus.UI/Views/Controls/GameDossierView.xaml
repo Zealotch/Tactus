@@ -737,7 +737,7 @@
                                             <ColumnDefinition Width="188" SharedSizeGroup="LedgerColStarted" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="86" SharedSizeGroup="LedgerColStatus" />
-                                            <ColumnDefinition Width="82" SharedSizeGroup="LedgerColActions" />
+                                            <ColumnDefinition Width="118" SharedSizeGroup="LedgerColActions" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="STARTED" Style="{StaticResource MicroHeaderStyle}" />
                                         <TextBlock Grid.Column="1" Text="DURATION" Style="{StaticResource MicroHeaderStyle}" Margin="4,0,8,0" />
@@ -771,7 +771,7 @@
                                                                     <ColumnDefinition Width="188" SharedSizeGroup="LedgerColStarted" />
                                                                     <ColumnDefinition Width="*" />
                                                                     <ColumnDefinition Width="86" SharedSizeGroup="LedgerColStatus" />
-                                                                    <ColumnDefinition Width="82" SharedSizeGroup="LedgerColActions" />
+                                                                    <ColumnDefinition Width="118" SharedSizeGroup="LedgerColActions" />
                                                                 </Grid.ColumnDefinitions>
 
                                                                 <StackPanel Grid.Column="0"
@@ -916,6 +916,55 @@
                                                                         </Button.Style>
                                                                     </Button>
 
+                                                                    <Button Click="ViewSessionScreenshots_Click"
+                                                                            Visibility="{Binding HasScreenshots, Converter={StaticResource BoolToVis}}"
+                                                                            ToolTip="{Binding ScreenshotBadgeToolTip}"
+                                                                            VerticalAlignment="Center"
+                                                                            Height="20"
+                                                                            Padding="5,0"
+                                                                            Margin="0,0,4,0"
+                                                                            Cursor="Hand"
+                                                                            FocusVisualStyle="{x:Null}">
+                                                                        <Button.Template>
+                                                                            <ControlTemplate TargetType="Button">
+                                                                                <Border x:Name="Bd"
+                                                                                        Background="#1B1B18"
+                                                                                        BorderBrush="#2F2F2B"
+                                                                                        BorderThickness="1"
+                                                                                        CornerRadius="3"
+                                                                                        Padding="{TemplateBinding Padding}">
+                                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                                </Border>
+                                                                                <ControlTemplate.Triggers>
+                                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                                                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="#66E09F3E" />
+                                                                                        <Setter Property="Foreground" Value="{StaticResource AccentPrimaryBrush}" />
+                                                                                    </Trigger>
+                                                                                </ControlTemplate.Triggers>
+                                                                            </ControlTemplate>
+                                                                        </Button.Template>
+                                                                        <Button.Foreground>
+                                                                            <SolidColorBrush Color="#9E9B92" />
+                                                                        </Button.Foreground>
+                                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                            <Path Data="M 1.4,3.4 L 3.3,3.4 L 4.3,2.0 L 7.7,2.0 L 8.7,3.4 L 10.6,3.4 C 11.1,3.4 11.5,3.8 11.5,4.3 L 11.5,9.6 C 11.5,10.1 11.1,10.5 10.6,10.5 L 1.4,10.5 C 0.9,10.5 0.5,10.1 0.5,9.6 L 0.5,4.3 C 0.5,3.8 0.9,3.4 1.4,3.4 Z M 6,5.1 A 1.9,1.9 0 1 1 5.99,5.1 Z"
+                                                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                                                  StrokeThickness="1.05"
+                                                                                  StrokeLineJoin="Round"
+                                                                                  Width="12"
+                                                                                  Height="12"
+                                                                                  VerticalAlignment="Center"
+                                                                                  Margin="0,0,4,0" />
+                                                                            <TextBlock Text="{Binding ScreenshotCount}"
+                                                                                       FontFamily="{StaticResource FontMono}"
+                                                                                       FontSize="9.5"
+                                                                                       FontWeight="SemiBold"
+                                                                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                                                       VerticalAlignment="Center" />
+                                                                        </StackPanel>
+                                                                    </Button>
+
                                                                     <Button Content="⋯"
                                                                             Click="SessionRowMenuButton_Click"
                                                                             IsEnabled="{Binding CanEdit}"
@@ -953,6 +1002,9 @@
                                                                         </Button.Foreground>
                                                                         <Button.ContextMenu>
                                                                             <ContextMenu>
+                                                                                <MenuItem Header="{Binding ViewScreenshotsMenuHeader}"
+                                                                                          Visibility="{Binding HasScreenshots, Converter={StaticResource BoolToVis}}"
+                                                                                          Click="ViewSessionScreenshots_Click" />
                                                                                 <MenuItem Header="{Binding NoteMenuHeader}"
                                                                                           Click="AddOrEditSessionNote_Click" />
                                                                                 <MenuItem Header="Merge with Previous"
